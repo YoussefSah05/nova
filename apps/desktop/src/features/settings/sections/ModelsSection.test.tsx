@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, expect, it, vi } from "vitest";
 import { ModelsSection } from "./ModelsSection";
-import { ConfirmProvider } from "../ConfirmProvider";
+import { ConfirmProvider } from "@/components/ConfirmProvider";
 import type { ModelDownloadEvent } from "@/types/generated/ModelDownloadEvent";
 const mocks = vi.hoisted(() => ({ invoke: vi.fn(), listen: vi.fn(), off: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: mocks.invoke }));

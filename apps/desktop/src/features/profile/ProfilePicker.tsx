@@ -12,6 +12,7 @@ import { IntelligenceStatus } from "./IntelligenceStatus";
 import { LaunchBackdrop } from "./LaunchBackdrop";
 import { ProfileRecoveryDialog } from "./ProfileRecoveryDialog";
 import { greeting } from "./launch";
+import { useConfirm } from "@/lib/confirm";
 
 interface ProfilePickerProps {
   onSelect: (profile: Profile) => void;
@@ -23,6 +24,7 @@ function byRecency(a: Profile, b: Profile): number {
 }
 
 export function ProfilePicker({ onSelect }: ProfilePickerProps) {
+  const confirm = useConfirm();
   const [profiles, setProfiles] = useState<Profile[] | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [overviews, setOverviews] = useState<Record<string, ProfileOverview>>({});
@@ -88,6 +90,14 @@ export function ProfilePicker({ onSelect }: ProfilePickerProps) {
   }
 
   async function handleDelete(profile: Profile) {
+    const yes = await confirm({
+      title: `Delete “${profile.name}”?`,
+      description:
+        "Its playlists, library, watch history and settings are deleted from this Mac. Shared models and artwork stay.",
+      confirmLabel: "Delete profile",
+      destructive: true,
+    });
+    if (!yes) return;
     setDeletingId(profile.id);
     try {
       await invoke("delete_profile", { id: profile.id });

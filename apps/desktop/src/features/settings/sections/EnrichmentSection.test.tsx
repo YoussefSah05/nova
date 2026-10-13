@@ -5,7 +5,7 @@ import { invoke } from "@tauri-apps/api/core";
 
 import { DEFAULT_PROFILE_SETTINGS, type ProfileSettings } from "@/types";
 import { EnrichmentSection } from "./EnrichmentSection";
-import { ConfirmProvider } from "../ConfirmProvider";
+import { ConfirmProvider } from "@/components/ConfirmProvider";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(async () => () => {}) }));

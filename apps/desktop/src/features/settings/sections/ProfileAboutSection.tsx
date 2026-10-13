@@ -7,7 +7,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { Profile } from "@/types";
 import { SettingRow, SettingsCard, SettingsButton, TextInput, SettingsError } from "../SettingsUI";
 import { formatBytes } from "../format";
-import { useConfirm } from "../confirm";
+import { useConfirm } from "@/lib/confirm";
 
 const AVATAR_COLORS = ["#6366f1", "#ec4899", "#f59e0b", "#10b981", "#3b82f6", "#ef4444"];
 

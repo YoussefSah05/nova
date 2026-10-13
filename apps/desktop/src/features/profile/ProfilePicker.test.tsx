@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Profile, ProfileOverview } from "@/types";
 import { ProfilePicker } from "./ProfilePicker";
+import { ConfirmProvider } from "@/components/ConfirmProvider";
 import { greeting } from "./launch";
 
 const mocks = vi.hoisted(() => ({ invoke: vi.fn() }));
@@ -73,7 +74,9 @@ function mount(onSelect = vi.fn()) {
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
     >
-      <ProfilePicker onSelect={onSelect} />
+      <ConfirmProvider>
+        <ProfilePicker onSelect={onSelect} />
+      </ConfirmProvider>
     </QueryClientProvider>
   );
   return onSelect;
@@ -191,12 +194,31 @@ describe("ProfilePicker", () => {
     mount();
     await screen.findByRole("button", { name: /Ada Lovelace/ });
     await userEvent.click(screen.getByRole("button", { name: "Manage profiles" }));
+    const confirmDelete = async () =>
+      userEvent.click(
+        within(await screen.findByRole("alertdialog")).getByRole("button", {
+          name: "Delete profile",
+        })
+      );
     await userEvent.click(screen.getByRole("button", { name: "Delete Ada Lovelace" }));
+    await confirmDelete();
     expect(await screen.findByRole("alert")).toHaveTextContent("couldn’t be removed");
     refuse = false;
     await userEvent.click(screen.getByRole("button", { name: "Delete Ada Lovelace" }));
+    await confirmDelete();
     expect(await screen.findByRole("heading", { name: "Welcome to Nova" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Done" })).not.toBeInTheDocument();
+  });
+
+  it("asks before deleting a profile and keeps it when cancelled", async () => {
+    mount();
+    await screen.findByRole("button", { name: /Ada Lovelace/ });
+    await userEvent.click(screen.getByRole("button", { name: "Manage profiles" }));
+    await userEvent.click(screen.getByRole("button", { name: "Delete Ada Lovelace" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Delete “Ada Lovelace”?" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(mocks.invoke).not.toHaveBeenCalledWith("delete_profile", expect.anything());
+    expect(screen.getByRole("button", { name: "Delete Ada Lovelace" })).toBeInTheDocument();
   });
 
   it("takes other profiles out of the tab order while one opens", async () => {

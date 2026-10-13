@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
 import { SourcesEpgSection } from "./SourcesEpgSection";
-import { ConfirmProvider } from "../ConfirmProvider";
+import { ConfirmProvider } from "@/components/ConfirmProvider";
 const mock = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke: mock }));
 vi.mock("./GuideStatusRow", () => ({ GuideStatusRow: () => null }));

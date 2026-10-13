@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, expect, it, vi } from "vitest";
 import { StorageSection } from "./StorageSection";
-import { ConfirmProvider } from "../ConfirmProvider";
+import { ConfirmProvider } from "@/components/ConfirmProvider";
 const mock = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke: mock }));
 function mount(client: QueryClient, profileId = "p") {

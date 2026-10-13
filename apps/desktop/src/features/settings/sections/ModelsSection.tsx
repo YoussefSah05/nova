@@ -12,7 +12,7 @@ import {
 import { formatBytes } from "../format";
 import { ModelControls } from "./ModelControls";
 import { ExternalModelLibraries } from "./ExternalModelLibraries";
-import { useConfirm } from "../confirm";
+import { useConfirm } from "@/lib/confirm";
 
 export function ModelsSection() {
   const confirm = useConfirm();

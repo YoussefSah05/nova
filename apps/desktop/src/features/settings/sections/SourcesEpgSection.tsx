@@ -15,7 +15,7 @@ import {
   SettingsError,
 } from "../SettingsUI";
 import { GuideStatusRow } from "./GuideStatusRow";
-import { useConfirm } from "../confirm";
+import { useConfirm } from "@/lib/confirm";
 
 const REFRESH_OPTIONS = [
   { value: "0", label: "Manual" },

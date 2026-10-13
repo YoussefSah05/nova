@@ -5,7 +5,7 @@ import type { CacheStats } from "@/types/generated/CacheStats";
 import type { ArtworkCacheStats } from "@/types/generated/ArtworkCacheStats";
 import { SettingsButton, SettingsCard, SettingsError, SettingRow } from "../SettingsUI";
 import { formatBytes } from "../format";
-import { useConfirm } from "../confirm";
+import { useConfirm } from "@/lib/confirm";
 
 export function StorageSection({ profileId }: { profileId: string }) {
   return (

@@ -1,9 +1,10 @@
-//! In-app confirmation for destructive Settings actions.
+//! In-app confirmation for destructive actions.
 //!
 //! `window.confirm` cannot be used: the macOS WebView has no dialog for it and
 //! returns `false` without showing anything, so every guarded action silently
 //! did nothing. `useConfirm()` asks through Nova's own dialog instead and
-//! resolves to the user's answer.
+//! resolves to the user's answer. `ConfirmProvider` is mounted once at the
+//! app root.
 
 import { createContext, useContext } from "react";
 

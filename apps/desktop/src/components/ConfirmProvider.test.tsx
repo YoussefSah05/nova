@@ -2,7 +2,7 @@ import { act, render, renderHook, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event";
 import { expect, it } from "vitest";
 import { ConfirmProvider } from "./ConfirmProvider";
-import { useConfirm, type Confirm } from "./confirm";
+import { useConfirm, type Confirm } from "@/lib/confirm";
 
 const request = {
   title: "Remove “News”?",

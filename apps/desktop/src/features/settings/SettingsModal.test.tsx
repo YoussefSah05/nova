@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 import { SimpleSelect } from "@/components/ui/select";
 import { SettingsModal } from "./SettingsModal";
+import { ConfirmProvider } from "@/components/ConfirmProvider";
 
 vi.mock("./sections/PlaybackCaptionsSection", () => ({
   PlaybackCaptionsSection: () => (
@@ -33,7 +34,7 @@ vi.mock("./sections/SourcesEpgSection", () => ({
 }));
 const deleted = vi.hoisted(() => vi.fn());
 vi.mock("./sections/ProfileAboutSection", async () => {
-  const { useConfirm } = await import("./confirm");
+  const { useConfirm } = await import("@/lib/confirm");
   return {
     ProfileAboutSection: () => {
       const confirm = useConfirm();
@@ -81,7 +82,11 @@ function Host() {
 it("contains keyboard focus, switches sections and returns focus after Escape", async () => {
   HTMLElement.prototype.scrollTo = vi.fn();
   const user = userEvent.setup();
-  render(<Host />);
+  render(
+    <ConfirmProvider>
+      <Host />
+    </ConfirmProvider>
+  );
   await user.click(screen.getByRole("button", { name: "Open settings" }));
   const dialog = screen.getByRole("dialog", { name: "Settings" });
   expect(dialog).toHaveAttribute("aria-modal", "true");
@@ -104,7 +109,11 @@ it("contains keyboard focus, switches sections and returns focus after Escape", 
 it("keeps portalled selects usable inside the modal", async () => {
   Element.prototype.scrollIntoView = vi.fn();
   const user = userEvent.setup();
-  render(<Host />);
+  render(
+    <ConfirmProvider>
+      <Host />
+    </ConfirmProvider>
+  );
   await user.click(screen.getByRole("button", { name: "Open settings" }));
   act(() => screen.getByRole("combobox", { name: "Route" }).focus());
   await user.keyboard("{ArrowDown}");
@@ -118,7 +127,11 @@ it("keeps portalled selects usable inside the modal", async () => {
 it("keeps focus in the next form when Settings hands off to Add playlist", async () => {
   HTMLElement.prototype.scrollTo = vi.fn();
   const user = userEvent.setup();
-  render(<Host />);
+  render(
+    <ConfirmProvider>
+      <Host />
+    </ConfirmProvider>
+  );
   await user.click(screen.getByRole("button", { name: "Open settings" }));
   await user.click(screen.getByRole("tab", { name: "Playlists & guide" }));
   await user.click(screen.getByRole("button", { name: "Add a playlist" }));
@@ -128,7 +141,11 @@ it("keeps focus in the next form when Settings hands off to Add playlist", async
 
 it("confirms destructive actions in a dialog layered over Settings", async () => {
   const user = userEvent.setup();
-  render(<Host />);
+  render(
+    <ConfirmProvider>
+      <Host />
+    </ConfirmProvider>
+  );
   await user.click(screen.getByRole("button", { name: "Open settings" }));
   await user.click(await screen.findByRole("tab", { name: "Profile & about" }));
   await user.click(await screen.findByRole("button", { name: "Delete profile" }));

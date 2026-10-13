@@ -17,7 +17,7 @@ import {
   Toggle,
 } from "../SettingsUI";
 import { ChannelLogoDirectoryCard } from "./ChannelLogoDirectoryCard";
-import { useConfirm } from "../confirm";
+import { useConfirm } from "@/lib/confirm";
 
 const METADATA_LANGUAGES = [
   { value: "en-US", label: "English" },

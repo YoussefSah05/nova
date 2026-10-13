@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { cn } from "@/lib/utils";
-import { ConfirmContext, type ConfirmRequest } from "./confirm";
+import { ConfirmContext, type ConfirmRequest } from "@/lib/confirm";
 
 interface Pending extends ConfirmRequest {
   resolve: (answer: boolean) => void;
