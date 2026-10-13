@@ -137,7 +137,7 @@ flowchart LR
 | Corrupt or modified files | Marked for repair; never loaded |
 | Captions fail mid-film | Playback continues; the caption menu shows the stage and a retry |
 | Caption timing models missing | Captions still work, with Whisper's own (DTW) word times |
-| Speech process cannot start | Captions fall back to one `whisper-cli` run per window |
+| Speech process fails or cannot start | Captions continue: first without word alignment, then with one `whisper-cli` run per window |
 | Translation fails | Source captions stay on screen |
 | Semantic search unavailable | Exact search results only |
 | Something is playing | Background indexing waits until playback ends |

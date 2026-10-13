@@ -2,6 +2,13 @@
 
 ## 0.2.0-alpha.0 — in development
 
+- Translate captions sentence by sentence: Opus-MT dropped sentences from multi-sentence lines
+  ("Are you ready? Of course you're ready. You're a rockstar." came back as "Vous êtes prêt ?").
+  Earlier cached translations are redone.
+- Keep captions going when the speech worker fails: retry without word alignment, then with
+  `whisper-cli`, instead of stopping.
+- Ask before deleting a profile from the profile picker.
+
 - Fix five Settings actions that silently did nothing on macOS: removing a playlist, deleting a
   profile, removing the Whisper model, clearing a cache and removing the TMDB token. They asked
   through `window.confirm`, which the macOS WebView never shows; they now confirm in an in-app

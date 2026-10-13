@@ -8,6 +8,23 @@
 
 ## Bootstrap reconciliation — 2026-09-28
 
+### Caption reliability pass — 2026-10-14
+
+Three issues found while recording the demo and during review:
+
+- **Translations dropped sentences.** Given several sentences, Opus-MT often translated only
+  some ("Are you ready? Of course you're ready. You're a rockstar." → "- Vous êtes prêt ?").
+  `MarianTranslator` now splits each caption into sentences (abbreviations, initials, decimals
+  and Arabic `؟` handled), translates them one by one and joins them, and drops a dialogue dash
+  the source did not have. Reproduced and verified on the installed EN→FR and EN→AR models with
+  the new `translate_lines` example; the cache's decoding version moved to
+  `marian-greedy-sentences-v2` so truncated translations are not served again.
+- **A failing speech worker ended captions.** Windows now walk a ladder on failure: worker with
+  the timing stage, worker alone, then `whisper-cli`, within the existing three attempts.
+- **Profile deletion in the picker had no confirmation.** It now asks through the shared in-app
+  dialog, which moved to `@/lib/confirm` and `@/components/ConfirmProvider` and is mounted at the
+  app root.
+
 ### Settings confirmations — 2026-10-13
 
 Five destructive Settings actions (remove a playlist, delete a profile, remove the Whisper model,
@@ -47,11 +64,11 @@ Source captions now decode on the resident ASR worker with a timing stage around
   player could adopt a prepared session that had already exited; an adopted session never learnt
   the media duration; the speech-detection drop rule lost its slack when nothing aligned (all
   non-Latin, non-Arabic scripts); hamza letters were romanized after decomposition; a cancel
-  could overtake its prepare. Not changed: a worker window that fails three times fails the
-  session rather than falling back to `whisper-cli` (no failure observed on Apple Silicon).
+  could overtake its prepare. A worker window that failed three times used to fail the session;
+  see the reliability pass below.
 - `just lint`, `just typecheck` and `just test` pass (795 Rust tests, 246 frontend tests).
-- Follow-ups: profile deletion in the profile picker has no confirmation; live captions do not
-  use the timing stage yet. (The `window.confirm` issue is fixed; see below.)
+- Follow-ups: live captions do not use the timing stage yet. (The `window.confirm` issue and the
+  unconfirmed profile deletion are fixed; see below.)
 
 ### Translated captions at the bottom — 2026-10-13
 

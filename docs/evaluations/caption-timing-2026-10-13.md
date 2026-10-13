@@ -120,9 +120,10 @@ sampled dialogue frame, prepared before Play (first window done 3 s after the me
 adopted with its cues), then French "Source + translation" ("I heard you guys talking last
 night." / "Je vous ai entendu parler hier soir."), dialogue search with a jump to the matching
 line, and Arabic right-to-left captions. That run is the
-[recorded demo](../assets/demo/nova-intelligence-demo.mp4). It also shows a translation limit:
+[recorded demo](../assets/demo/nova-intelligence-demo.mp4). It also showed a translation limit:
 for "Are you ready? Of course you're ready. You're a rockstar." Opus-MT returned only
-"Vous êtes prêt ?".
+"Vous êtes prêt ?". Captions are now translated sentence by sentence, which gives "Tu es prêt ?
+Bien sûr que tu es prêt. Tu es une rockstar." with the same model.
 
 That run predates two later corrections, so the recording shows cues without reading-time
 padding: an independent review then found that the padding was computed in the worker but lost
