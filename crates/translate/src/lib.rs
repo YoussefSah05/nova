@@ -81,69 +81,116 @@ impl Translator for MarianTranslator {
             .segments
             .iter()
             .map(|segment| {
-                let parts = sentences(segment)
-                    .into_iter()
-                    .map(|sentence| {
-                        self.model
-                            .translate(sentence)
-                            .map(|out| tidy(sentence, out))
-                            .map_err(EngineError::from)
+                // Line by line, so a two-line caption stays two lines.
+                let lines = segment
+                    .lines()
+                    .map(|line| {
+                        let parts = sentences(line)
+                            .into_iter()
+                            .filter(|sentence| !sentence.is_empty())
+                            .map(|sentence| {
+                                self.model
+                                    .translate(sentence)
+                                    .map(|out| tidy(sentence, out))
+                                    .map_err(EngineError::from)
+                            })
+                            .collect::<Result<Vec<_>, _>>()?;
+                        Ok(parts.join(" "))
                     })
-                    .collect::<Result<Vec<_>, _>>()?;
-                Ok(parts.join(" "))
+                    .collect::<Result<Vec<_>, EngineError>>()?;
+                Ok(lines.join("\n"))
             })
             .collect()
     }
 }
 
-/// Split caption text into sentences at `.`, `?`, `!`, `…` or `؟` followed by
-/// a space, keeping the punctuation. Common abbreviations ("Mr.", "Dr.") and
-/// initials do not end a sentence; a decimal point never does (no space).
+/// Split one line of caption text into sentences at `.`, `?`, `!`, `…` or
+/// `؟` followed by a space, keeping the punctuation (and a closing quote or
+/// French `»`). Abbreviations do not end a sentence: dotted ones ("p.m.",
+/// "e.g.", "U.S."), titles ("Mr.", "Dr."), initials, "etc." before a
+/// lowercase word, and "No."/"Vol."/"p." before a number. A decimal point
+/// never does (no space). Pieces with no letters or digits (a spaced
+/// ellipsis) stay with the sentence before them.
 pub fn sentences(text: &str) -> Vec<&str> {
-    const ABBREVIATIONS: [&str; 12] = [
-        "mr", "mrs", "ms", "dr", "st", "jr", "sr", "vs", "mt", "m", "mme", "prof",
+    const TITLES: [&str; 11] = [
+        "mr", "mrs", "ms", "dr", "st", "jr", "sr", "vs", "mt", "mme", "prof",
     ];
-    let mut out = Vec::new();
-    let mut start = 0;
-    let mut chars = text.char_indices().peekable();
-    while let Some((i, c)) = chars.next() {
-        if !matches!(c, '.' | '?' | '!' | '…' | '؟') {
+    const BEFORE_NUMBER: [&str; 5] = ["no", "vol", "p", "pp", "nos"];
+    const ENDS: [char; 5] = ['.', '?', '!', '…', '؟'];
+    const CLOSERS: [char; 5] = ['"', '”', '»', ')', '\''];
+    let spaces = |c: char| matches!(c, ' ' | '\u{a0}' | '\u{202f}');
+
+    let mut cuts: Vec<usize> = Vec::new();
+    let mut i = 0;
+    while i < text.len() {
+        let c = text[i..].chars().next().expect("in bounds");
+        i += c.len_utf8();
+        if !ENDS.contains(&c) {
             continue;
         }
-        // Absorb runs like "?!" or "...".
-        let mut end = i + c.len_utf8();
-        while let Some(&(j, next)) = chars.peek() {
-            if matches!(next, '.' | '?' | '!' | '…' | '؟' | '"' | '”' | '»' | ')') {
-                end = j + next.len_utf8();
-                chars.next();
-            } else {
-                break;
+        let mark = i - c.len_utf8();
+        // Absorb runs like "?!" or "..." and closing quotes, including a
+        // French "»" after a (non-breaking) space.
+        let mut end = i;
+        loop {
+            let rest = &text[end..];
+            if let Some(next) = rest
+                .chars()
+                .next()
+                .filter(|n| ENDS.contains(n) || CLOSERS.contains(n))
+            {
+                end += next.len_utf8();
+                continue;
             }
+            let trimmed = rest.trim_start_matches(spaces);
+            if trimmed.starts_with('»') && trimmed.len() < rest.len() {
+                end += rest.len() - trimmed.len() + '»'.len_utf8();
+                continue;
+            }
+            break;
         }
-        if !chars.peek().is_some_and(|&(_, next)| next.is_whitespace()) {
+        i = end;
+        let after = &text[end..];
+        if !after.starts_with(char::is_whitespace) {
             continue;
         }
         if c == '.' {
-            let word = text[start..i]
-                .rsplit(|ch: char| ch.is_whitespace())
+            let word = text[..mark]
+                .rsplit(char::is_whitespace)
                 .next()
                 .unwrap_or_default()
                 .trim_start_matches(['"', '“', '«', '(']);
             let lower = word.to_lowercase();
+            let next = after.trim_start().chars().next();
             let initial = word.chars().count() == 1 && word.chars().all(char::is_uppercase);
-            if initial || ABBREVIATIONS.contains(&lower.as_str()) {
+            let dotted = word.contains('.');
+            let title = TITLES.contains(&lower.as_str());
+            let numbered =
+                BEFORE_NUMBER.contains(&lower.as_str()) && next.is_some_and(|n| n.is_ascii_digit());
+            let etc = lower == "etc" && next.is_some_and(char::is_lowercase);
+            if initial || dotted || title || numbered || etc {
                 continue;
             }
         }
-        let sentence = text[start..end].trim();
-        if !sentence.is_empty() {
-            out.push(sentence);
-        }
-        start = end;
+        cuts.push(end);
     }
-    let rest = text[start..].trim();
-    if !rest.is_empty() {
-        out.push(rest);
+
+    let mut out: Vec<&str> = Vec::new();
+    let mut start = 0;
+    for cut in cuts.into_iter().chain(std::iter::once(text.len())) {
+        let piece = text[start..cut].trim();
+        if !piece.is_empty() {
+            match out.last_mut() {
+                // No letters or digits ("." of a spaced ellipsis): keep it
+                // with the sentence it belongs to.
+                Some(previous) if !piece.chars().any(char::is_alphanumeric) => {
+                    let from = previous.as_ptr() as usize - text.as_ptr() as usize;
+                    *previous = text[from..cut].trim();
+                }
+                _ => out.push(piece),
+            }
+        }
+        start = cut;
     }
     if out.is_empty() {
         out.push(text.trim());
@@ -264,6 +311,31 @@ mod tests {
             ["\"Go!\"", "she said.", "Then left"]
         );
         assert_eq!(sentences("no punctuation here"), ["no punctuation here"]);
+        assert_eq!(
+            sentences("See you at 3 p.m. tomorrow. Bring tools, e.g. a hammer."),
+            ["See you at 3 p.m. tomorrow.", "Bring tools, e.g. a hammer."]
+        );
+        assert_eq!(
+            sentences("I live in the U.S. now."),
+            ["I live in the U.S. now."]
+        );
+        assert_eq!(
+            sentences("No. 5 is mine. I said no. Fine."),
+            ["No. 5 is mine.", "I said no.", "Fine."]
+        );
+        assert_eq!(
+            sentences("Pens, paper, etc. are here."),
+            ["Pens, paper, etc. are here."]
+        );
+        assert_eq!(
+            sentences("« Bonjour ! » dit-il. Puis rien."),
+            ["« Bonjour ! »", "dit-il.", "Puis rien."]
+        );
+        assert_eq!(
+            sentences("« Salut\u{202f}! » Oui."),
+            ["« Salut\u{202f}! »", "Oui."]
+        );
+        assert_eq!(sentences("Wait. . . what"), ["Wait. . .", "what"]);
         assert_eq!(sentences("   "), [""]);
     }
 

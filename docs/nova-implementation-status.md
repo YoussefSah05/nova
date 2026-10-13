@@ -19,8 +19,12 @@ Three issues found while recording the demo and during review:
   the source did not have. Reproduced and verified on the installed EN→FR and EN→AR models with
   the new `translate_lines` example; the cache's decoding version moved to
   `marian-greedy-sentences-v2` so truncated translations are not served again.
-- **A failing speech worker ended captions.** Windows now walk a ladder on failure: worker with
-  the timing stage, worker alone, then `whisper-cli`, within the existing three attempts.
+- **A failing speech worker ended captions.** A window whose recognition fails now retries one
+  step down a ladder (worker with the timing stage, worker alone, `whisper-cli`), with its own
+  budget beside extraction retries; the next window starts at the top again. Review caught the
+  first version lowering quality for the rest of the session after one bad window.
+- Review also hardened the sentence splitter (dotted abbreviations such as "p.m." and "e.g.",
+  "No. 5", French guillemets, spaced ellipses) and kept line breaks inside a caption.
 - **Profile deletion in the picker had no confirmation.** It now asks through the shared in-app
   dialog, which moved to `@/lib/confirm` and `@/components/ConfirmProvider` and is mounted at the
   app root.

@@ -12,6 +12,7 @@ import type {
   Source,
 } from "@/types";
 import { AppShell } from "./AppShell";
+import { ConfirmProvider } from "@/components/ConfirmProvider";
 
 // The browse grid is windowed (@tanstack/react-virtual), rails lazy-mount via
 // IntersectionObserver, and the grid sizes columns via ResizeObserver — none of
@@ -419,7 +420,9 @@ function renderShell() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   return render(
     <QueryClientProvider client={client}>
-      <AppShell profile={profile} onSwitchProfile={vi.fn()} />
+      <ConfirmProvider>
+        <AppShell profile={profile} onSwitchProfile={vi.fn()} />
+      </ConfirmProvider>
     </QueryClientProvider>
   );
 }

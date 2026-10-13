@@ -611,7 +611,8 @@ async fn run_session_inner(ctx: &StartCtx, handle: &SessionHandle) -> Result<(),
 
     let mut failures = WindowFailures::default();
     let mut candidate_eof: Option<f64> = None;
-    let mut engine = Engine::default();
+    // Set once the worker cannot start: every later window uses whisper-cli.
+    let mut worker_unavailable = false;
     let mut first_window = true;
     loop {
         if cancel.load(Ordering::SeqCst) {
@@ -691,6 +692,7 @@ async fn run_session_inner(ctx: &StartCtx, handle: &SessionHandle) -> Result<(),
                 if retry_window(
                     &mut failures,
                     gap_start,
+                    Failure::Other,
                     format!("audio extraction: {error}"),
                     model_cancel,
                 )
@@ -725,6 +727,7 @@ async fn run_session_inner(ctx: &StartCtx, handle: &SessionHandle) -> Result<(),
             if retry_window(
                 &mut failures,
                 gap_start,
+                Failure::Other,
                 "No audio samples decoded at the requested position".into(),
                 model_cancel,
             )
@@ -752,6 +755,7 @@ async fn run_session_inner(ctx: &StartCtx, handle: &SessionHandle) -> Result<(),
                 if retry_window(
                     &mut failures,
                     gap_start,
+                    Failure::Other,
                     "Decoded audio ended before the requested window".into(),
                     model_cancel,
                 )
@@ -799,6 +803,14 @@ async fn run_session_inner(ctx: &StartCtx, handle: &SessionHandle) -> Result<(),
             wav,
             audio_start,
         };
+        // A window that failed to decode retries one step down; a window
+        // that succeeds resets the ladder, so one bad window never lowers
+        // quality for the rest of the session.
+        let engine = if worker_unavailable {
+            Engine::Cli
+        } else {
+            failures.engine_for(gap_start)
+        };
         let result = recognize(
             ctx,
             &model,
@@ -806,23 +818,29 @@ async fn run_session_inner(ctx: &StartCtx, handle: &SessionHandle) -> Result<(),
             class,
             window,
             opts,
-            &mut engine,
+            engine,
+            &mut worker_unavailable,
             model_cancel,
         )
         .await;
         let raw = match result {
             Ok(t) => t,
-            Err(e) => {
+            Err(failure) => {
                 emit_phase(
                     ctx,
                     "streaming",
                     "Retrying speech recognition",
                     Some(covered_total(&covered)),
                 );
+                let (kind, message) = match failure {
+                    RecognizeError::Decode(e) => (Failure::Decode, e),
+                    RecognizeError::Other(e) => (Failure::Other, e),
+                };
                 if retry_window(
                     &mut failures,
                     gap_start,
-                    format!("whisper: {e}"),
+                    kind,
+                    format!("whisper: {message}"),
                     model_cancel,
                 )
                 .await?
@@ -1004,10 +1022,10 @@ async fn timing_models(
     (leases, any.then_some(models))
 }
 
-/// How a session recognizes its windows, from best to most conservative.
-/// A window that fails moves the session one step down, so the bounded
-/// window retries walk the ladder instead of failing the session on a
-/// recurring fault in one component.
+/// How a window is recognized, from best to most conservative. Each decode
+/// failure of a window retries it one step down (see
+/// [`WindowFailures::engine_for`]), so a recurring fault in the aligner, the
+/// VAD or the worker does not end captions.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 enum Engine {
     /// The resident worker with the caption timing stage (VAD + aligner).
@@ -1020,18 +1038,28 @@ enum Engine {
 }
 
 impl Engine {
-    fn downgrade(self) -> Self {
-        match self {
-            Self::WorkerTimed => Self::WorkerPlain,
-            Self::WorkerPlain | Self::Cli => Self::Cli,
+    /// The engine for a window that has already failed to decode `failures`
+    /// times.
+    fn after_failures(failures: u8) -> Self {
+        match failures {
+            0 => Self::WorkerTimed,
+            1 => Self::WorkerPlain,
+            _ => Self::Cli,
         }
     }
 }
 
-/// Recognize one window, in absolute media time, with the session's current
-/// [`Engine`]. A worker that cannot start sends this and later windows to
-/// `whisper-cli`; a worker decode that fails downgrades the engine for the
-/// retry.
+/// Why a window could not be recognized.
+enum RecognizeError {
+    /// The recognizer ran and failed: retry one step down the ladder.
+    Decode(String),
+    /// Anything else (reading audio, leases): retry as it was.
+    Other(String),
+}
+
+/// Recognize one window, in absolute media time, with `engine`. A worker that
+/// cannot start sets `worker_unavailable`, and this and later windows use
+/// `whisper-cli`.
 #[allow(clippy::too_many_arguments)]
 async fn recognize(
     ctx: &StartCtx,
@@ -1040,15 +1068,17 @@ async fn recognize(
     class: WorkClass,
     window: Window,
     opts: TranscribeOptions,
-    engine: &mut Engine,
+    engine: Engine,
+    worker_unavailable: &mut bool,
     cancel: &RuntimeCancellation,
-) -> Result<RawTranscript, String> {
-    if *engine != Engine::Cli {
+) -> Result<RawTranscript, RecognizeError> {
+    let other = |e: String| RecognizeError::Other(e);
+    if engine != Engine::Cli {
         let pcm = read_wav_16k_mono(&window.wav)
             .await
-            .map_err(|e| format!("reading audio: {e}"))?;
+            .map_err(|e| other(format!("reading audio: {e}")))?;
         let language = opts.language.as_deref().and_then(normalize_whisper_lang);
-        let (timing_leases, timing) = if *engine == Engine::WorkerTimed {
+        let (timing_leases, timing) = if engine == Engine::WorkerTimed {
             timing_models(ctx, class, cancel).await
         } else {
             (Vec::new(), None)
@@ -1074,7 +1104,7 @@ async fn recognize(
                     .map(|engine| engine.decode(&request, &pcm))
             })
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| other(e.to_string()))?;
         match decoded {
             Ok(Ok(decoded)) => {
                 if let Some(report) = &decoded.timing {
@@ -1103,24 +1133,26 @@ async fn recognize(
             // The worker started but this decode failed: the retry gets a
             // fresh worker, one step further down the ladder.
             Ok(Err(e)) => {
-                let next = engine.downgrade();
-                tracing::warn!(error = %e, from = ?*engine, to = ?next, "caption decode failed");
-                *engine = next;
-                return Err(e.to_string());
+                tracing::warn!(error = %e, ?engine, "caption decode failed");
+                return Err(RecognizeError::Decode(e.to_string()));
             }
             Err(e) => {
                 tracing::warn!(error = %e, "ASR worker unavailable; using whisper-cli");
-                *engine = Engine::Cli;
+                *worker_unavailable = true;
             }
         }
         let lease = ctx
             .runtime
             .acquire_at(&ctx.model_root, model.id, class, cancel)
             .await
-            .map_err(|e| e.to_string())?;
-        return recognize_cli(lease, class, window, opts, cancel).await;
+            .map_err(|e| other(e.to_string()))?;
+        return recognize_cli(lease, class, window, opts, cancel)
+            .await
+            .map_err(RecognizeError::Decode);
     }
-    recognize_cli(lease, class, window, opts, cancel).await
+    recognize_cli(lease, class, window, opts, cancel)
+        .await
+        .map_err(RecognizeError::Decode)
 }
 
 async fn recognize_cli(
@@ -1172,33 +1204,63 @@ fn short_window_needs_retry(
 
 /// Failures leave the gap untouched, so transient upstream/model failures can
 /// recover and a later session can retry after the bounded attempt budget.
+/// Decode failures have their own budget: one attempt per [`Engine`] step.
 #[derive(Default)]
 struct WindowFailures {
     gap: Option<f64>,
     attempts: u8,
+    decodes: u8,
+}
+
+/// What kind of failure a window retry follows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Failure {
+    /// The recognizer failed: the retry goes one engine step down.
+    Decode,
+    /// Extraction or anything else: the retry is the same.
+    Other,
 }
 
 impl WindowFailures {
-    fn record(&mut self, gap: f64) -> bool {
+    /// Count a failure at `gap`; false once its budget is spent.
+    fn record(&mut self, gap: f64, kind: Failure) -> bool {
         if self.gap.is_none_or(|previous| (previous - gap).abs() > EPS) {
             self.gap = Some(gap);
             self.attempts = 0;
+            self.decodes = 0;
         }
-        self.attempts += 1;
-        self.attempts < 3
+        match kind {
+            Failure::Decode => {
+                self.decodes += 1;
+                self.decodes < 3
+            }
+            Failure::Other => {
+                self.attempts += 1;
+                self.attempts < 3
+            }
+        }
+    }
+
+    /// The engine for the next attempt at `gap`.
+    fn engine_for(&self, gap: f64) -> Engine {
+        match self.gap {
+            Some(previous) if (previous - gap).abs() <= EPS => Engine::after_failures(self.decodes),
+            _ => Engine::WorkerTimed,
+        }
     }
 }
 
 async fn retry_window(
     failures: &mut WindowFailures,
     gap: f64,
+    kind: Failure,
     error: String,
     cancellation: &RuntimeCancellation,
 ) -> Result<bool, String> {
     if cancellation.is_cancelled() {
         return Ok(false);
     }
-    if !failures.record(gap) {
+    if !failures.record(gap, kind) {
         return Err(format!(
             "{error} (after 3 attempts at {gap:.1}s; this gap remains retryable)"
         ));
@@ -1206,7 +1268,9 @@ async fn retry_window(
     tokio::select! {
         biased;
         _ = cancellation.cancelled() => Ok(false),
-        _ = tokio::time::sleep(Duration::from_millis(500 * u64::from(failures.attempts))) => Ok(true),
+        _ = tokio::time::sleep(Duration::from_millis(
+            500 * u64::from(failures.attempts + failures.decodes),
+        )) => Ok(true),
     }
 }
 
@@ -1549,14 +1613,32 @@ mod tests {
 
     #[test]
     fn failing_windows_walk_down_to_the_cli_instead_of_failing() {
-        // Three attempts per window: timed worker, plain worker, whisper-cli.
-        let mut engine = Engine::default();
-        assert_eq!(engine, Engine::WorkerTimed);
-        engine = engine.downgrade();
-        assert_eq!(engine, Engine::WorkerPlain);
-        engine = engine.downgrade();
-        assert_eq!(engine, Engine::Cli);
-        assert_eq!(engine.downgrade(), Engine::Cli, "the CLI is the floor");
+        let mut failures = WindowFailures::default();
+        assert_eq!(failures.engine_for(30.0), Engine::WorkerTimed);
+        // An extraction hiccup does not use up a recognizer step.
+        assert!(failures.record(30.0, Failure::Other));
+        assert_eq!(failures.engine_for(30.0), Engine::WorkerTimed);
+        assert!(failures.record(30.0, Failure::Decode));
+        assert_eq!(failures.engine_for(30.0), Engine::WorkerPlain);
+        assert!(failures.record(30.0, Failure::Decode));
+        assert_eq!(failures.engine_for(30.0), Engine::Cli);
+        assert!(
+            !failures.record(30.0, Failure::Decode),
+            "the CLI failing too spends the budget"
+        );
+    }
+
+    #[test]
+    fn one_bad_window_does_not_lower_quality_for_the_rest() {
+        let mut failures = WindowFailures::default();
+        assert!(failures.record(30.0, Failure::Decode));
+        assert!(failures.record(30.0, Failure::Decode));
+        assert_eq!(failures.engine_for(30.0), Engine::Cli);
+        // The next window starts from the top of the ladder...
+        assert_eq!(failures.engine_for(57.0), Engine::WorkerTimed);
+        // ...and so does the same window once a success reset the record.
+        failures = WindowFailures::default();
+        assert_eq!(failures.engine_for(30.0), Engine::WorkerTimed);
     }
 
     #[test]
@@ -1754,14 +1836,17 @@ mod tests {
     async fn failures_retry_without_covering_the_gap_and_cancel_during_backoff() {
         let coverage = vec![(0.0, 30.0)];
         let mut failures = WindowFailures::default();
-        assert!(failures.record(30.0));
-        assert!(failures.record(30.0));
+        assert!(failures.record(30.0, Failure::Other));
+        assert!(failures.record(30.0, Failure::Other));
         assert!(
-            !failures.record(30.0),
+            !failures.record(30.0, Failure::Other),
             "three failed attempts exhaust the budget"
         );
         assert_eq!(next_gap(&coverage, 0.0, 90.0), Some(30.0));
-        assert!(failures.record(60.0), "a new gap has a separate budget");
+        assert!(
+            failures.record(60.0, Failure::Other),
+            "a new gap has a separate budget"
+        );
         let cancel = RuntimeCancellation::default();
         let other = cancel.clone();
         let cancel_task = tokio::spawn(async move {
@@ -1769,11 +1854,15 @@ mod tests {
             other.cancel();
         });
         let started = std::time::Instant::now();
-        assert!(
-            !retry_window(&mut failures, 90.0, "transient failure".into(), &cancel)
-                .await
-                .unwrap()
-        );
+        assert!(!retry_window(
+            &mut failures,
+            90.0,
+            Failure::Other,
+            "transient failure".into(),
+            &cancel
+        )
+        .await
+        .unwrap());
         cancel_task.await.unwrap();
         assert!(started.elapsed() < Duration::from_millis(400));
         assert_eq!(next_gap(&coverage, 0.0, 90.0), Some(30.0));

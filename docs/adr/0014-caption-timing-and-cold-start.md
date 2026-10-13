@@ -76,10 +76,11 @@ Two problems with source captions on movies and episodes:
 
 - **VOD captions decode on the resident worker** (the M17-b step ADR 0011 deferred). It starts on
   Metal in about 0.3 s with the weights cached (7.6 s cold from an SSD, ADR 0011) and loads the
-  Core ML encoder in the background. A window that fails moves the session one step down a
-  ladder (worker with the timing stage → worker alone → `whisper-cli`), so the three bounded
-  attempts per window recover from a recurring fault instead of ending captions; a worker that
-  cannot start goes straight to `whisper-cli`.
+  Core ML encoder in the background. A window whose recognition fails is retried one step down
+  a ladder (worker with the timing stage → worker alone → `whisper-cli`), with a budget of its
+  own beside the extraction retries; the next window starts at the top again, so one bad window
+  never lowers quality for the rest of a film. A worker that cannot start sends the session to
+  `whisper-cli` for good.
 - **Windows are 27 s of new audio + 3 s of lead-in = 30 s**, Whisper's native context. The old
   33 s windows made whisper.cpp decode a second 3 s chunk, which is slow and prone to invented
   text.
