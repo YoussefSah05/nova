@@ -611,7 +611,7 @@ async fn run_session_inner(ctx: &StartCtx, handle: &SessionHandle) -> Result<(),
 
     let mut failures = WindowFailures::default();
     let mut candidate_eof: Option<f64> = None;
-    let mut use_worker = true;
+    let mut engine = Engine::default();
     let mut first_window = true;
     loop {
         if cancel.load(Ordering::SeqCst) {
@@ -806,7 +806,7 @@ async fn run_session_inner(ctx: &StartCtx, handle: &SessionHandle) -> Result<(),
             class,
             window,
             opts,
-            &mut use_worker,
+            &mut engine,
             model_cancel,
         )
         .await;
@@ -1004,9 +1004,34 @@ async fn timing_models(
     (leases, any.then_some(models))
 }
 
-/// Recognize one window, in absolute media time. The resident worker is
-/// preferred (no model load per window, caption timing stage); when it
-/// cannot start, this and later windows use `whisper-cli`.
+/// How a session recognizes its windows, from best to most conservative.
+/// A window that fails moves the session one step down, so the bounded
+/// window retries walk the ladder instead of failing the session on a
+/// recurring fault in one component.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum Engine {
+    /// The resident worker with the caption timing stage (VAD + aligner).
+    #[default]
+    WorkerTimed,
+    /// The resident worker alone: Whisper's (DTW) word times.
+    WorkerPlain,
+    /// One `whisper-cli` process per window.
+    Cli,
+}
+
+impl Engine {
+    fn downgrade(self) -> Self {
+        match self {
+            Self::WorkerTimed => Self::WorkerPlain,
+            Self::WorkerPlain | Self::Cli => Self::Cli,
+        }
+    }
+}
+
+/// Recognize one window, in absolute media time, with the session's current
+/// [`Engine`]. A worker that cannot start sends this and later windows to
+/// `whisper-cli`; a worker decode that fails downgrades the engine for the
+/// retry.
 #[allow(clippy::too_many_arguments)]
 async fn recognize(
     ctx: &StartCtx,
@@ -1015,15 +1040,19 @@ async fn recognize(
     class: WorkClass,
     window: Window,
     opts: TranscribeOptions,
-    use_worker: &mut bool,
+    engine: &mut Engine,
     cancel: &RuntimeCancellation,
 ) -> Result<RawTranscript, String> {
-    if *use_worker {
+    if *engine != Engine::Cli {
         let pcm = read_wav_16k_mono(&window.wav)
             .await
             .map_err(|e| format!("reading audio: {e}"))?;
         let language = opts.language.as_deref().and_then(normalize_whisper_lang);
-        let (timing_leases, timing) = timing_models(ctx, class, cancel).await;
+        let (timing_leases, timing) = if *engine == Engine::WorkerTimed {
+            timing_models(ctx, class, cancel).await
+        } else {
+            (Vec::new(), None)
+        };
         let request = DecodeRequest {
             samples: pcm.len(),
             offset_sec: window.audio_start,
@@ -1071,12 +1100,17 @@ async fn recognize(
                     duration_processed_sec: None,
                 });
             }
-            // The worker started but this decode failed: the next attempt
-            // gets a fresh worker.
-            Ok(Err(e)) => return Err(e.to_string()),
+            // The worker started but this decode failed: the retry gets a
+            // fresh worker, one step further down the ladder.
+            Ok(Err(e)) => {
+                let next = engine.downgrade();
+                tracing::warn!(error = %e, from = ?*engine, to = ?next, "caption decode failed");
+                *engine = next;
+                return Err(e.to_string());
+            }
             Err(e) => {
                 tracing::warn!(error = %e, "ASR worker unavailable; using whisper-cli");
-                *use_worker = false;
+                *engine = Engine::Cli;
             }
         }
         let lease = ctx
@@ -1511,6 +1545,18 @@ mod tests {
         manager.cancel_prepare("player").await;
         assert!(!prepared.cancel.load(Ordering::SeqCst));
         assert!(manager.active.lock().await.is_some());
+    }
+
+    #[test]
+    fn failing_windows_walk_down_to_the_cli_instead_of_failing() {
+        // Three attempts per window: timed worker, plain worker, whisper-cli.
+        let mut engine = Engine::default();
+        assert_eq!(engine, Engine::WorkerTimed);
+        engine = engine.downgrade();
+        assert_eq!(engine, Engine::WorkerPlain);
+        engine = engine.downgrade();
+        assert_eq!(engine, Engine::Cli);
+        assert_eq!(engine.downgrade(), Engine::Cli, "the CLI is the floor");
     }
 
     #[test]
