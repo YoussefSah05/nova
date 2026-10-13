@@ -68,7 +68,11 @@ impl Translator for MarianTranslator {
         source == self.source && target == self.target
     }
 
-    /// Sentence-level: Marian has no use for the preceding lines.
+    /// Sentence by sentence: Marian has no use for the preceding lines, and
+    /// given several sentences at once it often translates only some of them
+    /// ("Are you ready? Of course you're ready. You're a rockstar." came back
+    /// as "Vous êtes prêt ?"). Each caption is split into sentences, they are
+    /// translated one by one and joined again.
     fn translate(&self, batch: TranslateBatch<'_>) -> Result<Vec<String>, EngineError> {
         if !self.supports(batch.source, batch.target) {
             return Err(EngineError::UnsupportedLanguage);
@@ -76,8 +80,87 @@ impl Translator for MarianTranslator {
         batch
             .segments
             .iter()
-            .map(|segment| self.model.translate(segment).map_err(EngineError::from))
+            .map(|segment| {
+                let parts = sentences(segment)
+                    .into_iter()
+                    .map(|sentence| {
+                        self.model
+                            .translate(sentence)
+                            .map(|out| tidy(sentence, out))
+                            .map_err(EngineError::from)
+                    })
+                    .collect::<Result<Vec<_>, _>>()?;
+                Ok(parts.join(" "))
+            })
             .collect()
+    }
+}
+
+/// Split caption text into sentences at `.`, `?`, `!`, `…` or `؟` followed by
+/// a space, keeping the punctuation. Common abbreviations ("Mr.", "Dr.") and
+/// initials do not end a sentence; a decimal point never does (no space).
+pub fn sentences(text: &str) -> Vec<&str> {
+    const ABBREVIATIONS: [&str; 12] = [
+        "mr", "mrs", "ms", "dr", "st", "jr", "sr", "vs", "mt", "m", "mme", "prof",
+    ];
+    let mut out = Vec::new();
+    let mut start = 0;
+    let mut chars = text.char_indices().peekable();
+    while let Some((i, c)) = chars.next() {
+        if !matches!(c, '.' | '?' | '!' | '…' | '؟') {
+            continue;
+        }
+        // Absorb runs like "?!" or "...".
+        let mut end = i + c.len_utf8();
+        while let Some(&(j, next)) = chars.peek() {
+            if matches!(next, '.' | '?' | '!' | '…' | '؟' | '"' | '”' | '»' | ')') {
+                end = j + next.len_utf8();
+                chars.next();
+            } else {
+                break;
+            }
+        }
+        if !chars.peek().is_some_and(|&(_, next)| next.is_whitespace()) {
+            continue;
+        }
+        if c == '.' {
+            let word = text[start..i]
+                .rsplit(|ch: char| ch.is_whitespace())
+                .next()
+                .unwrap_or_default()
+                .trim_start_matches(['"', '“', '«', '(']);
+            let lower = word.to_lowercase();
+            let initial = word.chars().count() == 1 && word.chars().all(char::is_uppercase);
+            if initial || ABBREVIATIONS.contains(&lower.as_str()) {
+                continue;
+            }
+        }
+        let sentence = text[start..end].trim();
+        if !sentence.is_empty() {
+            out.push(sentence);
+        }
+        start = end;
+    }
+    let rest = text[start..].trim();
+    if !rest.is_empty() {
+        out.push(rest);
+    }
+    if out.is_empty() {
+        out.push(text.trim());
+    }
+    out
+}
+
+/// Opus-MT's subtitle training data starts many lines with a dialogue dash;
+/// drop one the source line did not have.
+fn tidy(source: &str, translated: String) -> String {
+    let trimmed = translated.trim();
+    match trimmed
+        .strip_prefix("- ")
+        .or_else(|| trimmed.strip_prefix("– "))
+    {
+        Some(rest) if !source.trim_start().starts_with(['-', '–']) => rest.to_string(),
+        _ => trimmed.to_string(),
     }
 }
 
@@ -148,6 +231,53 @@ mod tests {
                 .map(|s| format!("{s}>{}", self.1))
                 .collect())
         }
+    }
+
+    #[test]
+    fn captions_split_into_sentences() {
+        assert_eq!(
+            sentences("Are you ready? Of course you're ready. You're a rockstar."),
+            [
+                "Are you ready?",
+                "Of course you're ready.",
+                "You're a rockstar."
+            ]
+        );
+        assert_eq!(
+            sentences("Wait... what?! No."),
+            ["Wait...", "what?!", "No."]
+        );
+        assert_eq!(
+            sentences("Mr. Smith paid 3.50 for it. Dr. Who agreed."),
+            ["Mr. Smith paid 3.50 for it.", "Dr. Who agreed."]
+        );
+        assert_eq!(
+            sentences("J. R. R. Tolkien wrote it."),
+            ["J. R. R. Tolkien wrote it."]
+        );
+        assert_eq!(
+            sentences("هل أنت مستعد؟ بالطبع."),
+            ["هل أنت مستعد؟", "بالطبع."]
+        );
+        assert_eq!(
+            sentences("\"Go!\" she said. Then left"),
+            ["\"Go!\"", "she said.", "Then left"]
+        );
+        assert_eq!(sentences("no punctuation here"), ["no punctuation here"]);
+        assert_eq!(sentences("   "), [""]);
+    }
+
+    #[test]
+    fn a_dialogue_dash_is_kept_only_when_the_source_has_one() {
+        assert_eq!(
+            tidy("Are you ready?", "- Vous êtes prêt ?".into()),
+            "Vous êtes prêt ?"
+        );
+        assert_eq!(
+            tidy("- Are you ready?", "- Vous êtes prêt ?".into()),
+            "- Vous êtes prêt ?"
+        );
+        assert_eq!(tidy("Yes.", " Oui. ".into()), "Oui.");
     }
 
     #[test]

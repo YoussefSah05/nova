@@ -32,7 +32,7 @@ fn language_base(tag: &str) -> Option<String> {
 fn cache_key(source: &str, target: &str, text: &str, route: &[&ManifestEntry]) -> String {
     serde_json::json!({
         "pipeline": "caption-translation-v1",
-        "decoding": "marian-greedy-v1",
+        "decoding": "marian-greedy-sentences-v2",
         "source": source, "target": target,
         "sourceHash": format!("{:x}", Sha256::digest(text.as_bytes())),
         "models": route.iter().map(|m| serde_json::json!({"id":m.id,"revision":m.revision})).collect::<Vec<_>>(),
