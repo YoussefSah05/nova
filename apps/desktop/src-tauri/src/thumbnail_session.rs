@@ -158,13 +158,13 @@ async fn run(app: &AppHandle, target: ThumbnailTarget) -> Result<(), String> {
         let at = tile_time(target.duration_sec, count, index);
         // A prune from an earlier session may have removed the directory.
         let _ = tokio::fs::create_dir_all(&dir).await;
-        let made = match extract_thumbnail(&resolved.upstream_url, at, &partial, TILE_DEADLINE).await
-        {
-            Ok(()) => tokio::fs::rename(&partial, &path)
-                .await
-                .map_err(|e| e.to_string()),
-            Err(error) => Err(error.to_string()),
-        };
+        let made =
+            match extract_thumbnail(&resolved.upstream_url, at, &partial, TILE_DEADLINE).await {
+                Ok(()) => tokio::fs::rename(&partial, &path)
+                    .await
+                    .map_err(|e| e.to_string()),
+                Err(error) => Err(error.to_string()),
+            };
         match made {
             Ok(()) => {
                 failures = 0;
