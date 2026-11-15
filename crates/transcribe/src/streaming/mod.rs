@@ -32,6 +32,9 @@ pub use worker::segments_of;
 /// sessions (decodes are serialized per model).
 pub struct WhisperStreamingEngine {
     worker: Arc<WhisperWorker>,
+    /// Silero VAD for end-of-speech commits and the silence gate; without
+    /// it sessions commit on agreement alone.
+    vad: Option<Arc<nova_align::Vad>>,
 }
 
 impl WhisperStreamingEngine {
@@ -39,7 +42,16 @@ impl WhisperStreamingEngine {
     pub fn start(spec: WorkerSpec) -> Result<Self, WorkerError> {
         Ok(Self {
             worker: Arc::new(WhisperWorker::start(spec)?),
+            vad: None,
         })
+    }
+
+    /// Give sessions opened from now on a VAD: each utterance commits as
+    /// soon as it is followed by silence, and silent buffers are not
+    /// decoded (`docs/evaluations/caption-production-2026-11.md`).
+    pub fn with_vad(mut self, vad: Arc<nova_align::Vad>) -> Self {
+        self.vad = Some(vad);
+        self
     }
 
     /// The encoder the latest decode ran on (Metal until Core ML is ready).
@@ -75,6 +87,10 @@ impl SpeechToTextEngine for WhisperStreamingEngine {
         audio: PcmQueue,
     ) -> Result<Box<dyn AsrSession>, EngineError> {
         let decoder: Arc<dyn BufferDecoder> = self.worker.clone();
-        Ok(Box::new(StreamingSession::new(decoder, config, audio)?))
+        let mut session = StreamingSession::new(decoder, config, audio)?;
+        if let Some(vad) = &self.vad {
+            session = session.with_endpoint(Box::new(session::VadEndpoint::new(Arc::clone(vad))));
+        }
+        Ok(Box::new(session))
     }
 }

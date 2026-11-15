@@ -118,6 +118,9 @@ pub fn truncate_repetition(words: &mut Vec<Word>) {
     }
 }
 
+/// Jitter of a re-decoded word's end between decodes.
+const STALE_SLACK_SEC: f64 = 0.1;
+
 impl LocalAgreement {
     /// End of the committed text.
     pub fn committed_until(&self) -> f64 {
@@ -170,7 +173,23 @@ impl LocalAgreement {
             .collect();
         let keys: Vec<String> = hypothesis.iter().map(key).collect();
         let skip = overlap(&tail, &keys);
-        let fresh: Vec<Word> = hypothesis.into_iter().skip(skip).collect();
+        let mut fresh: Vec<Word> = hypothesis.into_iter().skip(skip).collect();
+        // Time guard, only when the text strip found nothing although
+        // committed words are still in the buffer (whisper wrote the overlap
+        // differently): the leading words that end no later than the
+        // committed text, within decode jitter, are that overlap. Without
+        // it they are committed twice, the tail no longer matches anything,
+        // and the whole buffer repeats on every decode. (Applied always, the
+        // guard would drop new words with rough timestamps; see the
+        // "heavy on the main road" test.)
+        if skip == 0 && !tail.is_empty() {
+            let until = self.committed_until();
+            let stale = fresh
+                .iter()
+                .take_while(|w| w.end <= until + STALE_SLACK_SEC)
+                .count();
+            fresh.drain(..stale);
+        }
 
         let agreed = fresh
             .iter()
@@ -185,6 +204,21 @@ impl LocalAgreement {
             committed,
             provisional,
         }
+    }
+
+    /// Whether provisional words are waiting to be committed.
+    pub fn has_pending(&self) -> bool {
+        !self.previous.is_empty()
+    }
+
+    /// End of an utterance (the VAD heard it close): commit the provisional
+    /// words that end by `t` without waiting for a second agreeing decode.
+    /// Only a prefix is committed, so word order is kept.
+    pub fn commit_through(&mut self, t: f64) -> Vec<Word> {
+        let n = self.previous.iter().take_while(|w| w.end <= t).count();
+        let done: Vec<Word> = self.previous.drain(..n).collect();
+        self.committed.extend(done.iter().cloned());
+        done
     }
 
     /// End of stream: whatever is still provisional is committed as is.
@@ -393,5 +427,37 @@ mod tests {
             .map(|s| s.to_string())
             .collect();
         assert_eq!(overlap(&tail, &hyp), 2);
+    }
+
+    #[test]
+    fn an_utterance_end_commits_the_provisional_prefix_at_once() {
+        let mut la = LocalAgreement::default();
+        let out = la.step(words(&[("hello", 0.0), ("there", 0.5), ("then", 2.0)]), 0.0);
+        assert!(out.committed.is_empty());
+        let done: Vec<String> = la.commit_through(1.0).into_iter().map(|w| w.text).collect();
+        assert_eq!(done, ["hello", "there"]);
+        // The next decode repeats them; they are stripped, not doubled.
+        let next = la.step(
+            words(&[("hello", 0.0), ("there", 0.5), ("then", 2.0), ("go", 2.5)]),
+            0.0,
+        );
+        let next: Vec<String> = next.committed.into_iter().map(|w| w.text).collect();
+        assert_eq!(next, ["then"]);
+        assert!(la.commit_through(0.2).is_empty(), "nothing ends that early");
+    }
+
+    #[test]
+    fn already_committed_words_are_not_committed_again_when_the_text_differs() {
+        let mut la = LocalAgreement::default();
+        la.step(words(&[("un", 0.0), ("deux", 0.5), ("trois", 1.0)]), 0.0);
+        la.step(words(&[("un", 0.0), ("deux", 0.5), ("trois", 1.0)]), 0.0);
+        assert_eq!(la.committed().len(), 3);
+        // The same audio, now written as digits: the text strip cannot
+        // match it, the times show it is old.
+        let hyp = words(&[("1", 0.0), ("2", 0.5), ("3", 1.0), ("quatre", 2.0)]);
+        let out = la.step(hyp, 0.0);
+        let provisional: Vec<&str> = out.provisional.iter().map(|w| w.text.as_str()).collect();
+        assert_eq!(provisional, ["quatre"]);
+        assert_eq!(la.committed().len(), 3);
     }
 }

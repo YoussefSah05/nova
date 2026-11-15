@@ -24,6 +24,78 @@ const LANGUAGE_LOCK_SEC: f64 = 3.0;
 /// ...and only from a decode with real speech: on music or silence whisper
 /// still names a language, usually a wrong one.
 const LANGUAGE_LOCK_WORDS: usize = 3;
+/// End-of-speech commit: an utterance followed by this much silence is
+/// final at once, instead of after a second agreeing decode.
+const ENDPOINT_SILENCE_SEC: f64 = 0.5;
+/// Words may end a little after the VAD's region end (whisper timestamps).
+const ENDPOINT_SLACK_SEC: f64 = 0.3;
+/// The hypothesis must reach the utterance end this closely before it is
+/// trusted to be complete; otherwise whisper has not decoded it all yet.
+const ENDPOINT_REACH_SEC: f64 = 0.8;
+/// VAD gate: a buffer with less speech than this is not decoded. Whisper
+/// writes text for silence, and once an utterance is committed early the
+/// buffer often holds nothing else.
+const MIN_DECODE_SPEECH_SEC: f64 = 0.15;
+/// Silence kept at the head of a silent buffer when nothing is pending.
+const SILENT_KEEP_SEC: f64 = 0.3;
+
+/// End-of-speech detection fed the same audio as the session. Times are
+/// seconds since the detector's first sample.
+pub trait SpeechEnd: Send {
+    fn push(&mut self, pcm: &[f32]);
+    /// End of the latest utterance already followed by `silence_sec` of
+    /// silence.
+    fn closed_utterance(&self, silence_sec: f64) -> Option<f64>;
+    /// Seconds of speech heard in `[from, to)`, or `None` if unknown (the
+    /// buffer is then decoded as usual).
+    fn speech_sec(&self, from: f64, to: f64) -> Option<f64>;
+    /// Start over (seek, channel change, a gap in the audio).
+    fn reset(&mut self);
+}
+
+/// [`SpeechEnd`] on Silero VAD, scored as audio arrives.
+pub struct VadEndpoint {
+    vad: Arc<nova_align::Vad>,
+    stream: nova_align::VadStream,
+    failed: bool,
+}
+
+impl VadEndpoint {
+    pub fn new(vad: Arc<nova_align::Vad>) -> Self {
+        Self {
+            vad,
+            stream: nova_align::VadStream::new(),
+            failed: false,
+        }
+    }
+}
+
+impl SpeechEnd for VadEndpoint {
+    fn push(&mut self, pcm: &[f32]) {
+        // A VAD failure only turns the early commit off: agreement still
+        // commits every word.
+        if !self.failed {
+            if let Err(e) = self.stream.push(&self.vad, pcm) {
+                tracing::warn!("end-of-speech VAD disabled: {e}");
+                self.failed = true;
+            }
+        }
+    }
+
+    fn closed_utterance(&self, silence_sec: f64) -> Option<f64> {
+        (!self.failed)
+            .then(|| self.stream.closed_utterance(silence_sec))
+            .flatten()
+    }
+
+    fn speech_sec(&self, from: f64, to: f64) -> Option<f64> {
+        (!self.failed).then(|| self.stream.speech_within(from, to))
+    }
+
+    fn reset(&mut self) {
+        self.stream = nova_align::VadStream::new();
+    }
+}
 
 pub struct StreamingSession {
     decoder: Arc<dyn BufferDecoder>,
@@ -40,6 +112,11 @@ pub struct StreamingSession {
     policy: LocalAgreement,
     /// `audio.dropped()` already accounted for as a gap.
     dropped_seen: u64,
+    endpoint: Option<Box<dyn SpeechEnd>>,
+    /// Session second of the end-of-speech detector's first sample.
+    endpoint_origin: f64,
+    /// Latest utterance end already committed early (session seconds).
+    endpoint_at: f64,
 }
 
 impl StreamingSession {
@@ -63,7 +140,81 @@ impl StreamingSession {
             policy: LocalAgreement::default(),
             dropped_seen: audio.dropped(),
             audio,
+            endpoint: None,
+            endpoint_origin: 0.0,
+            endpoint_at: f64::NEG_INFINITY,
         })
+    }
+
+    /// Commit each utterance as soon as it is followed by silence. Without
+    /// it, words wait for two consecutive decodes to agree.
+    pub fn with_endpoint(mut self, endpoint: Box<dyn SpeechEnd>) -> Self {
+        self.endpoint = Some(endpoint);
+        self
+    }
+
+    /// Move newly queued audio into the buffer, feeding the detector too.
+    fn take_audio(&mut self) {
+        let before = self.buffer.len();
+        self.audio.drain_into(&mut self.buffer);
+        if let Some(ep) = &mut self.endpoint {
+            ep.push(&self.buffer[before..]);
+        }
+    }
+
+    /// End-of-speech commit after a step: the provisional words of an
+    /// utterance the detector heard close, if the hypothesis reached its end.
+    fn commit_closed_utterance(&mut self, provisional: &mut Vec<Word>) -> Vec<Word> {
+        let Some(end) = self
+            .endpoint
+            .as_ref()
+            .and_then(|ep| ep.closed_utterance(ENDPOINT_SILENCE_SEC))
+            .map(|e| e + self.endpoint_origin)
+        else {
+            return Vec::new();
+        };
+        let limit = end + ENDPOINT_SLACK_SEC;
+        let reached = provisional
+            .iter()
+            .take_while(|w| w.end <= limit)
+            .last()
+            .map_or(self.policy.committed_until(), |w| w.end)
+            >= end - ENDPOINT_REACH_SEC;
+        if end <= self.endpoint_at || !reached {
+            return Vec::new();
+        }
+        self.endpoint_at = end;
+        let done = self.policy.commit_through(limit);
+        provisional.drain(..done.len());
+        // Nothing left of this utterance: drop its audio so the next decode
+        // starts on the new one (shorter, faster).
+        if provisional.first().is_none_or(|w| w.start >= end) {
+            self.drop_audio_before(end.min(self.received_until()));
+        }
+        done
+    }
+
+    /// VAD gate: true if the buffer holds too little speech to decode. A
+    /// silent buffer with nothing pending is trimmed to its tail, so the
+    /// next utterance starts a short buffer.
+    fn skip_silent_buffer(&mut self) -> bool {
+        let received = self.received_until();
+        let Some(speech) = self.endpoint.as_ref().and_then(|ep| {
+            ep.speech_sec(
+                self.buffer_start - self.endpoint_origin,
+                received - self.endpoint_origin,
+            )
+        }) else {
+            return false;
+        };
+        if speech >= MIN_DECODE_SPEECH_SEC {
+            return false;
+        }
+        if !self.policy.has_pending() {
+            self.drop_audio_before(received - SILENT_KEEP_SEC);
+        }
+        self.decoded_until = received;
+        true
     }
 
     fn received_until(&self) -> f64 {
@@ -127,7 +278,9 @@ impl StreamingSession {
             })
             .collect();
         truncate_repetition(&mut hypothesis);
-        let out = self.policy.step(hypothesis, self.buffer_start);
+        let mut out = self.policy.step(hypothesis, self.buffer_start);
+        let early = self.commit_closed_utterance(&mut out.provisional);
+        out.committed.extend(early);
 
         let mut updates = Vec::with_capacity(2);
         if let Some(segment) = self.segment(&out.committed) {
@@ -170,6 +323,10 @@ impl StreamingSession {
             return Vec::new();
         }
         let resume = self.received_until() + gap as f64 / SAMPLE_RATE;
+        if let Some(ep) = &mut self.endpoint {
+            ep.reset();
+        }
+        self.endpoint_origin = resume;
         self.buffer.clear();
         self.buffer_start = resume;
         self.decoded_until = resume;
@@ -183,15 +340,16 @@ impl StreamingSession {
 impl AsrSession for StreamingSession {
     fn poll(&mut self) -> Result<Vec<AsrUpdate>, EngineError> {
         let mut updates = self.skip_dropped_audio();
-        self.audio.drain_into(&mut self.buffer);
-        if self.received_until() - self.decoded_until >= self.step_sec {
+        self.take_audio();
+        if self.received_until() - self.decoded_until >= self.step_sec && !self.skip_silent_buffer()
+        {
             updates.extend(self.step()?);
         }
         Ok(updates)
     }
 
     fn flush(&mut self) -> Result<Vec<AsrUpdate>, EngineError> {
-        self.audio.drain_into(&mut self.buffer);
+        self.take_audio();
         let mut updates = if self.received_until() > self.decoded_until && !self.buffer.is_empty() {
             self.step()?
         } else {
@@ -213,6 +371,11 @@ impl AsrSession for StreamingSession {
         self.decoded_until = 0.0;
         self.origin_ms = restart_ms;
         self.policy = LocalAgreement::default();
+        if let Some(ep) = &mut self.endpoint {
+            ep.reset();
+        }
+        self.endpoint_origin = 0.0;
+        self.endpoint_at = f64::NEG_INFINITY;
         // A channel change may change the spoken language.
         self.language = self.requested_language.clone();
     }
@@ -311,6 +474,109 @@ mod tests {
         assert_eq!(texts(&session.poll().unwrap()), ["C:à", "P:tous"]);
         assert_eq!(texts(&session.flush().unwrap()), ["C:tous"]);
         assert_eq!(decoder.requests.lock().unwrap().len(), 3);
+    }
+
+    /// Reports a fixed utterance end once this much audio has arrived.
+    struct ClosesAt {
+        end: f64,
+        heard_by: f64,
+        received: f64,
+    }
+
+    impl SpeechEnd for ClosesAt {
+        fn push(&mut self, pcm: &[f32]) {
+            self.received += pcm.len() as f64 / SAMPLE_RATE;
+        }
+        fn closed_utterance(&self, _silence_sec: f64) -> Option<f64> {
+            (self.received >= self.heard_by).then_some(self.end)
+        }
+        fn speech_sec(&self, _from: f64, _to: f64) -> Option<f64> {
+            None
+        }
+        fn reset(&mut self) {
+            self.received = 0.0;
+        }
+    }
+
+    #[test]
+    fn an_utterance_followed_by_silence_commits_without_a_second_decode() {
+        let decoder = Scripted::new(vec![
+            // Speech to 1.4 s, then silence: one decode is enough.
+            vec![("bonjour", 0.1), ("à", 0.6), ("tous", 1.1)],
+            // The next utterance; the trimmed buffer no longer holds the first.
+            vec![("ça", 2.6)],
+        ]);
+        let audio = PcmQueue::with_capacity(16_000 * 60);
+        let mut session = StreamingSession::new(decoder.clone(), config(Some("fr")), audio.clone())
+            .unwrap()
+            .with_endpoint(Box::new(ClosesAt {
+                end: 1.4,
+                heard_by: 2.0,
+                received: 0.0,
+            }));
+        audio.push(&seconds(2.0));
+        assert_eq!(texts(&session.poll().unwrap()), ["C:bonjour à tous", "P:"]);
+        audio.push(&seconds(1.0));
+        assert_eq!(texts(&session.poll().unwrap()), ["P:ça"]);
+        let requests = decoder.requests.lock().unwrap();
+        assert!(
+            requests[1].offset_sec >= 1.4 - 1e-6,
+            "the finished utterance's audio was dropped: {}",
+            requests[1].offset_sec
+        );
+    }
+
+    /// Silence, then speech from `speech_from` on.
+    struct SpeechFrom {
+        speech_from: f64,
+    }
+
+    impl SpeechEnd for SpeechFrom {
+        fn push(&mut self, _pcm: &[f32]) {}
+        fn closed_utterance(&self, _silence_sec: f64) -> Option<f64> {
+            None
+        }
+        fn speech_sec(&self, from: f64, to: f64) -> Option<f64> {
+            Some((to - from.max(self.speech_from)).max(0.0))
+        }
+        fn reset(&mut self) {}
+    }
+
+    #[test]
+    fn a_silent_buffer_is_not_decoded_and_is_trimmed() {
+        let decoder = Scripted::new(vec![vec![("ça", 2.6)]]);
+        let audio = PcmQueue::with_capacity(16_000 * 60);
+        let mut session = StreamingSession::new(decoder.clone(), config(Some("fr")), audio.clone())
+            .unwrap()
+            .with_endpoint(Box::new(SpeechFrom { speech_from: 2.5 }));
+        audio.push(&seconds(2.0));
+        assert!(session.poll().unwrap().is_empty(), "silence is not decoded");
+        assert!(decoder.requests.lock().unwrap().is_empty());
+        audio.push(&seconds(1.0));
+        assert_eq!(texts(&session.poll().unwrap()), ["P:ça"]);
+        let requests = decoder.requests.lock().unwrap();
+        assert_eq!(requests.len(), 1);
+        assert!(
+            (requests[0].offset_sec - (2.0 - SILENT_KEEP_SEC)).abs() < 1e-3,
+            "the silence was trimmed: {}",
+            requests[0].offset_sec
+        );
+    }
+
+    #[test]
+    fn an_utterance_is_not_committed_early_before_whisper_reaches_its_end() {
+        // The detector closed speech at 3 s, but this decode stops at 1 s.
+        let decoder = Scripted::new(vec![vec![("bonjour", 0.1), ("à", 0.6)]]);
+        let audio = PcmQueue::with_capacity(16_000 * 60);
+        let mut session = StreamingSession::new(decoder, config(Some("fr")), audio.clone())
+            .unwrap()
+            .with_endpoint(Box::new(ClosesAt {
+                end: 3.0,
+                heard_by: 0.0,
+                received: 0.0,
+            }));
+        audio.push(&seconds(1.0));
+        assert_eq!(texts(&session.poll().unwrap()), ["P:bonjour à"]);
     }
 
     #[test]
