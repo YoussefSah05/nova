@@ -72,6 +72,10 @@ pub struct TimingReport {
     pub speech_sec: Option<f64>,
     /// Whisper was skipped: the VAD heard no speech at all.
     pub skipped_silence: bool,
+    /// The VAD's speech regions, absolute seconds (empty without a VAD).
+    /// Lets the caller notice speech Whisper did not decode.
+    #[serde(default)]
+    pub speech_regions: Vec<(f64, f64)>,
     pub aligned_words: usize,
     pub interpolated_words: usize,
     pub dropped_segments: usize,

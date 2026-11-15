@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
 import { DEFAULT_CAPTION_STYLE, type CaptionStyle } from "@/types";
+import { breakCaptionLines } from "./captionLines";
 import { captionTextClass, captionTextStyle } from "./captionStyleCss";
 import type { CaptionCue } from "@/types/generated/CaptionCue";
 
@@ -122,7 +123,7 @@ function CaptionLine({
       )}
       style={rtl ? { ...css, fontFamily: "var(--font-arabic)" } : css}
     >
-      {text}
+      {breakCaptionLines(text)}
     </p>
   );
 }

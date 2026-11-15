@@ -269,6 +269,10 @@ fn decode_timed(
     if let Some(regions) = &speech {
         let total: f64 = regions.iter().map(|(s, e)| e - s).sum();
         report.speech_sec = Some(total);
+        report.speech_regions = regions
+            .iter()
+            .map(|&(s, e)| (s + request.offset_sec, e + request.offset_sec))
+            .collect();
         if regions.is_empty() {
             report.skipped_silence = true;
             report.timing_ms = started.elapsed().as_millis() as u64;

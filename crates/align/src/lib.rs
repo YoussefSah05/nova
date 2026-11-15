@@ -17,7 +17,9 @@
 //! are kept; without the VAD, no segment is dropped; a word the aligner is
 //! unsure of keeps a time interpolated from its confident neighbours.
 
+pub mod coverage;
 pub mod ctc;
+pub mod cues;
 pub mod romanize;
 pub mod vad;
 
@@ -27,7 +29,7 @@ use nova_core::{TranscriptSegment, TranscriptWord};
 use thiserror::Error;
 
 pub use ctc::{CtcModel, Emissions};
-pub use vad::{Vad, VadParams};
+pub use vad::{Vad, VadParams, VadStream};
 
 #[derive(Debug, Error)]
 pub enum AlignError {

@@ -823,7 +823,7 @@ async fn run_session_inner(ctx: &StartCtx, handle: &SessionHandle) -> Result<(),
             model_cancel,
         )
         .await;
-        let raw = match result {
+        let Recognized { raw, speech } = match result {
             Ok(t) => t,
             Err(failure) => {
                 emit_phase(
@@ -872,7 +872,21 @@ async fn run_session_inner(ctx: &StartCtx, handle: &SessionHandle) -> Result<(),
         raw.segments.retain(|s| !s.text.trim().is_empty());
 
         // Decide which segments are "complete" and how far the cursor advances.
-        let (keep, advance_to) = split_complete(&raw.segments, gap_start, window_end, reached_eof);
+        let (keep, mut advance_to) =
+            split_complete(&raw.segments, gap_start, window_end, reached_eof);
+        // Whisper can stop decoding early in a window (typically after a
+        // long pause). Without this check the undecoded speech would be
+        // marked covered and never captioned.
+        if let (Some(regions), false) = (&speech, reached_eof) {
+            let heard_to = keep.iter().fold(gap_start, |m, s| m.max(s.end_sec));
+            advance_to = nova_align::coverage::speech_aware_advance(
+                regions,
+                gap_start,
+                heard_to,
+                advance_to,
+                MIN_ADVANCE_SEC,
+            );
+        }
 
         // Whisper may guess a language even for silence. Learn it only from
         // confirmed speech; keep silent coverage in memory until then.
@@ -916,8 +930,10 @@ async fn run_session_inner(ctx: &StartCtx, handle: &SessionHandle) -> Result<(),
 
         if !keep.is_empty() {
             // Coverage and stitching above work on where speech ends; the
-            // stored cues also get time to be read.
-            let mut keep = keep;
+            // stored cues are re-cut to subtitle rules (no flash fragments,
+            // no cue over two lines or seven seconds, breaks at natural
+            // boundaries) and then get time to be read.
+            let mut keep = nova_align::cues::resegment(keep);
             nova_align::pad_for_reading(&mut keep);
             let id = transcript_id.expect("confirmed speech has a transcript");
             let ids = repo
@@ -1071,7 +1087,7 @@ async fn recognize(
     engine: Engine,
     worker_unavailable: &mut bool,
     cancel: &RuntimeCancellation,
-) -> Result<RawTranscript, RecognizeError> {
+) -> Result<Recognized, RecognizeError> {
     let other = |e: String| RecognizeError::Other(e);
     if engine != Engine::Cli {
         let pcm = read_wav_16k_mono(&window.wav)
@@ -1119,15 +1135,25 @@ async fn recognize(
                         "caption window timed"
                     );
                 }
-                return Ok(RawTranscript {
-                    language: decoded
-                        .language
-                        .clone()
-                        .or(language)
-                        .unwrap_or_else(|| "und".into()),
-                    model: model.id.to_string(),
-                    segments: segments_of(&decoded.words),
-                    duration_processed_sec: None,
+                // The VAD's view of the window, when it ran: speech it heard
+                // that the transcript lacks must not be marked covered.
+                let speech = decoded
+                    .timing
+                    .as_ref()
+                    .filter(|r| r.speech_sec.is_some())
+                    .map(|r| r.speech_regions.clone());
+                return Ok(Recognized {
+                    raw: RawTranscript {
+                        language: decoded
+                            .language
+                            .clone()
+                            .or(language)
+                            .unwrap_or_else(|| "und".into()),
+                        model: model.id.to_string(),
+                        segments: segments_of(&decoded.words),
+                        duration_processed_sec: None,
+                    },
+                    speech,
                 });
             }
             // The worker started but this decode failed: the retry gets a
@@ -1148,11 +1174,26 @@ async fn recognize(
             .map_err(|e| other(e.to_string()))?;
         return recognize_cli(lease, class, window, opts, cancel)
             .await
+            .map(Recognized::without_vad)
             .map_err(RecognizeError::Decode);
     }
     recognize_cli(lease, class, window, opts, cancel)
         .await
+        .map(Recognized::without_vad)
         .map_err(RecognizeError::Decode)
+}
+
+/// One recognized window.
+struct Recognized {
+    raw: RawTranscript,
+    /// VAD speech regions (absolute seconds) when the timing stage ran.
+    speech: Option<Vec<(f64, f64)>>,
+}
+
+impl Recognized {
+    fn without_vad(raw: RawTranscript) -> Self {
+        Self { raw, speech: None }
+    }
 }
 
 async fn recognize_cli(

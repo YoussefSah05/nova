@@ -1,17 +1,18 @@
 //! WebVTT generation with the post-processing rules from
 //! `docs/reference/whisper.md`:
 //! - merge cues shorter than 1.5s into the neighbouring cue,
-//! - cap cue text at 70 characters per line, 2 lines max,
+//! - wrap cue text to two lines at natural boundaries ([`nova_align::cues::break_lines`]),
 //! - trim whitespace.
 //!
 //! Pure and deterministic so it can be unit-tested without a model.
 
 use nova_core::TranscriptSegment;
 
+use nova_align::cues::break_lines;
+
 const MIN_CUE_SEC: f64 = 1.5;
 /// Don't merge across a silence longer than this — likely a speaker/scene change.
 const MAX_MERGE_GAP_SEC: f64 = 0.5;
-const MAX_LINE_CHARS: usize = 70;
 
 /// Render transcript segments as a WebVTT document.
 pub fn segments_to_vtt(segments: &[TranscriptSegment]) -> String {
@@ -26,7 +27,7 @@ pub fn segments_to_vtt(segments: &[TranscriptSegment]) -> String {
         out.push_str(" --> ");
         out.push_str(&format_timestamp(cue.end_sec));
         out.push('\n');
-        out.push_str(&wrap_two_lines(&cue.text));
+        out.push_str(&break_lines(&cue.text));
         out.push('\n');
     }
     out
@@ -77,45 +78,10 @@ fn format_timestamp(sec: f64) -> String {
     format!("{h:02}:{m:02}:{s:02}.{ms:03}")
 }
 
-/// Wrap `text` to at most two lines of ≤70 characters. If it fits on one line,
-/// return it as-is; otherwise break at the word boundary nearest the midpoint
-/// so the two lines are visually balanced.
-fn wrap_two_lines(text: &str) -> String {
-    let text = text.trim();
-    if text.chars().count() <= MAX_LINE_CHARS {
-        return text.to_string();
-    }
-
-    let words: Vec<&str> = text.split_whitespace().collect();
-    let total: usize = text.chars().count();
-    let target = total / 2;
-
-    let mut best_split = 1usize;
-    let mut best_dist = usize::MAX;
-    let mut running = 0usize;
-    for (i, w) in words.iter().enumerate() {
-        running += w.chars().count();
-        if i > 0 {
-            running += 1; // the space
-        }
-        // Candidate: first line = words[..=i].
-        if i + 1 < words.len() {
-            let dist = running.abs_diff(target);
-            if dist < best_dist {
-                best_dist = dist;
-                best_split = i + 1;
-            }
-        }
-    }
-
-    let first = words[..best_split].join(" ");
-    let second = words[best_split..].join(" ");
-    format!("{first}\n{second}")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use nova_align::cues::MAX_LINE_CHARS;
     use nova_core::TranscriptSegment;
 
     fn seg(seq: i64, start: f64, end: f64, text: &str) -> TranscriptSegment {
@@ -152,8 +118,8 @@ mod tests {
 
     #[test]
     fn long_line_wraps_to_two_balanced_lines() {
-        let long = "This is a single very long caption line that clearly exceeds seventy characters and must wrap";
-        let wrapped = wrap_two_lines(long);
+        let long = "This caption line is long enough that it no longer fits on one line";
+        let wrapped = break_lines(long);
         let lines: Vec<&str> = wrapped.split('\n').collect();
         assert_eq!(lines.len(), 2, "must be exactly two lines");
         assert!(lines[0].chars().count() <= MAX_LINE_CHARS);
