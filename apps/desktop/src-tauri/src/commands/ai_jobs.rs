@@ -12,6 +12,7 @@ use tauri::{AppHandle, State};
 use crate::ai_engine::{translation_stage, AiJobAccepted, AiJobEvent};
 use crate::commands::translation::{language_base, translate_lines};
 use crate::ipc::ApiError;
+use crate::model_runtime::RuntimeCancellation;
 use crate::state::AppState;
 
 /// Start a job for the caption session `session_id`, replacing the previous
@@ -37,17 +38,45 @@ pub async fn ai_job_submit(
         .as_deref()
         .and_then(language_base)
         .ok_or_else(|| ApiError::InvalidInput("Choose English, French or Arabic".into()))?;
-    let source = state
-        .caption_sessions
-        .translation_source(&session_id, &profile_id)
-        .await
-        .ok_or_else(|| ApiError::Conflict("Caption session changed".into()))?;
-    let pool = super::require_profile_pool(&profile_id, &state).await?;
-    let root = Arc::new(super::transcription::app_data_dir(&app)?);
-    let runtime = Arc::clone(&state.model_runtime);
+    // Register before any await, so jobs replace each other in the order
+    // their submits arrived, not the order their setup finished.
     let (job_id, job_cancel) = state.ai_jobs.replace();
+    let setup = async {
+        let source = state
+            .caption_sessions
+            .translation_source(&session_id, &profile_id)
+            .await
+            .ok_or_else(|| ApiError::Conflict("Caption session changed".into()))?;
+        let pool = super::require_profile_pool(&profile_id, &state).await?;
+        let root = Arc::new(super::transcription::app_data_dir(&app)?);
+        Ok::<_, ApiError>((source, pool, root))
+    };
+    let (source, pool, root) = match setup.await {
+        Ok(parts) => parts,
+        Err(e) => {
+            state.ai_jobs.cancel(&job_id);
+            return Err(e);
+        }
+    };
+    let runtime = Arc::clone(&state.model_runtime);
 
-    let session_cancel = source.cancel.clone();
+    // Model work stops when either the job or its caption session does, so a
+    // cancelled or replaced job releases the session's translation slot.
+    let model_cancel = RuntimeCancellation::default();
+    tokio::spawn({
+        let (job, session, model) = (
+            job_cancel.clone(),
+            source.cancel.clone(),
+            model_cancel.clone(),
+        );
+        async move {
+            tokio::select! {
+                _ = job.cancelled() => {}
+                _ = session.cancelled() => {}
+            }
+            model.cancel();
+        }
+    });
     let translate_pool = Arc::clone(&pool);
     let translate_target = target.clone();
     let translate = move |lines, source_lang: String| {
@@ -56,7 +85,7 @@ pub async fn ai_job_submit(
             Arc::clone(&root),
             Arc::clone(&translate_pool),
         );
-        let (target, cancel) = (translate_target.clone(), session_cancel.clone());
+        let (target, cancel) = (translate_target.clone(), model_cancel.clone());
         async move {
             translate_lines(
                 &runtime,

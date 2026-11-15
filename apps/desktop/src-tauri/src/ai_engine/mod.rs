@@ -30,7 +30,9 @@ pub enum AiJobEvent {
         target_lang: String,
         cues: Vec<CaptionCue>,
     },
-    /// The job stopped on an error; source captions remain available.
+    /// Translation hit an error; source captions remain available. A
+    /// recoverable error is retried and the next `Translated` clears it;
+    /// invalid input ends the job.
     Failed { note: String },
 }
 

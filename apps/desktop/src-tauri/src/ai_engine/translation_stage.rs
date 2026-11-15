@@ -18,7 +18,7 @@ use sqlx::SqlitePool;
 
 use super::AiJobEvent;
 use crate::caption_session::{CaptionCue, TranslationSource};
-use crate::commands::translation::language_base;
+use crate::commands::translation::{language_base, translatable};
 use crate::ipc::ApiError;
 use crate::model_runtime::RuntimeCancellation;
 
@@ -27,13 +27,20 @@ use crate::model_runtime::RuntimeCancellation;
 const IDLE_POLL: Duration = Duration::from_millis(300);
 /// Upper bound on lines read per look; far above what a due window holds.
 const WINDOW_LIMIT: i64 = 256;
+/// Wait after a failed batch, doubling up to `RETRY_MAX` until one succeeds.
+/// A model being swapped (`Busy`) or a worker restart recovers on its own.
+const RETRY_MIN: Duration = Duration::from_millis(500);
+const RETRY_MAX: Duration = Duration::from_secs(30);
 
 const UNSUPPORTED_SOURCE: &str =
     "Translation supports English, French and Arabic dialogue; source captions remain available";
 
 /// Run until the job or its caption session is cancelled, or translation
-/// fails (reported once as [`AiJobEvent::Failed`]). `translate(lines, source
-/// language)` translates one batch into the job's target language.
+/// cannot work at all (invalid input, unsupported dialogue language, storage
+/// error), reported as [`AiJobEvent::Failed`]. A batch that fails otherwise is
+/// reported once and retried with backoff; the next success clears it.
+/// `translate(lines, source language)` translates one batch into the job's
+/// target language.
 pub async fn run<T, Fut>(
     source: TranslationSource,
     job: RuntimeCancellation,
@@ -51,6 +58,8 @@ pub async fn run<T, Fut>(
     // The transcript being translated and its source language.
     let mut current: Option<(i64, String)> = None;
     let mut kept: BTreeMap<i64, CaptionCue> = BTreeMap::new();
+    let mut retry = RETRY_MIN;
+    let mut reported = false;
     loop {
         if stopped() {
             return;
@@ -96,7 +105,8 @@ pub async fn run<T, Fut>(
                 &window,
                 playhead,
                 |s| (s.start_sec, s.end_sec),
-                |s| kept.contains_key(&s.id),
+                // A line the translator cannot take is skipped, not retried.
+                |s| kept.contains_key(&s.id) || !translatable(&s.text),
             )
             .into_iter()
             .cloned()
@@ -121,6 +131,8 @@ pub async fn run<T, Fut>(
         }
         match result {
             Ok(cues) => {
+                retry = RETRY_MIN;
+                reported = false;
                 for cue in cues {
                     kept.insert(cue.segment_id, cue);
                 }
@@ -136,7 +148,21 @@ pub async fn run<T, Fut>(
                     cues,
                 });
             }
-            Err(e) => return fail(&emit, &stopped, e),
+            Err(e @ ApiError::InvalidInput(_)) => return fail(&emit, &stopped, e),
+            Err(e) => {
+                if !reported {
+                    reported = true;
+                    fail(&emit, &stopped, e);
+                }
+                drop(_permit);
+                tokio::select! {
+                    biased;
+                    _ = job.cancelled() => return,
+                    _ = source.cancel.cancelled() => return,
+                    _ = tokio::time::sleep(retry) => {}
+                }
+                retry = (retry * 2).min(RETRY_MAX);
+            }
         }
     }
 }
@@ -304,7 +330,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_failed_batch_is_reported_once_and_ends_the_stage() {
+    async fn invalid_input_is_reported_once_and_ends_the_stage() {
         let f = fixture("en", 4).await;
         let source =
             TranslationSource::scripted(Arc::clone(&f.transcript_id), Arc::clone(&f.playhead_cs));
@@ -319,21 +345,96 @@ mod tests {
             Horizon::TRANSLATION,
             move |_, _| {
                 counted.fetch_add(1, Ordering::SeqCst);
-                async {
-                    Err(ApiError::Internal(
-                        "Translation failed; source captions remain available".into(),
-                    ))
-                }
+                async { Err(ApiError::InvalidInput("Choose a translation pair".into())) }
             },
             move |event| tx.send(event).unwrap(),
         )
         .await;
         assert_eq!(calls.load(Ordering::SeqCst), 1);
         match rx.try_recv().unwrap() {
-            AiJobEvent::Failed { note } => assert!(note.starts_with("Translation failed")),
+            AiJobEvent::Failed { note } => assert_eq!(note, "Choose a translation pair"),
             other => panic!("{other:?}"),
         }
         assert!(rx.try_recv().is_err());
+    }
+
+    #[tokio::test]
+    async fn a_transient_failure_is_reported_once_and_retried_until_it_clears() {
+        let f = fixture("en", 4).await;
+        let source =
+            TranslationSource::scripted(Arc::clone(&f.transcript_id), Arc::clone(&f.playhead_cs));
+        let job = RuntimeCancellation::default();
+        let calls = Arc::new(AtomicUsize::new(0));
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let counted = Arc::clone(&calls);
+        let stage = tokio::spawn(run(
+            source,
+            job.clone(),
+            Arc::clone(&f.pool),
+            "fr".into(),
+            Horizon::TRANSLATION,
+            move |lines: Vec<SourceSegment>, _| {
+                let attempt = counted.fetch_add(1, Ordering::SeqCst);
+                async move {
+                    if attempt < 2 {
+                        Err(ApiError::Conflict("Translation model is busy".into()))
+                    } else {
+                        Ok(lines.iter().map(cue).collect())
+                    }
+                }
+            },
+            move |event| tx.send(event).unwrap(),
+        ));
+        match rx.recv().await.unwrap() {
+            AiJobEvent::Failed { note } => assert_eq!(note, "Translation model is busy"),
+            other => panic!("{other:?}"),
+        }
+        // The second failure is not reported again; the third attempt works.
+        assert_eq!(starts(&rx.recv().await.unwrap()), [0.0, 5.0, 10.0, 15.0]);
+        assert_eq!(calls.load(Ordering::SeqCst), 3);
+        job.cancel();
+        stage.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn lines_the_translator_cannot_take_are_skipped() {
+        let f = fixture("en", 2).await;
+        let id = f.transcript_id.load(Ordering::SeqCst);
+        TranscriptRepository::new(&f.pool)
+            .append_segments(
+                id,
+                &[TranscriptSegment {
+                    seq: 2,
+                    start_sec: 10.0,
+                    end_sec: 11.0,
+                    text: "   ".into(),
+                    words: None,
+                }],
+            )
+            .await
+            .unwrap();
+        let source =
+            TranslationSource::scripted(Arc::clone(&f.transcript_id), Arc::clone(&f.playhead_cs));
+        let job = RuntimeCancellation::default();
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let stage = tokio::spawn(run(
+            source,
+            job.clone(),
+            Arc::clone(&f.pool),
+            "fr".into(),
+            Horizon::TRANSLATION,
+            |lines: Vec<SourceSegment>, _| async move {
+                assert!(lines.iter().all(|s| translatable(&s.text)));
+                Ok(lines.iter().map(cue).collect())
+            },
+            move |event| tx.send(event).unwrap(),
+        ));
+        assert_eq!(starts(&rx.recv().await.unwrap()), [0.0, 5.0]);
+        // The blank line is not offered again on later looks.
+        tokio::time::sleep(IDLE_POLL * 2).await;
+        assert!(rx.try_recv().is_err());
+        job.cancel();
+        stage.await.unwrap();
     }
 
     #[tokio::test]

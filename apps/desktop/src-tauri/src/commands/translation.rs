@@ -26,6 +26,11 @@ pub(crate) fn language_base(tag: &str) -> Option<String> {
     }
 }
 
+/// Whether a caption line can be sent to the translator (non-blank, bounded).
+pub(crate) fn translatable(text: &str) -> bool {
+    text.len() <= 4096 && !text.trim().is_empty()
+}
+
 /// The existing backend cache column is an opaque identity. A JSON value also
 /// retains inspectable provenance without reinterpreting legacy cache rows.
 fn cache_key(source: &str, target: &str, text: &str, route: &[&ManifestEntry]) -> String {
@@ -276,7 +281,7 @@ where
         if cancel.is_cancelled() {
             return Err(ApiError::Conflict("Caption session stopped".into()));
         }
-        if segment.text.len() > 4096 || segment.text.trim().is_empty() {
+        if !translatable(&segment.text) {
             return Err(ApiError::InvalidInput(
                 "Source segment is not valid caption text".into(),
             ));

@@ -560,10 +560,16 @@ Translation is an AI job (E1, 2026-11-15, `docs/implementation/e1-engine-core.md
   after a seek, earlier lines are read again and answered from the cache.
 - Events on `output` (`AiJobEvent`, tagged by `kind`): `translated { targetLang, cues }`
   carries every kept translated line in timeline order and replaces the previous set;
-  `failed { note }` is sent once and ends the job, with source captions untouched.
-- The job ends on `ai_job_cancel` (a cancel for an already replaced job is ignored),
+  `failed { note }` reports an error, with source captions untouched. Invalid input
+  (an unsupported dialogue language, for example) ends the job. Any other error is
+  reported once and the batch is retried, waiting 0.5 s and doubling up to 30 s, and the
+  next `translated` clears it. Lines the translator cannot take (blank, over 4 KiB) are
+  skipped.
+- The job ends on `ai_job_cancel` (a cancel for an already replaced job is ignored), on
+  a newer `ai_job_submit` (jobs replace each other in the order their submits arrive),
   when its caption session stops (track/media change, player closed, captions off,
-  `stop_caption_session`, app quit), or on failure.
+  `stop_caption_session`, app quit), or on invalid input. Ending a job also cancels the
+  model work in flight, so the next job gets the session's translation slot at once.
 
 Targets and source dialogue support English, French and Arabic, with BCP-47/ISO
 track-tag normalization. The manifest selects direct models or an English pivot.

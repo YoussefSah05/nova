@@ -129,6 +129,21 @@ describe("translated captions from the translation stage", () => {
     expect(result.current.failed).toBe(false);
   });
 
+  it("clears a failure when the stage recovers on its own", async () => {
+    const { result } = renderHook(() => useTranslatedCaptions("p", source, true, "fr", playhead));
+    await act(async () => {});
+    await act(async () => {
+      jobs[0].channel.onmessage({ kind: "failed", note: "Translation model is busy" });
+    });
+    expect(result.current.failed).toBe(true);
+    await act(async () => {
+      jobs[0].channel.onmessage({ kind: "translated", targetLang: "fr", cues: [cue] });
+    });
+    expect(result.current.failed).toBe(false);
+    expect(result.current.note).toBeNull();
+    expect(result.current.cues).toEqual([cue]);
+  });
+
   it("retries a submit while the caption session changes hands", async () => {
     submitResults.push(() =>
       Promise.reject({ kind: "Conflict", message: "Caption session changed" })

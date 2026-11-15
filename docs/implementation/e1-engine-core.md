@@ -168,6 +168,12 @@ Four details changed while implementing; each keeps the contract's goal.
 4. **Coverage stays functions** over `&[(f64, f64)]` (moved verbatim), not a new type, so
    the caption session's code is unchanged apart from its imports.
 
+5. **Review fixes.** Model work runs under a cancellation linked to both the job and its
+   session, so a replaced or cancelled job frees the translation slot mid-batch. A job is
+   registered before the submit's first await, so ids follow arrival order. Recoverable
+   batch errors are retried with backoff, as the old frontend loop recovered by ticking.
+   Only invalid input ends the job. Untranslatable lines are skipped.
+
 The job state machine (`nova_engine::job::JobState`) exists and is tested, but the single
 playhead job in E1 has no persisted state to drive it; E3's `ai_jobs` table is its first
 user.
