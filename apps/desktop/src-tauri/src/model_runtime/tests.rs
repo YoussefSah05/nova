@@ -1,5 +1,5 @@
 use super::*;
-use crate::resource_policy::{ResourceBudget, WorkClass};
+use crate::resource_policy::{ComputeUnit, MemoryPressure, ResourceBudget, WorkClass};
 use nova_enrich::EnrichError;
 use std::sync::Mutex as SyncMutex;
 use std::time::Duration;
@@ -31,10 +31,22 @@ struct FakeAdapter {
     started: Notify,
     /// Models a subprocess backend (Whisper) that keeps no weights resident.
     transient: bool,
+    /// Its lane (CPU unless set).
+    unit: Option<ComputeUnit>,
+    /// Its resident estimate (unknown unless set).
+    bytes: Option<u64>,
 }
 impl BackendAdapter for FakeAdapter {
     fn resident(&self) -> bool {
         !self.transient
+    }
+
+    fn compute(&self) -> ComputeUnit {
+        self.unit.unwrap_or(ComputeUnit::Cpu)
+    }
+
+    fn estimated_resident_bytes(&self) -> Option<u64> {
+        self.bytes
     }
 
     fn load(&self, _: &Path) -> Result<Backend, RuntimeError> {
@@ -689,19 +701,29 @@ struct TwoModels {
     second: Arc<FakeAdapter>,
 }
 
+/// Room for exactly one fake model (each reserves the unknown-size default).
+const ONE_MODEL: ResourceBudget = ResourceBudget {
+    resident_bytes: UNKNOWN_RESIDENT_BYTES,
+    ..ResourceBudget::LOW_RESOURCE
+};
+
 impl TwoModels {
     fn new(budget: ResourceBudget) -> Self {
         Self::with_second(budget, FakeAdapter::default())
     }
 
     fn with_second(budget: ResourceBudget, second: FakeAdapter) -> Self {
+        Self::with(budget, FakeAdapter::default(), second)
+    }
+
+    fn with(budget: ResourceBudget, first: FakeAdapter, second: FakeAdapter) -> Self {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(dir.path().join("models/embeddings")).unwrap();
         whisper_fixture(dir.path());
         let pool = sqlx::sqlite::SqlitePoolOptions::new()
             .connect_lazy("sqlite::memory:")
             .unwrap();
-        let embed = Arc::new(FakeAdapter::default());
+        let embed = Arc::new(first);
         let second = Arc::new(second);
         let mut runtime = ModelRuntimeManager::with_budget(Arc::new(pool), budget);
         runtime.adapters.insert(Self::embed_id(), embed.clone());
@@ -761,7 +783,7 @@ impl TwoModels {
 
 #[tokio::test]
 async fn low_resource_budget_evicts_the_idle_model_before_loading_another() {
-    let models = TwoModels::new(ResourceBudget::LOW_RESOURCE);
+    let models = TwoModels::new(ONE_MODEL);
     let cancel = RuntimeCancellation::default();
     let lease = models
         .acquire(TwoModels::embed_id(), WorkClass::Background, &cancel)
@@ -769,9 +791,10 @@ async fn low_resource_budget_evicts_the_idle_model_before_loading_another() {
         .unwrap();
     drop(lease);
     let snapshot = models.runtime.snapshot().await;
+    assert_eq!(snapshot.resident_models, 1);
     assert_eq!(
-        (snapshot.resident_models, snapshot.resident_model_budget),
-        (1, 1)
+        (snapshot.resident_bytes, snapshot.resident_byte_budget),
+        (UNKNOWN_RESIDENT_BYTES, UNKNOWN_RESIDENT_BYTES)
     );
 
     let lease = models
@@ -811,7 +834,7 @@ async fn default_budget_keeps_both_in_process_models_resident() {
 
 #[tokio::test]
 async fn leased_model_is_never_evicted_and_lower_classes_wait_for_its_release() {
-    let models = TwoModels::new(ResourceBudget::LOW_RESOURCE);
+    let models = TwoModels::new(ONE_MODEL);
     let held = models
         .acquire(
             TwoModels::embed_id(),
@@ -855,7 +878,7 @@ async fn leased_model_is_never_evicted_and_lower_classes_wait_for_its_release() 
 
 #[tokio::test]
 async fn realtime_work_is_not_blocked_by_a_suspended_low_priority_lease_holder() {
-    let models = TwoModels::new(ResourceBudget::LOW_RESOURCE);
+    let models = TwoModels::new(ONE_MODEL);
     // A background job holds E5 and is suspended by playback.
     let background = models
         .acquire(
@@ -903,7 +926,8 @@ async fn realtime_work_is_not_blocked_by_a_suspended_low_priority_lease_holder()
         .unwrap();
     let snapshot = models.runtime.snapshot().await;
     assert_eq!(snapshot.resident_models, 2, "temporarily over budget");
-    assert_eq!(snapshot.resident_model_budget, 1);
+    assert_eq!(snapshot.resident_bytes, 2 * UNKNOWN_RESIDENT_BYTES);
+    assert_eq!(snapshot.resident_byte_budget, UNKNOWN_RESIDENT_BYTES);
     assert!(!suspended.is_finished());
 
     drop(playback);
@@ -933,7 +957,7 @@ async fn realtime_work_is_not_blocked_by_a_suspended_low_priority_lease_holder()
 async fn cancelled_residency_waiter_and_failed_loads_leave_no_reservation() {
     let second = FakeAdapter::default();
     second.fail.store(true, Ordering::SeqCst);
-    let models = TwoModels::with_second(ResourceBudget::LOW_RESOURCE, second);
+    let models = TwoModels::with_second(ONE_MODEL, second);
     let held = models
         .acquire(
             TwoModels::embed_id(),
@@ -992,7 +1016,7 @@ async fn subprocess_backends_do_not_consume_the_resident_budget() {
         transient: true,
         ..FakeAdapter::default()
     };
-    let models = TwoModels::with_second(ResourceBudget::LOW_RESOURCE, second);
+    let models = TwoModels::with_second(ONE_MODEL, second);
     let cancel = RuntimeCancellation::default();
     let embed = models
         .acquire(TwoModels::embed_id(), WorkClass::Background, &cancel)
@@ -1241,4 +1265,220 @@ async fn model_permission_survives_restart_and_never_disables_active_leases() {
             .unwrap(),
     );
     assert_eq!(adapter.loads.load(Ordering::SeqCst), 2);
+}
+
+fn sized(unit: ComputeUnit, bytes: u64) -> FakeAdapter {
+    FakeAdapter {
+        unit: Some(unit),
+        bytes: Some(bytes),
+        ..FakeAdapter::default()
+    }
+}
+
+fn budget_of(bytes: u64) -> ResourceBudget {
+    ResourceBudget {
+        resident_bytes: bytes,
+        ..ResourceBudget::DEFAULT
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn cpu_and_accelerator_models_run_at_the_same_time() {
+    // A translation model on the CPU and a speech model on the accelerator.
+    let models = TwoModels::with(
+        ResourceBudget::DEFAULT,
+        sized(ComputeUnit::Cpu, 700),
+        sized(ComputeUnit::Accel, 800),
+    );
+    let cancel = RuntimeCancellation::default();
+    let mt = models
+        .acquire(TwoModels::embed_id(), WorkClass::Realtime, &cancel)
+        .await
+        .unwrap();
+    let asr = models
+        .acquire(TwoModels::second_id(), WorkClass::Realtime, &cancel)
+        .await
+        .unwrap();
+    let (release, gate) = std::sync::mpsc::channel::<()>();
+    let started = Arc::new(Notify::new());
+    let running = Arc::clone(&started);
+    let decode = tokio::spawn(async move {
+        asr.run_blocking_at(
+            WorkClass::Realtime,
+            &RuntimeCancellation::default(),
+            move |_| {
+                running.notify_one();
+                gate.recv_timeout(DEADLINE).unwrap();
+            },
+        )
+        .await
+    });
+    started.notified().await;
+    // The speech window still runs; translation does not wait for it.
+    tokio::time::timeout(
+        Duration::from_secs(1),
+        mt.run_blocking_at(WorkClass::Realtime, &cancel, |_| ()),
+    )
+    .await
+    .expect("CPU work must not queue behind the accelerator")
+    .unwrap();
+    assert_eq!(models.runtime.snapshot().await.active_work, 1);
+    release.send(()).unwrap();
+    decode.await.unwrap().unwrap();
+}
+
+#[tokio::test]
+async fn the_byte_budget_keeps_what_fits_and_evicts_what_does_not() {
+    let cancel = RuntimeCancellation::default();
+    // 300 + 300 fit in 1000: both stay.
+    let small = TwoModels::with(
+        budget_of(1000),
+        sized(ComputeUnit::Cpu, 300),
+        sized(ComputeUnit::Cpu, 300),
+    );
+    for id in [TwoModels::embed_id(), TwoModels::second_id()] {
+        drop(
+            small
+                .acquire(id, WorkClass::Background, &cancel)
+                .await
+                .unwrap(),
+        );
+    }
+    assert_eq!(small.embed.drops.load(Ordering::SeqCst), 0);
+    let snapshot = small.runtime.snapshot().await;
+    assert_eq!(
+        (snapshot.resident_models, snapshot.resident_bytes),
+        (2, 600)
+    );
+    assert_eq!(snapshot.resident_byte_budget, 1000);
+
+    // 600 + 600 do not: the idle first model makes room.
+    let large = TwoModels::with(
+        budget_of(1000),
+        sized(ComputeUnit::Cpu, 600),
+        sized(ComputeUnit::Accel, 600),
+    );
+    for id in [TwoModels::embed_id(), TwoModels::second_id()] {
+        drop(
+            large
+                .acquire(id, WorkClass::Background, &cancel)
+                .await
+                .unwrap(),
+        );
+    }
+    assert_eq!(large.embed.drops.load(Ordering::SeqCst), 1);
+    let snapshot = large.runtime.snapshot().await;
+    assert_eq!(
+        (snapshot.resident_models, snapshot.resident_bytes),
+        (1, 600)
+    );
+}
+
+#[tokio::test]
+async fn a_model_larger_than_the_budget_loads_once_it_is_alone() {
+    let models = TwoModels::with(
+        budget_of(1000),
+        sized(ComputeUnit::Cpu, 300),
+        sized(ComputeUnit::Accel, 5000),
+    );
+    let cancel = RuntimeCancellation::default();
+    drop(
+        models
+            .acquire(TwoModels::embed_id(), WorkClass::Background, &cancel)
+            .await
+            .unwrap(),
+    );
+    let big = tokio::time::timeout(
+        DEADLINE,
+        models.acquire(TwoModels::second_id(), WorkClass::Background, &cancel),
+    )
+    .await
+    .expect("an oversized model must not wait forever")
+    .unwrap();
+    assert_eq!(models.embed.drops.load(Ordering::SeqCst), 1, "made room");
+    assert_eq!(models.runtime.snapshot().await.resident_bytes, 5000);
+    drop(big);
+}
+
+#[tokio::test]
+async fn memory_pressure_unloads_idle_models_and_never_a_leased_one() {
+    let models = TwoModels::new(ResourceBudget::DEFAULT);
+    let cancel = RuntimeCancellation::default();
+    let held = models
+        .acquire(TwoModels::embed_id(), WorkClass::Realtime, &cancel)
+        .await
+        .unwrap();
+    drop(
+        models
+            .acquire(TwoModels::second_id(), WorkClass::Background, &cancel)
+            .await
+            .unwrap(),
+    );
+    assert_eq!(
+        models
+            .runtime
+            .apply_memory_pressure(MemoryPressure::Warn)
+            .await,
+        1
+    );
+    assert_eq!(
+        models.second.drops.load(Ordering::SeqCst),
+        1,
+        "idle model unloaded"
+    );
+    assert_eq!(
+        models.embed.drops.load(Ordering::SeqCst),
+        0,
+        "leased model kept"
+    );
+    let snapshot = models.runtime.snapshot().await;
+    assert_eq!(snapshot.memory_pressure, MemoryPressure::Warn);
+    assert_eq!(snapshot.resident_models, 1);
+    // Easing unloads nothing more.
+    assert_eq!(
+        models
+            .runtime
+            .apply_memory_pressure(MemoryPressure::Normal)
+            .await,
+        0
+    );
+    drop(held);
+}
+
+#[tokio::test]
+async fn critical_pressure_stops_realtime_work_from_exceeding_the_budget() {
+    let models = TwoModels::new(ONE_MODEL);
+    let cancel = RuntimeCancellation::default();
+    let held = models
+        .acquire(TwoModels::embed_id(), WorkClass::Background, &cancel)
+        .await
+        .unwrap();
+    models
+        .runtime
+        .apply_memory_pressure(MemoryPressure::Critical)
+        .await;
+    let waiting = models.spawn_acquire(
+        TwoModels::second_id(),
+        WorkClass::Realtime,
+        RuntimeCancellation::default(),
+    );
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(
+        !waiting.is_finished(),
+        "no overcommit while the OS is critical"
+    );
+    assert_eq!(models.second.loads.load(Ordering::SeqCst), 0);
+    // Easing to warn lets realtime work exceed the budget again at once.
+    models
+        .runtime
+        .apply_memory_pressure(MemoryPressure::Warn)
+        .await;
+    let lease = tokio::time::timeout(DEADLINE, waiting)
+        .await
+        .expect("easing pressure wakes the residency waiter")
+        .unwrap()
+        .unwrap();
+    assert_eq!(models.runtime.snapshot().await.resident_models, 2);
+    drop(lease);
+    drop(held);
 }

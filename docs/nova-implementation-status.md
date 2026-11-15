@@ -8,6 +8,38 @@
 
 ## Bootstrap reconciliation — 2026-09-28
 
+### AI scheduler (E2) — 2026-11-16
+
+Contract and as-built notes: [`implementation/e2-scheduler.md`](implementation/e2-scheduler.md).
+
+- **One model lane per compute unit.**
+  - Model calls are admitted on a CPU lane (Opus-MT, embeddings) and an accelerator lane
+    (whisper.cpp; the TTS worker later), instead of one lane for the whole app.
+  - Caption speech windows and translation batches no longer wait for each other.
+- **A byte budget for resident models.**
+  - It replaces the model count: 7 GB by default, 4 GB in the low-resource profile.
+  - Each model reserves its manifest estimate, or 512 MB when it has none.
+  - Idle models are evicted least recently used first until a load fits.
+  - A model larger than the budget loads once it is alone.
+- **OS memory pressure (closes the M05 gap).**
+  - macOS's level is polled once a second.
+  - **Warn:** idle models are unloaded, background and maintenance work waits, and caption
+    translation works 30 s ahead instead of 90 s.
+  - **Critical:** only realtime, interactive and explicit work runs, and nothing may go over
+    the budget.
+  - `model_runtime_status` adds `memoryPressure`, `residentBytes`, `residentByteBudget` and
+    `activeWork`; `residentModelBudget` is removed.
+- **Deadlines inside a class.**
+  - The earliest deadline goes first. Translation batches are due when their first line plays.
+  - Work without a deadline is due when it queued, so equal work stays FIFO.
+  - Class order and ageing are unchanged.
+- **Shared retry with backoff:** `nova_engine::retry::Backoff`, used by the translation stage.
+- **Not done here:**
+  - B2, persisted job retries for imports and EPG. It remains its own slice.
+  - Footprints measured after load, which come with the E5 ML worker.
+  - Deadlines for ASR windows.
+  - Lanes and pressure have not yet been checked in the running app.
+
 ### Dubbing voice bake-off (E0) — parked 2026-11-16
 
 `tools/dub-bench` measured voice-cloning TTS on FLEURS en/fr/ar (40 lines per direction, M3 Pro).
@@ -633,7 +665,7 @@ the next separate dependencies; existing user work is preserved.
 | M02 Model library domain/persistence | COMPLETE | `nova-core::models`, app migrations 0002/0003, `model_registry.rs`. | Descriptor set is fixed at compile time (Whisper, E5); `artifact_revision` always null. |
 | M03 External model storage | COMPLETE (unqualified) | Bookmarks in `mac_model_library.rs`; offline → `unavailable`, reconnect restores. | No physical-drive or sandbox qualification; downloads always go to the internal library. |
 | M04 Runtime manager / leases | COMPLETE (backend) | `model_runtime.rs`: shared load, leases, LRU eviction, residency budget. | `model_runtime_status` / `unload_model` have no React consumer. |
-| M05 Resource governor | PARTIAL | `resource_policy.rs` lanes; playback guards suspend background classes. Channel-logo matching and post-refresh series refetch run as metadata work in the job lane; `url-tvg` registration is part of the import (2026-10-05, `implementation/m05-m16-governed-work.md`). | On-demand TMDB/Xtream fetches stay interactive by design. No OS memory-pressure signal; budget fixed at construction. A webview reload releases the old page's playback guards (M29). |
+| M05 Resource governor | PARTIAL | `resource_policy.rs` lanes; playback guards suspend background classes. Channel-logo matching and post-refresh series refetch run as metadata work in the job lane; `url-tvg` registration is part of the import (2026-10-05, `implementation/m05-m16-governed-work.md`). | On-demand TMDB/Xtream fetches stay interactive by design. OS memory pressure (macOS level, polled) tightens admission and unloads idle models (E2). A webview reload releases the old page's playback guards (M29). |
 | M06 Canonical domain / provider boundary | PARTIAL | Movies: `canonical_entities` / `stream_variants` (0021). Series identity, favorite/watchlist and TMDB match: `kind = 'series'` entities via `series_bindings` (0036); `SeriesSummary.entityId`. Secret-free legacy DTOs. | Seasons, episodes and live are provider rows; series screens still key on `(sourceId, seriesTitle)`. |
 | M07 Naming / normalization / classification | PARTIAL | Naming v1 parser; raw title/group kept (0026); `naming::display_title`. | Media type is endpoint/URL-heuristic only, M3U defaults to Live, no `Unknown` in `MediaKind`. Movie cards use a hand-written SQL COALESCE instead of `display_title`; series `raw` fallback is set to the parsed title. |
 | M08 Fingerprints / candidate blocking | PARTIAL | `catalog::{fingerprint, reconcile}`; blocking used by movie resolution. | Refresh still deletes and reinserts. Unchanged/changed/new/deleted classification is unwired; movie/live embeddings and enrichment status are discarded on every refresh. |

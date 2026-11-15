@@ -11,6 +11,7 @@ pub mod lifecycle;
 pub mod log_redaction;
 #[cfg(target_os = "macos")]
 pub mod mac_model_library;
+pub mod memory_pressure;
 pub mod model_install;
 pub mod model_registry;
 pub mod model_runtime;
@@ -89,6 +90,10 @@ pub fn run() {
                     tracing::warn!(error = %e, "artwork cache eviction failed");
                 }
             });
+
+            // Tighten AI admission and drop idle models when macOS is short
+            // of memory.
+            memory_pressure::spawn_monitor(app.state::<state::AppState>().model_runtime.clone());
 
             let engine = app.state::<state::AppState>().mpv_engine.clone();
 

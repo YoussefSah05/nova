@@ -9,8 +9,9 @@ use nova_engine::job::{stages, Service, Stage};
 use tauri::ipc::Channel;
 use tauri::{AppHandle, State};
 
-use crate::ai_engine::{translation_stage, AiJobAccepted, AiJobEvent};
-use crate::commands::translation::{language_base, translate_lines};
+use crate::ai_engine::translation_stage::{self, Pace};
+use crate::ai_engine::{AiJobAccepted, AiJobEvent};
+use crate::commands::translation::{language_base, translate_lines, TranslateContext};
 use crate::ipc::ApiError;
 use crate::model_runtime::RuntimeCancellation;
 use crate::state::AppState;
@@ -79,7 +80,7 @@ pub async fn ai_job_submit(
     });
     let translate_pool = Arc::clone(&pool);
     let translate_target = target.clone();
-    let translate = move |lines, source_lang: String| {
+    let translate = move |lines, source_lang: String, due| {
         let (runtime, root, pool) = (
             Arc::clone(&runtime),
             Arc::clone(&root),
@@ -87,24 +88,29 @@ pub async fn ai_job_submit(
         );
         let (target, cancel) = (translate_target.clone(), model_cancel.clone());
         async move {
-            translate_lines(
-                &runtime,
-                &root,
-                &pool,
-                lines,
-                &source_lang,
-                &target,
-                &cancel,
-            )
-            .await
+            let ctx = TranslateContext {
+                runtime: &runtime,
+                root: &root,
+                pool: &pool,
+                cancel: &cancel,
+                due: Some(due),
+            };
+            translate_lines(&ctx, lines, &source_lang, &target).await
         }
+    };
+    let pace = Pace {
+        horizon: Horizon::TRANSLATION,
+        pressure: state
+            .model_runtime
+            .resource_admission()
+            .subscribe_memory_pressure(),
     };
     tokio::spawn(translation_stage::run(
         source,
         job_cancel,
         pool,
         target,
-        Horizon::TRANSLATION,
+        pace,
         translate,
         move |event| {
             let _ = output.send(event);

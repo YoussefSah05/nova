@@ -10,25 +10,31 @@
 //! 6. Background AI / indexing — [`WorkClass::Background`].
 //! 7. Maintenance — [`WorkClass::Maintenance`].
 //!
-//! Two bounded lanes share one policy:
+//! Bounded lanes share one policy:
 //!
-//! - The **model lane** admits one native model initialization or inference
-//!   at a time while adapter memory costs remain unmeasured.
+//! - One **model lane per compute unit** ([`ComputeUnit`]): native model
+//!   initialization or inference on the CPU (ONNX Runtime) and on the
+//!   accelerators (GPU and Neural Engine: whisper.cpp, MLX) is admitted
+//!   separately, so a translation batch never waits for a speech window.
 //! - The **job lane** bounds how many persisted desktop jobs run at once,
 //!   across every profile and job kind. A job holds its [`JobSlot`] for its
 //!   whole run and yields it at cooperative [`JobSlot::checkpoint`]s.
 //!
 //! Selection within a lane is deterministic: realtime first, then any waiter
 //! that has been bypassed [`AGING_LIMIT`] times (bounded starvation), then
-//! class rank, then FIFO. While any playback guard is alive, metadata,
-//! background and maintenance work is suspended; it resumes when the last
-//! player session ends. Explicit import/refresh stays admissible during
-//! playback because it never uses the model lane. Already-running native
-//! calls finish their bounded unit — ONNX/CTranslate2 cannot be preempted.
+//! class rank, then the earliest deadline (a waiter without one is due when
+//! it queued, so equal classes stay FIFO). While any playback guard is
+//! alive, metadata, background and maintenance work is suspended; it resumes
+//! when the last player session ends. Explicit import/refresh stays
+//! admissible during playback because it never uses a model lane. OS memory
+//! pressure ([`MemoryPressure`]) suspends more classes the worse it gets.
+//! Already-running native calls finish their bounded unit — ONNX Runtime
+//! cannot be preempted.
 
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
-use tokio::sync::Notify;
+use tokio::sync::{watch, Notify};
 
 use crate::model_runtime::RuntimeCancellation;
 
@@ -77,6 +83,17 @@ impl WorkClass {
         matches!(self, Self::Realtime | Self::Interactive | Self::Explicit)
     }
 
+    /// Whether the class is admitted while the OS reports `pressure`.
+    pub fn allowed_under(self, pressure: MemoryPressure) -> bool {
+        match pressure {
+            MemoryPressure::Normal => true,
+            MemoryPressure::Warn => !matches!(self, Self::Background | Self::Maintenance),
+            MemoryPressure::Critical => {
+                matches!(self, Self::Realtime | Self::Interactive | Self::Explicit)
+            }
+        }
+    }
+
     /// Latency-sensitive work may exceed the resident-model budget when every
     /// resident model is leased, so a suspended low-priority lease holder can
     /// never block it (priority inversion).
@@ -96,31 +113,86 @@ impl WorkClass {
     }
 }
 
-/// Construction-time capacity policy. No OS memory-pressure signal exists yet;
-/// [`ResourceBudget::LOW_RESOURCE`] is the deterministic constrained profile.
+/// The hardware a model runs on, which decides its model lane.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ComputeUnit {
+    /// In-process ONNX Runtime on the CPU (translation, embeddings).
+    Cpu,
+    /// GPU and Neural Engine (whisper.cpp in the ASR worker; the TTS worker).
+    /// One lane: whisper.cpp uses both units, and MLX competes with it for
+    /// the same memory bandwidth.
+    Accel,
+}
+
+impl ComputeUnit {
+    pub const ALL: [ComputeUnit; 2] = [Self::Cpu, Self::Accel];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Cpu => "cpu",
+            Self::Accel => "accel",
+        }
+    }
+}
+
+/// The OS's memory pressure, as macOS reports it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum MemoryPressure {
+    #[default]
+    Normal,
+    /// Memory is short: stop working ahead, drop idle models.
+    Warn,
+    /// The system is swapping hard: only what the user is waiting for runs.
+    Critical,
+}
+
+impl MemoryPressure {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Normal => "normal",
+            Self::Warn => "warn",
+            Self::Critical => "critical",
+        }
+    }
+}
+
+const GB: u64 = 1_000_000_000;
+
+/// Construction-time capacity policy. [`ResourceBudget::LOW_RESOURCE`] is the
+/// deterministic constrained profile; OS memory pressure tightens either at
+/// run time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ResourceBudget {
-    pub model_operations: usize,
+    /// Concurrent native model calls on the CPU lane.
+    pub cpu_operations: usize,
+    /// Concurrent native model calls on the accelerator lane.
+    pub accel_operations: usize,
     pub job_slots: usize,
-    /// In-process heavyweight model backends allowed to stay resident.
-    pub resident_models: usize,
+    /// Bytes heavyweight model backends may keep resident (in this process
+    /// or in a worker it owns), from each model's estimate.
+    pub resident_bytes: u64,
 }
 
 impl ResourceBudget {
+    /// The AI share of a 16 GB Mac (macOS, the webview and playback take
+    /// 5–6 GB of the rest).
     pub const DEFAULT: Self = Self {
-        model_operations: 1,
+        cpu_operations: 1,
+        accel_operations: 1,
         job_slots: 2,
-        resident_models: 2,
+        resident_bytes: 7 * GB,
     };
     pub const LOW_RESOURCE: Self = Self {
-        model_operations: 1,
+        cpu_operations: 1,
+        accel_operations: 1,
         job_slots: 1,
-        resident_models: 1,
+        resident_bytes: 4 * GB,
     };
 
     fn capacity(self, lane: Lane) -> usize {
         match lane {
-            Lane::Model => self.model_operations.max(1),
+            Lane::Model(ComputeUnit::Cpu) => self.cpu_operations.max(1),
+            Lane::Model(ComputeUnit::Accel) => self.accel_operations.max(1),
             Lane::Job => self.job_slots.max(1),
         }
     }
@@ -134,7 +206,7 @@ impl Default for ResourceBudget {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Lane {
-    Model,
+    Model(ComputeUnit),
     Job,
 }
 
@@ -143,19 +215,26 @@ struct Waiter {
     class: WorkClass,
     lane: Lane,
     bypassed: u32,
+    /// When the result is needed; when it queued if the caller gave none.
+    due: Instant,
 }
 
 struct State {
     budget: ResourceBudget,
     playback_sessions: usize,
+    pressure: MemoryPressure,
     next_ticket: u64,
     waiters: Vec<Waiter>,
     active: Vec<(u64, Lane, WorkClass)>,
 }
 
+fn admissible(playback_sessions: usize, pressure: MemoryPressure, class: WorkClass) -> bool {
+    (playback_sessions == 0 || class.allowed_during_playback()) && class.allowed_under(pressure)
+}
+
 impl State {
     fn eligible(&self, waiter: &Waiter) -> bool {
-        self.playback_sessions == 0 || waiter.class.allowed_during_playback()
+        admissible(self.playback_sessions, self.pressure, waiter.class)
     }
 
     fn active_in(&self, lane: Lane) -> usize {
@@ -172,6 +251,7 @@ impl State {
                     w.class == WorkClass::Realtime,
                     w.bypassed >= AGING_LIMIT,
                     w.class.rank(),
+                    std::cmp::Reverse(w.due),
                     std::cmp::Reverse(w.ticket),
                 )
             })
@@ -180,9 +260,9 @@ impl State {
 
     fn grant(&mut self, ticket: u64, lane: Lane, class: WorkClass) {
         self.waiters.retain(|w| w.ticket != ticket);
-        let playback = self.playback_sessions;
+        let (playback, pressure) = (self.playback_sessions, self.pressure);
         for w in &mut self.waiters {
-            let eligible = playback == 0 || w.class.allowed_during_playback();
+            let eligible = admissible(playback, pressure, w.class);
             if w.lane == lane && eligible && w.class.rank() < class.rank() {
                 w.bypassed = w.bypassed.saturating_add(1);
             }
@@ -194,6 +274,7 @@ impl State {
 pub struct AdmissionController {
     state: Mutex<State>,
     changed: Notify,
+    pressure: watch::Sender<MemoryPressure>,
 }
 
 impl Default for AdmissionController {
@@ -254,12 +335,38 @@ impl AdmissionController {
             state: Mutex::new(State {
                 budget,
                 playback_sessions: 0,
+                pressure: MemoryPressure::Normal,
                 next_ticket: 0,
                 waiters: Vec::new(),
                 active: Vec::new(),
             }),
             changed: Notify::new(),
+            pressure: watch::channel(MemoryPressure::Normal).0,
         }
+    }
+
+    /// Record the OS memory pressure. Waiting work the new level admits again
+    /// is woken; subscribers (the model runtime, playhead stages) are told.
+    pub fn set_memory_pressure(&self, pressure: MemoryPressure) {
+        let changed = {
+            let mut state = lock(&self.state);
+            let changed = state.pressure != pressure;
+            state.pressure = pressure;
+            changed
+        };
+        if changed {
+            self.pressure.send_replace(pressure);
+            self.changed.notify_waiters();
+        }
+    }
+
+    pub fn memory_pressure(&self) -> MemoryPressure {
+        lock(&self.state).pressure
+    }
+
+    /// Follow the memory pressure (the current level is marked seen).
+    pub fn subscribe_memory_pressure(&self) -> watch::Receiver<MemoryPressure> {
+        self.pressure.subscribe()
     }
 
     pub fn budget(&self) -> ResourceBudget {
@@ -276,13 +383,17 @@ impl AdmissionController {
         }
     }
 
-    /// Admit one native model initialization or inference.
+    /// Admit one native model initialization or inference on `unit`'s lane.
+    /// `due` is when its result is needed; earlier goes first within a class.
     pub async fn admit(
         self: &Arc<Self>,
+        unit: ComputeUnit,
         class: WorkClass,
+        due: Option<Instant>,
         cancellation: &RuntimeCancellation,
     ) -> Result<AdmissionPermit, ()> {
-        self.acquire(Lane::Model, class, cancellation).await
+        self.acquire(Lane::Model(unit), class, due, cancellation)
+            .await
     }
 
     /// Wait for one bounded job slot. Cancellation leaves no queued state.
@@ -291,7 +402,7 @@ impl AdmissionController {
         class: WorkClass,
         cancellation: &RuntimeCancellation,
     ) -> Result<JobSlot, ()> {
-        let permit = self.acquire(Lane::Job, class, cancellation).await?;
+        let permit = self.acquire(Lane::Job, class, None, cancellation).await?;
         Ok(JobSlot {
             controller: Arc::clone(self),
             class,
@@ -303,8 +414,10 @@ impl AdmissionController {
         self: &Arc<Self>,
         lane: Lane,
         class: WorkClass,
+        due: Option<Instant>,
         cancellation: &RuntimeCancellation,
     ) -> Result<AdmissionPermit, ()> {
+        let due = due.unwrap_or_else(Instant::now);
         let ticket = {
             let mut state = lock(&self.state);
             let ticket = state.next_ticket;
@@ -314,6 +427,7 @@ impl AdmissionController {
                 class,
                 lane,
                 bypassed: 0,
+                due,
             });
             ticket
         };
@@ -360,7 +474,7 @@ impl AdmissionController {
 
     fn job_slot_must_yield(&self, class: WorkClass) -> bool {
         let state = lock(&self.state);
-        if state.playback_sessions > 0 && !class.allowed_during_playback() {
+        if !admissible(state.playback_sessions, state.pressure, class) {
             return true;
         }
         let full = state.active_in(Lane::Job) >= state.budget.capacity(Lane::Job);
@@ -372,18 +486,21 @@ impl AdmissionController {
 
     pub fn snapshot(&self) -> AdmissionSnapshot {
         let state = lock(&self.state);
-        let count = |lane: Lane| state.waiters.iter().filter(|w| w.lane == lane).count();
+        let model = |lane: &Lane| matches!(lane, Lane::Model(_));
         AdmissionSnapshot {
             playback_sessions: state.playback_sessions,
-            queued_work: count(Lane::Model),
+            queued_work: state.waiters.iter().filter(|w| model(&w.lane)).count(),
+            active_work: state.active.iter().filter(|(_, l, _)| model(l)).count(),
             active_work_class: state
                 .active
                 .iter()
-                .find(|(_, lane, _)| *lane == Lane::Model)
-                .map(|(_, _, class)| *class),
-            queued_jobs: count(Lane::Job),
+                .filter(|(_, lane, _)| model(lane))
+                .map(|(_, _, class)| *class)
+                .max_by_key(|class| class.rank()),
+            queued_jobs: state.waiters.iter().filter(|w| w.lane == Lane::Job).count(),
             active_jobs: state.active_in(Lane::Job),
             suspended_work: state.waiters.iter().filter(|w| !state.eligible(w)).count(),
+            memory_pressure: state.pressure,
             budget: state.budget,
         }
     }
@@ -423,7 +540,7 @@ impl JobSlot {
         self.permit = None;
         let permit = self
             .controller
-            .acquire(Lane::Job, self.class, cancellation)
+            .acquire(Lane::Job, self.class, None, cancellation)
             .await?;
         self.permit = Some(permit);
         Ok(())
@@ -433,14 +550,17 @@ impl JobSlot {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AdmissionSnapshot {
     pub playback_sessions: usize,
-    /// Model-lane waiters.
+    /// Model-lane waiters, every compute unit.
     pub queued_work: usize,
-    /// Class currently holding the model lane.
+    /// Model calls running, every compute unit.
+    pub active_work: usize,
+    /// The most urgent class among the running model calls.
     pub active_work_class: Option<WorkClass>,
     pub queued_jobs: usize,
     pub active_jobs: usize,
-    /// Waiters (either lane) held back by active playback.
+    /// Waiters (any lane) held back by playback or memory pressure.
     pub suspended_work: usize,
+    pub memory_pressure: MemoryPressure,
     pub budget: ResourceBudget,
 }
 

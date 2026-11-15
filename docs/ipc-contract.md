@@ -91,7 +91,7 @@ TypeScript bindings are generated from Rust types via `ts-rs` and placed in `app
 | `add_external_model_library` | `{}` | `libraryId \| null` (`null` if the native folder picker is cancelled); accepts no path from the webview | M2.3 |
 | `list_external_model_libraries` | `{}` | `{ libraryId, displayName, availability: 'available'\|'unavailable', observedAt, models: { modelId, capability, availability: 'missing'\|'unverified'\|'available'\|'unavailable' }[] }[]`; no paths or bookmark data | M2.3 |
 | `unload_model` | `{ modelId: string }` | `boolean`: whether a loaded backend was released; `Conflict` while loading, mutating or leased; does not delete artifacts | M2.5 |
-| `model_runtime_status` | `{}` | `ModelRuntimeStatus`: `{ loadedModels, activeLeases, busyModels, transitioningModels, estimatedResidentBytes, unknownResidentModels, activePlaybackSessions, queuedWork, activeWorkClass, residentModels, residentModelBudget, queuedJobs, activeJobs, jobSlots, suspendedWork }`; counts/class only, no paths or grants | M2.5 / M2.6 / P06 |
+| `model_runtime_status` | `{}` | `ModelRuntimeStatus`: `{ loadedModels, activeLeases, busyModels, transitioningModels, estimatedResidentBytes, unknownResidentModels, activePlaybackSessions, queuedWork, activeWork, activeWorkClass, residentModels, residentBytes, residentByteBudget, memoryPressure, queuedJobs, activeJobs, jobSlots, suspendedWork }`; counts/class only, no paths or grants | M2.5 / M2.6 / P06 / E2 |
 | `get_enrich_model_status` | `{}` | `{ installed: boolean, modelId: string, availability: 'missing'\|'unverified'\|'available' }` | enrichment / M2 |
 | `download_whisper_model` | `{}` | `void` (streams `model:download:progress`) | 6 |
 | `start_caption_session` | `{ sessionId, profileId, mediaKind, mediaId, fromSec, durationSec?, audioTrackIndex?, trackLang? }` | `void` (streams `transcription:cues`/`:status`; adopts a prepared session for the same profile/media/track) | 6 / ADR 0014 |
@@ -157,7 +157,8 @@ Downloads and internal Whisper removal use the same exclusion boundary;
 `busyModels` counts admitted operations; `transitioningModels` counts entries
 whose lifecycle lock is held. Resident estimates exclude unknown sizes, which
 are counted in `unknownResidentModels`; zero estimated bytes does not imply no
-memory use. Built-in adapters currently report unknown sizes. Whisper's loaded
+memory use. Sizes come from the manifest's `est_resident_bytes`; the embedding
+model has none. Whisper's loaded
 entry represents a prepared adapter and authorized path; native weights belong
 to its per-window subprocess. These commands introduce no frontend model path
 or bookmark contract.
@@ -165,21 +166,36 @@ or bookmark contract.
 The P06 resource governor (`resource_policy.rs`) applies the fixed priority
 order: playback, realtime caption/translation, interactive search, explicit
 import/refresh, metadata enrichment, background AI/indexing, maintenance
-(`activeWorkClass` uses the lowercase class names). Model initialization and
-inference use one process-wide model lane while adapter memory costs remain
-unknown. Persisted desktop jobs (`add_source`/`refresh_source` imports,
+(`activeWorkClass` uses the lowercase class names; with several calls running it
+is the most urgent). Model initialization and inference are admitted on one lane
+per compute unit (E2): **CPU** (ONNX Runtime: Opus-MT, embeddings) and
+**accelerator** (GPU and Neural Engine: whisper.cpp; the TTS worker later), each
+one call at a time, so a translation batch never waits for a speech window.
+`activeWork` counts the calls running on both. Persisted desktop jobs (`add_source`/`refresh_source` imports,
 `epg_refresh`, `start_enrichment`) are queued durably and each running job holds
 one slot of a bounded job lane (`jobSlots`, shared by all profiles). Selection
 is realtime first, then any waiter bypassed eight times (aging), then class,
-then FIFO. Active mpv, proxy-stream or AirPlay sessions suspend metadata,
+then the earliest deadline (the caption translation stage gives each batch the
+time its first line plays; work without a deadline counts as due when it
+queued, so equal work stays FIFO). Active mpv, proxy-stream or AirPlay sessions suspend metadata,
 background and maintenance work (`suspendedWork`); realtime, interactive and
 explicit work continue. Running jobs yield their slot at cooperative
 checkpoints and resume when playback ends. An already-running native call
 finishes its bounded unit; CTranslate2/ONNX is never forcibly interrupted.
-In-process heavyweight backends are bounded by `residentModelBudget`; idle,
-unleased models are evicted least-recently-used first, and a leased model is
-never evicted or unloaded. Realtime/interactive work may exceed the budget when
-every resident model is leased, so `residentModels` can briefly exceed it.
+Heavyweight backends are bounded in bytes: each reserves its manifest estimate
+(512 MB when it has none) against `residentByteBudget`, 7 GB by default and
+4 GB in the low-resource profile. Idle, unleased models are evicted
+least-recently-used first until a load fits, and a leased model is never
+evicted or unloaded. A model larger than the whole budget loads once nothing
+else is resident. Realtime/interactive work may exceed the budget when every
+resident model is leased, so `residentBytes` can briefly exceed it.
+
+`memoryPressure` is macOS's level (`normal`, `warn`, `critical`), polled once a
+second. At `warn`, idle models are unloaded, background and maintenance work
+waits (`suspendedWork`), and the caption translation stage works only 30 s
+ahead instead of 90 s. At `critical`, only realtime, interactive and explicit
+work is admitted, and realtime/interactive work may no longer exceed the byte
+budget. Waiting work resumes when the level eases.
 
 Import progress may report `stage: "queued"` and enrichment progress
 `stage: "queued"` while work waits for resources; enrichment reports

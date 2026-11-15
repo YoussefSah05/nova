@@ -3083,6 +3083,7 @@ dependencies = [
  "block2",
  "dirs 5.0.1",
  "flate2",
+ "libc",
  "nova-align",
  "nova-artwork",
  "nova-core",

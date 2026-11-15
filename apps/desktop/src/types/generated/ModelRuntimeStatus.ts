@@ -9,19 +9,29 @@ export type ModelRuntimeStatus = {
   transitioningModels: number;
   activePlaybackSessions: number;
   queuedWork: number;
+  /**
+   * Model calls running, across the CPU and accelerator lanes.
+   */
+  activeWork: number;
   activeWorkClass: string | null;
   /**
-   * In-process heavyweight backends resident (or loading) and their budget.
-   * Realtime/interactive work may exceed the budget while every resident
-   * model is leased, so `residentModels` can briefly exceed it.
+   * Heavyweight backends resident (or loading), the bytes they reserve,
+   * and the byte budget. Realtime/interactive work may exceed the budget
+   * while every resident model is leased, so `residentBytes` can briefly
+   * exceed it.
    */
   residentModels: number;
-  residentModelBudget: number;
+  residentBytes: number;
+  residentByteBudget: number;
+  /**
+   * The OS memory pressure: `normal`, `warn` or `critical`.
+   */
+  memoryPressure: string;
   queuedJobs: number;
   activeJobs: number;
   jobSlots: number;
   /**
-   * Model or job work held back by active playback.
+   * Model or job work held back by playback or memory pressure.
    */
   suspendedWork: number;
 };

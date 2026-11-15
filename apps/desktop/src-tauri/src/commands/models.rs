@@ -64,16 +64,24 @@ pub struct ModelRuntimeStatus {
     pub transitioning_models: usize,
     pub active_playback_sessions: usize,
     pub queued_work: usize,
+    /// Model calls running, across the CPU and accelerator lanes.
+    pub active_work: usize,
     pub active_work_class: Option<String>,
-    /// In-process heavyweight backends resident (or loading) and their budget.
-    /// Realtime/interactive work may exceed the budget while every resident
-    /// model is leased, so `residentModels` can briefly exceed it.
+    /// Heavyweight backends resident (or loading), the bytes they reserve,
+    /// and the byte budget. Realtime/interactive work may exceed the budget
+    /// while every resident model is leased, so `residentBytes` can briefly
+    /// exceed it.
     pub resident_models: usize,
-    pub resident_model_budget: usize,
+    #[cfg_attr(test, ts(type = "number"))]
+    pub resident_bytes: u64,
+    #[cfg_attr(test, ts(type = "number"))]
+    pub resident_byte_budget: u64,
+    /// The OS memory pressure: `normal`, `warn` or `critical`.
+    pub memory_pressure: String,
     pub queued_jobs: usize,
     pub active_jobs: usize,
     pub job_slots: usize,
-    /// Model or job work held back by active playback.
+    /// Model or job work held back by playback or memory pressure.
     pub suspended_work: usize,
 }
 
@@ -109,12 +117,15 @@ pub async fn model_runtime_status(
         transitioning_models: snapshot.transitioning_models,
         active_playback_sessions: snapshot.active_playback_sessions,
         queued_work: snapshot.queued_work,
+        active_work: snapshot.active_work,
         active_work_class: snapshot
             .active_work_class
             .map(WorkClass::as_str)
             .map(str::to_string),
         resident_models: snapshot.resident_models,
-        resident_model_budget: snapshot.resident_model_budget,
+        resident_bytes: snapshot.resident_bytes,
+        resident_byte_budget: snapshot.resident_byte_budget,
+        memory_pressure: snapshot.memory_pressure.as_str().to_string(),
         queued_jobs: snapshot.queued_jobs,
         active_jobs: snapshot.active_jobs,
         job_slots: snapshot.job_slots,

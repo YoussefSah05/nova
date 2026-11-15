@@ -12,6 +12,9 @@ pub struct Horizon {
     pub due_behind: f64,
     /// Seconds ahead of the playhead a unit may start and still be due.
     pub due_ahead: f64,
+    /// The lead kept under memory pressure ([`Horizon::constrained`]): the
+    /// least the stage must stay ahead for the player not to wait on it.
+    pub min_due_ahead: f64,
     /// Results are dropped from memory once they end this far behind ...
     pub keep_behind: f64,
     /// ... or start this far ahead of the playhead.
@@ -27,10 +30,20 @@ impl Horizon {
     pub const TRANSLATION: Self = Self {
         due_behind: 10.0,
         due_ahead: 90.0,
+        min_due_ahead: 30.0,
         keep_behind: 30.0,
         keep_ahead: 120.0,
         batch: 8,
     };
+
+    /// The same horizon with its lead cut to the minimum, for when the
+    /// machine is short of memory: no work beyond what playback needs soon.
+    pub fn constrained(self) -> Self {
+        Self {
+            due_ahead: self.min_due_ahead.min(self.due_ahead),
+            ..self
+        }
+    }
 
     /// Whether a unit spanning `[start, end]` is due.
     pub fn is_due(&self, start: f64, end: f64, playhead: f64) -> bool {
@@ -129,5 +142,15 @@ mod tests {
         assert!(!H.is_kept(60.0, 69.9, 100.0));
         assert!(H.is_kept(220.0, 225.0, 100.0));
         assert!(!H.is_kept(220.1, 225.0, 100.0));
+    }
+
+    #[test]
+    fn a_constrained_horizon_keeps_only_the_minimum_lead() {
+        let h = Horizon::TRANSLATION.constrained();
+        assert_eq!(h.due_ahead, 30.0);
+        assert!(h.is_due(29.0, 31.0, 0.0));
+        assert!(!h.is_due(31.0, 33.0, 0.0));
+        // Results already kept are not dropped any sooner.
+        assert_eq!(h.keep_ahead, Horizon::TRANSLATION.keep_ahead);
     }
 }

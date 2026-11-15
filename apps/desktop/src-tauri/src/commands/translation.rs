@@ -1,6 +1,8 @@
 //! Translate committed dialogue in bounded batches, for the translation
 //! stage (`ai_engine::translation_stage`), with a provenance-keyed cache.
 
+use std::time::Instant;
+
 use nova_core::intelligence::TranslateBatch;
 use nova_core::model_manifest::{Capability, ManifestEntry, TranslationRoute};
 use nova_engine::artifact::{ArtifactKey, ModelRef};
@@ -59,22 +61,32 @@ fn validate_output(output: &[String], expected: usize) -> Result<(), ApiError> {
     Ok(())
 }
 
+/// What a translation needs besides its lines: where the models are, the
+/// cache, and how urgent it is.
+pub(crate) struct TranslateContext<'a> {
+    pub runtime: &'a ModelRuntimeManager,
+    pub root: &'a std::path::Path,
+    pub pool: &'a sqlx::SqlitePool,
+    pub cancel: &'a RuntimeCancellation,
+    /// When the first line is on screen; earlier goes first on the CPU lane.
+    pub due: Option<Instant>,
+}
+
 async fn translate_hop(
-    runtime: &ModelRuntimeManager,
-    root: &std::path::Path,
+    ctx: &TranslateContext<'_>,
     entry: &ManifestEntry,
     source: &str,
     target: &str,
     texts: Vec<String>,
-    cancel: &RuntimeCancellation,
 ) -> Result<Vec<String>, ApiError> {
     let source = source.to_string();
     let target = target.to_string();
     let count = texts.len();
-    let lease = runtime.acquire_at(root, &entry.id, WorkClass::Realtime, cancel).await
+    let cancel = ctx.cancel;
+    let lease = ctx.runtime.acquire_at(ctx.root, &entry.id, WorkClass::Realtime, cancel).await
         .map_err(|_| ApiError::Internal("Translation model unavailable; check Models & Storage. Source captions remain available".into()))?;
     let output = lease
-        .run_blocking_at(WorkClass::Realtime, cancel, move |lease| {
+        .run_blocking_due(WorkClass::Realtime, ctx.due, cancel, move |lease| {
             let translator = lease
                 .translator()
                 .ok_or(nova_core::intelligence::EngineError::LoadFailed)?;
@@ -100,13 +112,10 @@ async fn translate_hop(
 /// (cache first, then the manifest's direct or English-pivot route). Called
 /// by the translation stage, one bounded batch at a time.
 pub(crate) async fn translate_lines(
-    runtime: &ModelRuntimeManager,
-    root: &std::path::Path,
-    pool: &sqlx::SqlitePool,
+    ctx: &TranslateContext<'_>,
     segments: Vec<SourceSegment>,
     source: &str,
     target: &str,
-    cancel: &RuntimeCancellation,
 ) -> Result<Vec<CaptionCue>, ApiError> {
     let (source, target) = (source.to_string(), target.to_string());
     if source == target {
@@ -127,22 +136,21 @@ pub(crate) async fn translate_lines(
         TranslationRoute::Pivot(first, second) => vec![first, second],
     };
     translate_cached_batch(
-        pool,
+        ctx.pool,
         segments,
         &source,
         &target,
         &entries,
-        cancel,
+        ctx.cancel,
         |texts| async {
             match route {
                 TranslationRoute::Direct(entry) => {
-                    translate_hop(runtime, root, entry, &source, &target, texts, cancel).await
+                    translate_hop(ctx, entry, &source, &target, texts).await
                 }
                 TranslationRoute::Pivot(first, second) => {
                     // Only one hop's lease/permit is held at a time.
-                    let via =
-                        translate_hop(runtime, root, first, &source, "en", texts, cancel).await?;
-                    translate_hop(runtime, root, second, "en", &target, via, cancel).await
+                    let via = translate_hop(ctx, first, &source, "en", texts).await?;
+                    translate_hop(ctx, second, "en", &target, via).await
                 }
             }
         },

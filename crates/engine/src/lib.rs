@@ -13,3 +13,4 @@ pub mod artifact;
 pub mod coverage;
 pub mod horizon;
 pub mod job;
+pub mod retry;

@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::time::Instant;
 
 use nova_core::intelligence::Translator;
 use nova_core::model_manifest::{attest, is_attested, BackendKind, ManifestEntry};
@@ -19,8 +20,12 @@ use tokio::sync::{Mutex, Notify, Semaphore};
 
 use crate::model_registry;
 use crate::resource_policy::{
-    AdmissionController, PlaybackActivityGuard, ResourceBudget, WorkClass,
+    AdmissionController, ComputeUnit, MemoryPressure, PlaybackActivityGuard, ResourceBudget,
+    WorkClass,
 };
+
+/// What a resident model reserves when its manifest gives no estimate.
+pub const UNKNOWN_RESIDENT_BYTES: u64 = 512_000_000;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RuntimeError {
@@ -131,6 +136,10 @@ trait BackendAdapter: Send + Sync {
     fn resident(&self) -> bool {
         true
     }
+    /// The hardware its inference runs on, which decides its model lane.
+    fn compute(&self) -> ComputeUnit {
+        ComputeUnit::Cpu
+    }
     /// Whether `load` verifies the pinned checksums itself, so an
     /// `unverified` install may be offered to it.
     fn verifies_content(&self) -> bool {
@@ -189,6 +198,10 @@ impl BackendAdapter for CompanionAdapter {
     fn resident(&self) -> bool {
         false
     }
+    /// Their work runs inside the ASR worker's decodes.
+    fn compute(&self) -> ComputeUnit {
+        ComputeUnit::Accel
+    }
     fn verifies_content(&self) -> bool {
         true
     }
@@ -227,6 +240,10 @@ impl BackendAdapter for WhisperAdapter {
     fn estimated_resident_bytes(&self) -> Option<u64> {
         self.estimated_bytes
     }
+    /// whisper.cpp: Core ML encoder on the Neural Engine, Metal decoder.
+    fn compute(&self) -> ComputeUnit {
+        ComputeUnit::Accel
+    }
 }
 
 struct Loaded {
@@ -241,55 +258,79 @@ struct Loaded {
     residency: Option<ResidencyToken>,
 }
 
-/// Counts resident heavyweight backends, including loads in progress.
+/// Bytes reserved by resident heavyweight backends, including loads in
+/// progress, against the byte budget.
 struct Residency {
-    budget: usize,
-    count: std::sync::Mutex<usize>,
+    budget: u64,
+    usage: std::sync::Mutex<Usage>,
     /// Signals lease release or residency release: either may make room.
     released: Notify,
 }
 
-/// One reserved resident position, owned by the loaded backend.
-struct ResidencyToken(Arc<Residency>);
+#[derive(Default, Clone, Copy)]
+struct Usage {
+    models: usize,
+    bytes: u64,
+}
+
+/// One model's reserved bytes, owned by the loaded backend.
+struct ResidencyToken {
+    residency: Arc<Residency>,
+    bytes: u64,
+}
 
 impl Drop for ResidencyToken {
     fn drop(&mut self) {
-        let mut count = lock_count(&self.0.count);
-        *count = count.saturating_sub(1);
-        drop(count);
-        self.0.released.notify_waiters();
+        let mut usage = lock_usage(&self.residency.usage);
+        usage.models = usage.models.saturating_sub(1);
+        usage.bytes = usage.bytes.saturating_sub(self.bytes);
+        drop(usage);
+        self.residency.released.notify_waiters();
     }
 }
 
 impl Residency {
-    fn new(budget: usize) -> Arc<Self> {
+    fn new(budget: u64) -> Arc<Self> {
         Arc::new(Self {
             budget: budget.max(1),
-            count: std::sync::Mutex::new(0),
+            usage: std::sync::Mutex::new(Usage::default()),
             released: Notify::new(),
         })
     }
 
-    fn try_reserve(self: &Arc<Self>) -> Option<ResidencyToken> {
-        let mut count = lock_count(&self.count);
-        if *count >= self.budget {
+    /// Reserve `bytes` if they fit. A model larger than the whole budget fits
+    /// only when nothing else is resident, so it can still run on its own.
+    fn try_reserve(self: &Arc<Self>, bytes: u64) -> Option<ResidencyToken> {
+        let mut usage = lock_usage(&self.usage);
+        if usage.models > 0 && usage.bytes.saturating_add(bytes) > self.budget {
             return None;
         }
-        *count += 1;
-        Some(ResidencyToken(Arc::clone(self)))
+        usage.models += 1;
+        usage.bytes = usage.bytes.saturating_add(bytes);
+        drop(usage);
+        Some(ResidencyToken {
+            residency: Arc::clone(self),
+            bytes,
+        })
     }
 
-    fn force_reserve(self: &Arc<Self>) -> ResidencyToken {
-        *lock_count(&self.count) += 1;
-        ResidencyToken(Arc::clone(self))
+    fn force_reserve(self: &Arc<Self>, bytes: u64) -> ResidencyToken {
+        let mut usage = lock_usage(&self.usage);
+        usage.models += 1;
+        usage.bytes = usage.bytes.saturating_add(bytes);
+        drop(usage);
+        ResidencyToken {
+            residency: Arc::clone(self),
+            bytes,
+        }
     }
 
-    fn resident(&self) -> usize {
-        *lock_count(&self.count)
+    fn usage(&self) -> Usage {
+        *lock_usage(&self.usage)
     }
 }
 
-fn lock_count(mutex: &std::sync::Mutex<usize>) -> std::sync::MutexGuard<'_, usize> {
+fn lock_usage(mutex: &std::sync::Mutex<Usage>) -> std::sync::MutexGuard<'_, Usage> {
     mutex
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -309,19 +350,31 @@ struct Entry {
     residency: Arc<Residency>,
     /// Counts against the resident budget and may be evicted when idle.
     resident: bool,
+    /// Bytes it reserves while resident.
+    bytes: u64,
+    /// Its model lane.
+    compute: ComputeUnit,
     /// Logical clock of the last lease, for least-recently-used eviction.
     last_used: AtomicU64,
 }
 
 impl Entry {
-    fn new(resources: Arc<AdmissionController>, residency: Arc<Residency>, resident: bool) -> Self {
+    fn new(
+        resources: Arc<AdmissionController>,
+        residency: Arc<Residency>,
+        adapter: Option<&dyn BackendAdapter>,
+    ) -> Self {
         Self {
             state: Arc::new(Mutex::new(Slot::default())),
             leases: AtomicUsize::new(0),
             operations: Arc::new(Semaphore::new(1)),
             resources,
             residency,
-            resident,
+            resident: adapter.is_none_or(|a| a.resident()),
+            bytes: adapter
+                .and_then(|a| a.estimated_resident_bytes())
+                .unwrap_or(UNKNOWN_RESIDENT_BYTES),
+            compute: adapter.map_or(ComputeUnit::Cpu, |a| a.compute()),
             last_used: AtomicU64::new(0),
         }
     }
@@ -424,10 +477,22 @@ impl ModelLease {
         cancellation: &RuntimeCancellation,
         work: impl FnOnce(&ModelLease) -> T + Send + 'static,
     ) -> Result<T, RuntimeError> {
+        self.run_blocking_due(class, None, cancellation, work).await
+    }
+
+    /// [`run_blocking_at`](Self::run_blocking_at) for work whose result is
+    /// needed by `due`: it goes ahead of later-due work of its class.
+    pub async fn run_blocking_due<T: Send + 'static>(
+        self,
+        class: WorkClass,
+        due: Option<Instant>,
+        cancellation: &RuntimeCancellation,
+        work: impl FnOnce(&ModelLease) -> T + Send + 'static,
+    ) -> Result<T, RuntimeError> {
         let admission = self
             .entry
             .resources
-            .admit(class, cancellation)
+            .admit(self.entry.compute, class, due, cancellation)
             .await
             .map_err(|_| RuntimeError::Cancelled)?;
         let permit = tokio::select! {
@@ -477,7 +542,7 @@ impl ModelLease {
         let admission = self
             .entry
             .resources
-            .admit(class, cancellation)
+            .admit(self.entry.compute, class, None, cancellation)
             .await
             .map_err(|_| RuntimeError::Cancelled)?;
         let permit = tokio::select! {
@@ -569,9 +634,12 @@ pub struct RuntimeSnapshot {
     pub transitioning_models: usize,
     pub active_playback_sessions: usize,
     pub queued_work: usize,
+    pub active_work: usize,
     pub active_work_class: Option<WorkClass>,
     pub resident_models: usize,
-    pub resident_model_budget: usize,
+    pub resident_bytes: u64,
+    pub resident_byte_budget: u64,
+    pub memory_pressure: MemoryPressure,
     pub queued_jobs: usize,
     pub active_jobs: usize,
     pub job_slots: usize,
@@ -631,36 +699,40 @@ impl ModelRuntimeManager {
             entries: Mutex::new(HashMap::new()),
             adapters,
             resources: Arc::new(AdmissionController::new(budget)),
-            residency: Residency::new(budget.resident_models),
+            residency: Residency::new(budget.resident_bytes),
             clock: AtomicU64::new(0),
         }
     }
 
     fn entry_for(&self, entries: &mut HashMap<ModelId, Arc<Entry>>, id: &ModelId) -> Arc<Entry> {
-        let resident = self.adapters.get(id).is_none_or(|a| a.resident());
+        let adapter = self.adapters.get(id).map(Arc::as_ref);
         entries
             .entry(id.clone())
             .or_insert_with(|| {
                 Arc::new(Entry::new(
                     Arc::clone(&self.resources),
                     Arc::clone(&self.residency),
-                    resident,
+                    adapter,
                 ))
             })
             .clone()
     }
 
-    /// Reserve a resident position before a cold load. Evicts the least
-    /// recently used idle, unleased model first; never touches a leased one.
+    /// Reserve a model's bytes before a cold load. Evicts the least recently
+    /// used idle, unleased models until they fit; never touches a leased one.
     /// Realtime/interactive work may exceed the budget when nothing is
-    /// evictable; lower classes wait cancellably for a lease to end. Callers
-    /// must not hold another lease while acquiring (none do).
+    /// evictable, unless memory pressure is critical; other work waits
+    /// cancellably for a lease to end. Callers must not hold another lease
+    /// while acquiring (none do).
     async fn reserve_residency(
         &self,
         id: &ModelId,
+        bytes: u64,
         class: WorkClass,
         cancellation: &RuntimeCancellation,
     ) -> Result<ResidencyToken, RuntimeError> {
+        // Easing pressure may let realtime work exceed the budget again.
+        let mut pressure = self.resources.subscribe_memory_pressure();
         loop {
             let notified = self.residency.released.notified();
             tokio::pin!(notified);
@@ -668,29 +740,36 @@ impl ModelRuntimeManager {
             if cancellation.is_cancelled() {
                 return Err(RuntimeError::Cancelled);
             }
-            if let Some(token) = self.residency.try_reserve() {
+            if let Some(token) = self.residency.try_reserve(bytes) {
                 return Ok(token);
             }
-            if self.evict_idle(id).await {
+            if self.evict_idle(Some(id)).await {
                 continue;
             }
-            if class.may_exceed_residency() {
-                return Ok(self.residency.force_reserve());
+            if class.may_exceed_residency()
+                && self.resources.memory_pressure() != MemoryPressure::Critical
+            {
+                return Ok(self.residency.force_reserve(bytes));
             }
             tokio::select! {
                 _ = cancellation.cancelled() => return Err(RuntimeError::Cancelled),
                 _ = notified => {}
+                Ok(()) = pressure.changed() => {}
             }
         }
     }
 
-    async fn evict_idle(&self, except: &ModelId) -> bool {
+    /// Unload the least recently used idle, unleased resident model other
+    /// than `except`. Returns whether one was.
+    async fn evict_idle(&self, except: Option<&ModelId>) -> bool {
         let mut candidates: Vec<Arc<Entry>> = self
             .entries
             .lock()
             .await
             .iter()
-            .filter(|(id, e)| *id != except && e.resident && e.leases.load(Ordering::Acquire) == 0)
+            .filter(|(id, e)| {
+                Some(*id) != except && e.resident && e.leases.load(Ordering::Acquire) == 0
+            })
             .map(|(_, e)| Arc::clone(e))
             .collect();
         candidates.sort_by_key(|e| e.last_used.load(Ordering::Acquire));
@@ -899,7 +978,10 @@ impl ModelRuntimeManager {
                 let _ = tokio::task::spawn_blocking(move || drop(old)).await;
             }
             let reservation = if entry.resident {
-                Some(self.reserve_residency(&id, class, cancellation).await?)
+                Some(
+                    self.reserve_residency(&id, entry.bytes, class, cancellation)
+                        .await?,
+                )
             } else {
                 None
             };
@@ -909,7 +991,7 @@ impl ModelRuntimeManager {
             // another waiter may reuse the completed shared load.
             let admission = entry
                 .resources
-                .admit(class, cancellation)
+                .admit(entry.compute, class, None, cancellation)
                 .await
                 .map_err(|_| RuntimeError::Cancelled)?;
             let worker = tokio::task::spawn_blocking(move || {
@@ -1123,14 +1205,33 @@ impl ModelRuntimeManager {
         let admission = self.resources.snapshot();
         snapshot.active_playback_sessions = admission.playback_sessions;
         snapshot.queued_work = admission.queued_work;
+        snapshot.active_work = admission.active_work;
         snapshot.active_work_class = admission.active_work_class;
-        snapshot.resident_models = self.residency.resident();
-        snapshot.resident_model_budget = self.residency.budget;
+        let usage = self.residency.usage();
+        snapshot.resident_models = usage.models;
+        snapshot.resident_bytes = usage.bytes;
+        snapshot.resident_byte_budget = self.residency.budget;
+        snapshot.memory_pressure = admission.memory_pressure;
         snapshot.queued_jobs = admission.queued_jobs;
         snapshot.active_jobs = admission.active_jobs;
         snapshot.job_slots = admission.budget.job_slots;
         snapshot.suspended_work = admission.suspended_work;
         snapshot
+    }
+
+    /// Apply the OS memory pressure: admission tightens (see
+    /// [`WorkClass::allowed_under`]) and, at warn or worse, every idle,
+    /// unleased resident model is unloaded. Returns how many were.
+    pub async fn apply_memory_pressure(&self, pressure: MemoryPressure) -> usize {
+        self.resources.set_memory_pressure(pressure);
+        if pressure == MemoryPressure::Normal {
+            return 0;
+        }
+        let mut evicted = 0;
+        while self.evict_idle(None).await {
+            evicted += 1;
+        }
+        evicted
     }
 
     /// Playback holds this guard for the player session. Background model

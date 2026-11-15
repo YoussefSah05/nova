@@ -20,14 +20,19 @@ async fn playback_blocks_background_but_keeps_interactive_work_available() {
     let background_controller = controller.clone();
     let background = tokio::spawn(async move {
         background_controller
-            .admit(WorkClass::Background, &cancel)
+            .admit(ComputeUnit::Cpu, WorkClass::Background, None, &cancel)
             .await
     });
     wait_for_queue(&controller, 1).await;
 
     let interactive = tokio::time::timeout(
         Duration::from_secs(2),
-        controller.admit(WorkClass::Interactive, &RuntimeCancellation::default()),
+        controller.admit(
+            ComputeUnit::Cpu,
+            WorkClass::Interactive,
+            None,
+            &RuntimeCancellation::default(),
+        ),
     )
     .await
     .expect("interactive search must remain available during playback")
@@ -56,14 +61,24 @@ async fn playback_blocks_background_but_keeps_interactive_work_available() {
 async fn higher_priority_waiter_runs_before_background_work() {
     let controller = Arc::new(AdmissionController::default());
     let held = controller
-        .admit(WorkClass::Maintenance, &RuntimeCancellation::default())
+        .admit(
+            ComputeUnit::Cpu,
+            WorkClass::Maintenance,
+            None,
+            &RuntimeCancellation::default(),
+        )
         .await
         .unwrap();
 
     let background_controller = controller.clone();
     let background = tokio::spawn(async move {
         background_controller
-            .admit(WorkClass::Background, &RuntimeCancellation::default())
+            .admit(
+                ComputeUnit::Cpu,
+                WorkClass::Background,
+                None,
+                &RuntimeCancellation::default(),
+            )
             .await
     });
     wait_for_queue(&controller, 1).await;
@@ -71,7 +86,12 @@ async fn higher_priority_waiter_runs_before_background_work() {
     let interactive_controller = controller.clone();
     let interactive = tokio::spawn(async move {
         interactive_controller
-            .admit(WorkClass::Interactive, &RuntimeCancellation::default())
+            .admit(
+                ComputeUnit::Cpu,
+                WorkClass::Interactive,
+                None,
+                &RuntimeCancellation::default(),
+            )
             .await
     });
     wait_for_queue(&controller, 2).await;
@@ -103,7 +123,12 @@ async fn higher_priority_waiter_runs_before_background_work() {
 async fn waiters_with_equal_priority_are_admitted_fifo() {
     let controller = Arc::new(AdmissionController::default());
     let held = controller
-        .admit(WorkClass::Maintenance, &RuntimeCancellation::default())
+        .admit(
+            ComputeUnit::Cpu,
+            WorkClass::Maintenance,
+            None,
+            &RuntimeCancellation::default(),
+        )
         .await
         .unwrap();
     let (first_started, first_rx) = tokio::sync::oneshot::channel();
@@ -111,7 +136,12 @@ async fn waiters_with_equal_priority_are_admitted_fifo() {
     let first_controller = controller.clone();
     let first = tokio::spawn(async move {
         let permit = first_controller
-            .admit(WorkClass::Explicit, &RuntimeCancellation::default())
+            .admit(
+                ComputeUnit::Cpu,
+                WorkClass::Explicit,
+                None,
+                &RuntimeCancellation::default(),
+            )
             .await
             .unwrap();
         first_started.send(()).unwrap();
@@ -124,7 +154,12 @@ async fn waiters_with_equal_priority_are_admitted_fifo() {
     let second_controller = controller.clone();
     let second = tokio::spawn(async move {
         let _permit = second_controller
-            .admit(WorkClass::Explicit, &RuntimeCancellation::default())
+            .admit(
+                ComputeUnit::Cpu,
+                WorkClass::Explicit,
+                None,
+                &RuntimeCancellation::default(),
+            )
             .await
             .unwrap();
         second_started.send(()).unwrap();
@@ -156,8 +191,11 @@ async fn cancelled_waiter_is_removed_and_playback_end_resumes_queue() {
     let cancellation = RuntimeCancellation::default();
     let token = cancellation.clone();
     let waiting_controller = controller.clone();
-    let waiting =
-        tokio::spawn(async move { waiting_controller.admit(WorkClass::Metadata, &token).await });
+    let waiting = tokio::spawn(async move {
+        waiting_controller
+            .admit(ComputeUnit::Cpu, WorkClass::Metadata, None, &token)
+            .await
+    });
     wait_for_queue(&controller, 1).await;
     cancellation.cancel();
     assert!(waiting.await.unwrap().is_err());
@@ -166,7 +204,12 @@ async fn cancelled_waiter_is_removed_and_playback_end_resumes_queue() {
     let resume_controller = controller.clone();
     let resume = tokio::spawn(async move {
         resume_controller
-            .admit(WorkClass::Maintenance, &RuntimeCancellation::default())
+            .admit(
+                ComputeUnit::Cpu,
+                WorkClass::Maintenance,
+                None,
+                &RuntimeCancellation::default(),
+            )
             .await
     });
     wait_for_queue(&controller, 1).await;
@@ -211,7 +254,12 @@ fn spawn_model_waiter(controller: &Arc<AdmissionController>, class: WorkClass, g
     let granted = granted.clone();
     tokio::spawn(async move {
         let permit = controller
-            .admit(class, &RuntimeCancellation::default())
+            .admit(
+                ComputeUnit::Cpu,
+                class,
+                None,
+                &RuntimeCancellation::default(),
+            )
             .await
             .unwrap();
         let _ = granted.send((class, permit));
@@ -245,7 +293,12 @@ fn priority_tiers_follow_the_master_plan_order() {
 async fn queued_work_is_granted_in_strict_priority_order() {
     let controller = Arc::new(AdmissionController::default());
     let held = controller
-        .admit(WorkClass::Maintenance, &RuntimeCancellation::default())
+        .admit(
+            ComputeUnit::Cpu,
+            WorkClass::Maintenance,
+            None,
+            &RuntimeCancellation::default(),
+        )
         .await
         .unwrap();
     let (granted, mut grants) = tokio::sync::mpsc::unbounded_channel();
@@ -273,7 +326,12 @@ async fn aging_bounds_starvation_without_overtaking_realtime() {
     let controller = Arc::new(AdmissionController::default());
     let (granted, mut grants) = tokio::sync::mpsc::unbounded_channel();
     let mut permit = controller
-        .admit(WorkClass::Interactive, &RuntimeCancellation::default())
+        .admit(
+            ComputeUnit::Cpu,
+            WorkClass::Interactive,
+            None,
+            &RuntimeCancellation::default(),
+        )
         .await
         .unwrap();
     spawn_model_waiter(&controller, WorkClass::Maintenance, &granted);
@@ -339,10 +397,13 @@ async fn job_lane_is_bounded_and_independent_of_the_model_lane() {
         .await
         .unwrap();
     // A running job never blocks model inference.
-    let model = tokio::time::timeout(DEADLINE, controller.admit(WorkClass::Background, &cancel))
-        .await
-        .expect("model lane is separate")
-        .unwrap();
+    let model = tokio::time::timeout(
+        DEADLINE,
+        controller.admit(ComputeUnit::Cpu, WorkClass::Background, None, &cancel),
+    )
+    .await
+    .expect("model lane is separate")
+    .unwrap();
     let third_controller = Arc::clone(&controller);
     let third = tokio::spawn(async move {
         third_controller
@@ -513,7 +574,12 @@ async fn panicking_holders_release_permits_and_slots() {
             .await
             .unwrap();
         let _permit = panicking
-            .admit(WorkClass::Background, &RuntimeCancellation::default())
+            .admit(
+                ComputeUnit::Cpu,
+                WorkClass::Background,
+                None,
+                &RuntimeCancellation::default(),
+            )
             .await
             .unwrap();
         panic!("synthetic failure while holding resources");
@@ -551,9 +617,15 @@ async fn mixed_contention_with_playback_toggling_never_deadlocks() {
                 // Some waiters give up; they must leave no queued state.
                 let cancel = RuntimeCancellation::default();
                 cancel.cancel();
-                assert!(controller.admit(class, &cancel).await.is_err());
+                assert!(controller
+                    .admit(ComputeUnit::Cpu, class, None, &cancel)
+                    .await
+                    .is_err());
             } else {
-                let _permit = controller.admit(class, &cancel).await.unwrap();
+                let _permit = controller
+                    .admit(ComputeUnit::Cpu, class, None, &cancel)
+                    .await
+                    .unwrap();
                 tokio::task::yield_now().await;
             }
         });
@@ -582,4 +654,305 @@ async fn mixed_contention_with_playback_toggling_never_deadlocks() {
     assert_eq!(snapshot.active_jobs, 0);
     assert_eq!(snapshot.active_work_class, None);
     assert_eq!(snapshot.playback_sessions, 0);
+}
+
+type Labelled = tokio::sync::mpsc::UnboundedSender<(&'static str, AdmissionPermit)>;
+
+fn spawn_labelled(
+    controller: &Arc<AdmissionController>,
+    unit: ComputeUnit,
+    class: WorkClass,
+    due: Option<Instant>,
+    label: &'static str,
+    granted: &Labelled,
+) {
+    let controller = Arc::clone(controller);
+    let granted = granted.clone();
+    tokio::spawn(async move {
+        let permit = controller
+            .admit(unit, class, due, &RuntimeCancellation::default())
+            .await
+            .unwrap();
+        let _ = granted.send((label, permit));
+    });
+}
+
+async fn next_grant(
+    grants: &mut tokio::sync::mpsc::UnboundedReceiver<(&'static str, AdmissionPermit)>,
+) -> (&'static str, AdmissionPermit) {
+    tokio::time::timeout(DEADLINE, grants.recv())
+        .await
+        .expect("a grant")
+        .unwrap()
+}
+
+#[tokio::test]
+async fn cpu_and_accelerator_work_run_together_and_each_lane_is_bounded() {
+    let controller = Arc::new(AdmissionController::default());
+    let cancel = RuntimeCancellation::default();
+    // ASR holds the accelerator lane.
+    let asr = controller
+        .admit(ComputeUnit::Accel, WorkClass::Realtime, None, &cancel)
+        .await
+        .unwrap();
+    // Translation still gets the CPU at once.
+    let mt = tokio::time::timeout(
+        Duration::from_secs(1),
+        controller.admit(ComputeUnit::Cpu, WorkClass::Realtime, None, &cancel),
+    )
+    .await
+    .expect("the CPU lane must not wait for the accelerator lane")
+    .unwrap();
+    assert_eq!(controller.snapshot().active_work, 2);
+    // TTS shares the accelerator: it waits for ASR, not for translation.
+    let (granted, mut grants) = tokio::sync::mpsc::unbounded_channel();
+    spawn_labelled(
+        &controller,
+        ComputeUnit::Accel,
+        WorkClass::Realtime,
+        None,
+        "tts",
+        &granted,
+    );
+    wait_for_queue(&controller, 1).await;
+    drop(mt);
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert!(
+        grants.try_recv().is_err(),
+        "TTS must wait for the accelerator"
+    );
+    drop(asr);
+    let (label, tts) = next_grant(&mut grants).await;
+    assert_eq!(label, "tts");
+    drop(tts);
+}
+
+#[tokio::test]
+async fn the_earliest_deadline_goes_first_within_a_class() {
+    let controller = Arc::new(AdmissionController::default());
+    let cancel = RuntimeCancellation::default();
+    let held = controller
+        .admit(ComputeUnit::Cpu, WorkClass::Realtime, None, &cancel)
+        .await
+        .unwrap();
+    let now = Instant::now();
+    let (granted, mut grants) = tokio::sync::mpsc::unbounded_channel();
+    // Queued latest-due first, so FIFO alone would give the reverse.
+    for (queued, (label, secs)) in [("80s", 80), ("40s", 40), ("2s", 2)]
+        .into_iter()
+        .enumerate()
+    {
+        let due = Some(now + Duration::from_secs(secs));
+        spawn_labelled(
+            &controller,
+            ComputeUnit::Cpu,
+            WorkClass::Realtime,
+            due,
+            label,
+            &granted,
+        );
+        wait_for_queue(&controller, queued + 1).await;
+    }
+    // Class still comes before deadline: interactive, though due now, waits.
+    spawn_labelled(
+        &controller,
+        ComputeUnit::Cpu,
+        WorkClass::Interactive,
+        Some(now),
+        "ui",
+        &granted,
+    );
+    wait_for_queue(&controller, 4).await;
+    drop(held);
+    let mut order = Vec::new();
+    for _ in 0..4 {
+        let (label, permit) = next_grant(&mut grants).await;
+        order.push(label);
+        drop(permit);
+    }
+    assert_eq!(order, ["2s", "40s", "80s", "ui"]);
+}
+
+#[tokio::test]
+async fn work_without_a_deadline_is_due_when_it_queued() {
+    let controller = Arc::new(AdmissionController::default());
+    let cancel = RuntimeCancellation::default();
+    let held = controller
+        .admit(ComputeUnit::Cpu, WorkClass::Realtime, None, &cancel)
+        .await
+        .unwrap();
+    let (granted, mut grants) = tokio::sync::mpsc::unbounded_channel();
+    spawn_labelled(
+        &controller,
+        ComputeUnit::Cpu,
+        WorkClass::Realtime,
+        None,
+        "now",
+        &granted,
+    );
+    wait_for_queue(&controller, 1).await;
+    // Work due later does not overtake work that was due when it queued.
+    let later = Some(Instant::now() + Duration::from_secs(30));
+    spawn_labelled(
+        &controller,
+        ComputeUnit::Cpu,
+        WorkClass::Realtime,
+        later,
+        "later",
+        &granted,
+    );
+    wait_for_queue(&controller, 2).await;
+    drop(held);
+    let (first, permit) = next_grant(&mut grants).await;
+    assert_eq!(first, "now");
+    drop(permit);
+    let (second, permit) = next_grant(&mut grants).await;
+    assert_eq!(second, "later");
+    drop(permit);
+}
+
+#[tokio::test]
+async fn aging_still_bounds_starvation_when_every_newcomer_is_due_now() {
+    let controller = Arc::new(AdmissionController::default());
+    let (granted, mut grants) = tokio::sync::mpsc::unbounded_channel();
+    let mut permit = controller
+        .admit(
+            ComputeUnit::Cpu,
+            WorkClass::Interactive,
+            None,
+            &RuntimeCancellation::default(),
+        )
+        .await
+        .unwrap();
+    let far = Some(Instant::now() + Duration::from_secs(3600));
+    spawn_labelled(
+        &controller,
+        ComputeUnit::Cpu,
+        WorkClass::Maintenance,
+        far,
+        "maint",
+        &granted,
+    );
+    wait_for_queue(&controller, 1).await;
+    let mut interactive = 0;
+    loop {
+        let due = Some(Instant::now());
+        spawn_labelled(
+            &controller,
+            ComputeUnit::Cpu,
+            WorkClass::Interactive,
+            due,
+            "ui",
+            &granted,
+        );
+        wait_for_queue(&controller, 2).await;
+        drop(permit);
+        let (label, next) = next_grant(&mut grants).await;
+        permit = next;
+        if label == "maint" {
+            break;
+        }
+        interactive += 1;
+        assert!(interactive <= AGING_LIMIT, "maintenance starved");
+    }
+    assert_eq!(interactive, AGING_LIMIT);
+    drop(permit);
+    let (_, last) = next_grant(&mut grants).await;
+    drop(last);
+}
+
+#[test]
+fn memory_pressure_holds_back_more_classes_the_worse_it_gets() {
+    let allowed = |p: MemoryPressure| -> Vec<WorkClass> {
+        WorkClass::ALL
+            .into_iter()
+            .filter(|c| c.allowed_under(p))
+            .collect()
+    };
+    assert_eq!(allowed(MemoryPressure::Normal), WorkClass::ALL);
+    assert_eq!(
+        allowed(MemoryPressure::Warn),
+        [
+            WorkClass::Realtime,
+            WorkClass::Interactive,
+            WorkClass::Explicit,
+            WorkClass::Metadata
+        ]
+    );
+    assert_eq!(
+        allowed(MemoryPressure::Critical),
+        [
+            WorkClass::Realtime,
+            WorkClass::Interactive,
+            WorkClass::Explicit
+        ]
+    );
+}
+
+#[tokio::test]
+async fn memory_pressure_suspends_waiters_and_easing_resumes_them() {
+    let controller = Arc::new(AdmissionController::default());
+    let mut seen = controller.subscribe_memory_pressure();
+    controller.set_memory_pressure(MemoryPressure::Critical);
+    assert!(seen.has_changed().unwrap());
+    assert_eq!(*seen.borrow_and_update(), MemoryPressure::Critical);
+    let (granted, mut grants) = tokio::sync::mpsc::unbounded_channel();
+    spawn_labelled(
+        &controller,
+        ComputeUnit::Cpu,
+        WorkClass::Background,
+        None,
+        "bg",
+        &granted,
+    );
+    spawn_labelled(
+        &controller,
+        ComputeUnit::Accel,
+        WorkClass::Metadata,
+        None,
+        "meta",
+        &granted,
+    );
+    until(&controller, |s| s.queued_work == 2 && s.suspended_work == 2).await;
+    // What the user waits for still runs.
+    let explicit = tokio::time::timeout(
+        Duration::from_secs(1),
+        controller.admit(
+            ComputeUnit::Cpu,
+            WorkClass::Explicit,
+            None,
+            &RuntimeCancellation::default(),
+        ),
+    )
+    .await
+    .expect("explicit work runs under critical pressure")
+    .unwrap();
+    drop(explicit);
+    // Warn readmits metadata, not background.
+    controller.set_memory_pressure(MemoryPressure::Warn);
+    let (label, meta) = next_grant(&mut grants).await;
+    assert_eq!(label, "meta");
+    drop(meta);
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert!(grants.try_recv().is_err(), "background waits under warn");
+    assert_eq!(controller.snapshot().memory_pressure, MemoryPressure::Warn);
+    controller.set_memory_pressure(MemoryPressure::Normal);
+    let (label, bg) = next_grant(&mut grants).await;
+    assert_eq!(label, "bg");
+    drop(bg);
+}
+
+#[tokio::test]
+async fn a_job_slot_yields_to_memory_pressure() {
+    let controller = Arc::new(AdmissionController::default());
+    let cancel = RuntimeCancellation::default();
+    let slot = controller
+        .acquire_job_slot(WorkClass::Background, &cancel)
+        .await
+        .unwrap();
+    assert!(!slot.must_yield());
+    controller.set_memory_pressure(MemoryPressure::Warn);
+    assert!(slot.must_yield());
+    controller.set_memory_pressure(MemoryPressure::Normal);
+    assert!(!slot.must_yield());
 }

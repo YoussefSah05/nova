@@ -10,27 +10,43 @@
 use std::collections::BTreeMap;
 use std::future::Future;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use nova_engine::horizon::Horizon;
+use nova_engine::retry::Backoff;
 use nova_storage::{SourceSegment, TranscriptRepository};
 use sqlx::SqlitePool;
+use tokio::sync::watch;
 
 use super::AiJobEvent;
 use crate::caption_session::{CaptionCue, TranslationSource};
 use crate::commands::translation::{language_base, translatable};
 use crate::ipc::ApiError;
 use crate::model_runtime::RuntimeCancellation;
+use crate::resource_policy::MemoryPressure;
 
 /// How often an idle stage looks again (the playhead moves even when no new
 /// line arrives). The player polled at this rate before.
 const IDLE_POLL: Duration = Duration::from_millis(300);
 /// Upper bound on lines read per look; far above what a due window holds.
 const WINDOW_LIMIT: i64 = 256;
-/// Wait after a failed batch, doubling up to `RETRY_MAX` until one succeeds.
-/// A model being swapped (`Busy`) or a worker restart recovers on its own.
-const RETRY_MIN: Duration = Duration::from_millis(500);
-const RETRY_MAX: Duration = Duration::from_secs(30);
+
+/// How far ahead the stage works: its horizon, cut to the minimum lead while
+/// the OS reports memory pressure.
+pub struct Pace {
+    pub horizon: Horizon,
+    pub pressure: watch::Receiver<MemoryPressure>,
+}
+
+impl Pace {
+    fn current(&self) -> Horizon {
+        if *self.pressure.borrow() == MemoryPressure::Normal {
+            self.horizon
+        } else {
+            self.horizon.constrained()
+        }
+    }
+}
 
 const UNSUPPORTED_SOURCE: &str =
     "Translation supports English, French and Arabic dialogue; source captions remain available";
@@ -38,19 +54,19 @@ const UNSUPPORTED_SOURCE: &str =
 /// Run until the job or its caption session is cancelled, or translation
 /// cannot work at all (invalid input, unsupported dialogue language, storage
 /// error), reported as [`AiJobEvent::Failed`]. A batch that fails otherwise is
-/// reported once and retried with backoff; the next success clears it.
-/// `translate(lines, source language)` translates one batch into the job's
-/// target language.
+/// reported once and retried with backoff ([`Backoff::stage`]); the next
+/// success clears it. `translate(lines, source language, due)` translates one
+/// batch into the job's target language; `due` is when its first line plays.
 pub async fn run<T, Fut>(
     source: TranslationSource,
     job: RuntimeCancellation,
     pool: Arc<SqlitePool>,
     target_lang: String,
-    horizon: Horizon,
+    pace: Pace,
     translate: T,
     emit: impl Fn(AiJobEvent),
 ) where
-    T: Fn(Vec<SourceSegment>, String) -> Fut,
+    T: Fn(Vec<SourceSegment>, String, Instant) -> Fut,
     Fut: Future<Output = Result<Vec<CaptionCue>, ApiError>>,
 {
     let stopped = || job.is_cancelled() || source.cancel.is_cancelled();
@@ -58,8 +74,7 @@ pub async fn run<T, Fut>(
     // The transcript being translated and its source language.
     let mut current: Option<(i64, String)> = None;
     let mut kept: BTreeMap<i64, CaptionCue> = BTreeMap::new();
-    let mut retry = RETRY_MIN;
-    let mut reported = false;
+    let mut backoff = Backoff::stage();
     loop {
         if stopped() {
             return;
@@ -87,6 +102,7 @@ pub async fn run<T, Fut>(
         }
         let language = current.as_ref().map(|(_, l)| l.clone()).unwrap_or_default();
 
+        let horizon = pace.current();
         let playhead = source.playhead();
         let window = match repo
             .segments_overlapping(
@@ -125,14 +141,16 @@ pub async fn run<T, Fut>(
             permit = Arc::clone(&source.slot).acquire_owned() => permit,
         };
         let Ok(_permit) = permit else { return };
-        let result = translate(batch, language).await;
+        // Playback runs at 1x: the first line plays this far from now.
+        let lead = (batch[0].start_sec - playhead).max(0.0);
+        let due = Instant::now() + Duration::from_secs_f64(lead);
+        let result = translate(batch, language, due).await;
         if stopped() {
             return;
         }
         match result {
             Ok(cues) => {
-                retry = RETRY_MIN;
-                reported = false;
+                backoff.succeeded();
                 for cue in cues {
                     kept.insert(cue.segment_id, cue);
                 }
@@ -150,8 +168,8 @@ pub async fn run<T, Fut>(
             }
             Err(e @ ApiError::InvalidInput(_)) => return fail(&emit, &stopped, e),
             Err(e) => {
-                if !reported {
-                    reported = true;
+                let retry = backoff.failed();
+                if retry.report {
                     fail(&emit, &stopped, e);
                 }
                 drop(_permit);
@@ -159,9 +177,8 @@ pub async fn run<T, Fut>(
                     biased;
                     _ = job.cancelled() => return,
                     _ = source.cancel.cancelled() => return,
-                    _ = tokio::time::sleep(retry) => {}
+                    _ = tokio::time::sleep(retry.after) => {}
                 }
-                retry = (retry * 2).min(RETRY_MAX);
             }
         }
     }
@@ -233,6 +250,13 @@ mod tests {
         }
     }
 
+    fn pace(pressure: MemoryPressure) -> Pace {
+        Pace {
+            horizon: Horizon::TRANSLATION,
+            pressure: watch::channel(pressure).1,
+        }
+    }
+
     fn cue(s: &SourceSegment) -> CaptionCue {
         CaptionCue {
             segment_id: s.id,
@@ -263,8 +287,8 @@ mod tests {
             job.clone(),
             Arc::clone(&f.pool),
             "fr".into(),
-            Horizon::TRANSLATION,
-            move |lines: Vec<SourceSegment>, lang: String| {
+            pace(MemoryPressure::Normal),
+            move |lines: Vec<SourceSegment>, lang: String, _| {
                 assert_eq!(lang, "en");
                 seen.lock()
                     .unwrap()
@@ -311,8 +335,8 @@ mod tests {
             job.clone(),
             Arc::clone(&f.pool),
             "fr".into(),
-            Horizon::TRANSLATION,
-            move |lines: Vec<SourceSegment>, _| {
+            pace(MemoryPressure::Normal),
+            move |lines: Vec<SourceSegment>, _, _| {
                 let (s, r) = (Arc::clone(&s), Arc::clone(&r));
                 async move {
                     s.notify_one();
@@ -342,8 +366,8 @@ mod tests {
             RuntimeCancellation::default(),
             Arc::clone(&f.pool),
             "fr".into(),
-            Horizon::TRANSLATION,
-            move |_, _| {
+            pace(MemoryPressure::Normal),
+            move |_, _, _| {
                 counted.fetch_add(1, Ordering::SeqCst);
                 async { Err(ApiError::InvalidInput("Choose a translation pair".into())) }
             },
@@ -372,8 +396,8 @@ mod tests {
             job.clone(),
             Arc::clone(&f.pool),
             "fr".into(),
-            Horizon::TRANSLATION,
-            move |lines: Vec<SourceSegment>, _| {
+            pace(MemoryPressure::Normal),
+            move |lines: Vec<SourceSegment>, _, _| {
                 let attempt = counted.fetch_add(1, Ordering::SeqCst);
                 async move {
                     if attempt < 2 {
@@ -422,8 +446,8 @@ mod tests {
             job.clone(),
             Arc::clone(&f.pool),
             "fr".into(),
-            Horizon::TRANSLATION,
-            |lines: Vec<SourceSegment>, _| async move {
+            pace(MemoryPressure::Normal),
+            |lines: Vec<SourceSegment>, _, _| async move {
                 assert!(lines.iter().all(|s| translatable(&s.text)));
                 Ok(lines.iter().map(cue).collect())
             },
@@ -448,8 +472,8 @@ mod tests {
             RuntimeCancellation::default(),
             Arc::clone(&f.pool),
             "fr".into(),
-            Horizon::TRANSLATION,
-            |_, _| async { panic!("nothing may be translated") },
+            pace(MemoryPressure::Normal),
+            |_, _, _| async { panic!("nothing may be translated") },
             move |event| tx.send(event).unwrap(),
         )
         .await;
@@ -473,8 +497,8 @@ mod tests {
             job.clone(),
             Arc::clone(&f.pool),
             "fr".into(),
-            Horizon::TRANSLATION,
-            |lines: Vec<SourceSegment>, _| async move { Ok(lines.iter().map(cue).collect()) },
+            pace(MemoryPressure::Normal),
+            |lines: Vec<SourceSegment>, _, _| async move { Ok(lines.iter().map(cue).collect()) },
             move |event| tx.send(event).unwrap(),
         ));
         tokio::time::sleep(IDLE_POLL).await;
@@ -483,5 +507,79 @@ mod tests {
         assert_eq!(starts(&rx.recv().await.unwrap()), [0.0, 5.0]);
         job.cancel();
         stage.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn under_memory_pressure_only_the_minimum_lead_is_translated() {
+        let f = fixture("en", 40).await; // lines at 0, 5, ... 195 s
+        let source =
+            TranslationSource::scripted(Arc::clone(&f.transcript_id), Arc::clone(&f.playhead_cs));
+        let job = RuntimeCancellation::default();
+        let (pressure_tx, pressure) = watch::channel(MemoryPressure::Warn);
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let stage = tokio::spawn(run(
+            source,
+            job.clone(),
+            Arc::clone(&f.pool),
+            "fr".into(),
+            Pace {
+                horizon: Horizon::TRANSLATION,
+                pressure,
+            },
+            |lines: Vec<SourceSegment>, _, _| async move { Ok(lines.iter().map(cue).collect()) },
+            move |event| tx.send(event).unwrap(),
+        ));
+        // 30 s ahead of 0: lines at 0..25 s, six of them, in one batch.
+        assert_eq!(starts(&rx.recv().await.unwrap()).len(), 6);
+        tokio::time::sleep(IDLE_POLL * 2).await;
+        assert!(rx.try_recv().is_err(), "nothing past the minimum lead");
+        // Pressure eases: the full lead (lines before 90 s) is worked again.
+        pressure_tx.send_replace(MemoryPressure::Normal);
+        let mut last = Vec::new();
+        for _ in 0..2 {
+            last = starts(&rx.recv().await.unwrap());
+        }
+        assert_eq!(last.len(), 18);
+        job.cancel();
+        stage.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_batch_is_due_when_its_first_line_plays() {
+        let f = fixture("en", 40).await;
+        f.playhead_cs.store(2_000, Ordering::SeqCst); // 20 s: first due line starts at 10 s
+        let source =
+            TranslationSource::scripted(Arc::clone(&f.transcript_id), Arc::clone(&f.playhead_cs));
+        let job = RuntimeCancellation::default();
+        let dues = Arc::new(Mutex::new(Vec::<(f64, Instant)>::new()));
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let seen = Arc::clone(&dues);
+        let before = Instant::now();
+        let stage = tokio::spawn(run(
+            source,
+            job.clone(),
+            Arc::clone(&f.pool),
+            "fr".into(),
+            pace(MemoryPressure::Normal),
+            move |lines: Vec<SourceSegment>, _, due| {
+                seen.lock().unwrap().push((lines[0].start_sec, due));
+                async move { Ok(lines.iter().map(cue).collect()) }
+            },
+            move |event| tx.send(event).unwrap(),
+        ));
+        for _ in 0..2 {
+            rx.recv().await.unwrap();
+        }
+        job.cancel();
+        stage.await.unwrap();
+        let dues = dues.lock().unwrap();
+        // A line already playing (or past) is due now; a later one, later.
+        assert_eq!(dues[0].0, 10.0);
+        assert!(dues[0].1 <= Instant::now());
+        let ahead = dues[1].1.duration_since(before).as_secs_f64();
+        assert!(
+            dues[1].0 > 20.0 && (ahead - (dues[1].0 - 20.0)).abs() < 1.0,
+            "{ahead}"
+        );
     }
 }
