@@ -461,3 +461,80 @@ describe("control panels in the full player", () => {
     expect(settings.classList.contains("bg-white/15")).toBe(true);
   });
 });
+
+describe("layout zones in the full player", () => {
+  it("puts AirPlay in the top bar and re-measures it when the companion opens", async () => {
+    render(player(episode));
+    const close = await screen.findByRole("button", { name: "Close player" });
+    const airplay = screen.getByLabelText("AirPlay");
+    expect(close.parentElement).toContainElement(airplay);
+    const bar = screen.getByRole("button", { name: "Settings" }).closest("[data-controls]");
+    expect(bar).not.toContainElement(airplay);
+
+    const measures = () =>
+      invoke.mock.calls.filter(([cmd]) => cmd === "airplay_set_picker_rect").length;
+    const before = measures();
+    fireEvent.click(screen.getByRole("button", { name: "Nova companion" }));
+    await waitFor(() => expect(measures()).toBeGreaterThan(before));
+  });
+
+  it("offers Episodes for series, which toggles the episode browser", async () => {
+    render(player(episode));
+    fireEvent.click(await screen.findByRole("button", { name: "Episodes" }));
+    expect(screen.getByRole("button", { name: "Hide episodes" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Exit cinema mode" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Hide episodes" }));
+    expect(screen.getByRole("button", { name: "Cinema mode" })).toBeInTheDocument();
+  });
+
+  it("has no content button for films", async () => {
+    render(player({ kind: "vod", id: 7, title: "Film" }));
+    await screen.findByRole("button", { name: "Settings" });
+    expect(screen.queryByRole("button", { name: "Episodes" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Guide" })).toBeNull();
+  });
+
+  it("lets the action stack follow the bar's inset", async () => {
+    render(player(episode));
+    await screen.findByRole("button", { name: "Skip recap" });
+    const stack = document.querySelector<HTMLElement>("[data-player-actions]")!;
+    expect(stack.style.bottom).toBe("calc(var(--player-bottom-inset, 0px) + 16px)");
+    const region = stack.parentElement!;
+    expect(region.style.getPropertyValue("--player-bottom-inset")).toMatch(/^\d+px$/);
+  });
+
+  it("moves the action stack aside while a panel opens into its corner", async () => {
+    render(player(episode));
+    await screen.findByRole("button", { name: "Skip recap" });
+    const stack = document.querySelector<HTMLElement>("[data-player-actions]")!;
+    expect(stack).not.toHaveClass("invisible");
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    expect(stack).toHaveClass("invisible");
+    expect(stack).toHaveAttribute("aria-hidden", "true");
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(stack).not.toHaveClass("invisible");
+  });
+
+  it("drops the inset while the guide covers the bar", async () => {
+    const height = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(140);
+    render(player({ kind: "live", id: 1, title: "Lab 1" }));
+    await screen.findByRole("button", { name: "Settings" });
+    const region = document.querySelector<HTMLElement>("[data-player-actions]")!.parentElement!;
+    expect(region.style.getPropertyValue("--player-bottom-inset")).not.toBe("0px");
+    fireEvent.keyDown(document.body, { key: "g" });
+    await screen.findByRole("dialog", { name: "Guide" });
+    expect(region.style.getPropertyValue("--player-bottom-inset")).toBe("0px");
+    height.mockRestore();
+  });
+
+  it("hides the AirPlay picker under the shortcut sheet", async () => {
+    render(player(episode));
+    await screen.findByRole("button", { name: "Settings" });
+    fireEvent.keyDown(document.body, { key: "?", shiftKey: true });
+    expect(screen.getByText("Show these shortcuts")).toBeInTheDocument();
+    await waitFor(() => {
+      const rects = invoke.mock.calls.filter(([cmd]) => cmd === "airplay_set_picker_rect");
+      expect(rects.at(-1)).toEqual(["airplay_set_picker_rect", { rect: null }]);
+    });
+  });
+});

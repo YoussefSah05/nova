@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
   type ComponentProps,
+  type CSSProperties,
   type PointerEvent as ReactPointerEvent,
   type WheelEvent as ReactWheelEvent,
 } from "react";
@@ -18,6 +19,7 @@ import {
   Sparkles,
   Clapperboard,
   LayoutList,
+  ListVideo,
   Maximize,
   Minimize,
   Pause,
@@ -63,6 +65,7 @@ import { LoadingBanner, NativePlaybackBackdrop } from "./PlayerStatus";
 import { LiveBar, PlaybackTimeLabel } from "./SeekBar";
 import { createPlaybackClock, usePlaybackClock, type PlaybackClock } from "./playbackClock";
 import { useControlsAutoHide } from "./useControlsAutoHide";
+import { ACTIONS_LIFT_VAR, BOTTOM_INSET_VAR, useBottomInset } from "./useBottomInset";
 import { useSeekPreview } from "./useSeekPreview";
 import { ThumbnailSeekBar } from "./ThumbnailSeekBar";
 import { ChannelSwitchError, PlayerNotice } from "./PlayerNotice";
@@ -198,6 +201,10 @@ export function PlayerModal({
 }: PlayerModalProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const videoRegionRef = useRef<HTMLDivElement | null>(null);
+  const bottomBarRef = useRef<HTMLDivElement | null>(null);
+  const actionsRef = useRef<HTMLDivElement | null>(null);
+  /// The pointer is over the seek bar, whose preview card shares the bottom right.
+  const [seekHover, setSeekHover] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const hlsRef = useRef<Hls | null>(null);
   const progressSavedRef = useRef(onProgressSaved);
@@ -467,8 +474,11 @@ export function PlayerModal({
     profileId,
     mediaKind: media.kind,
     mediaId: media.id,
-    layoutKey: `${isFullscreen}:${cinema}`,
-    controlsVisible,
+    // The companion narrows the video, which moves the top-right button.
+    layoutKey: `${isFullscreen}:${cinema}:${companionOpen}`,
+    // The shortcut sheet and the error screen cover the top bar: the native
+    // picker would float over them.
+    controlsVisible: controlsVisible && !helpOpen && !error,
     getPosition: () => clock.get().positionSec,
     getPlaying: () => playingRef.current,
     onEngage: () => {
@@ -1859,6 +1869,15 @@ export function PlayerModal({
     );
   }, [panelRowIds]);
 
+  // Captions and the action stack sit above the bar while it shows.
+  const bottomInset = useBottomInset(bottomBarRef, controlsVisible && !guideOpen);
+  // The action stack steps aside for an open panel and the pointer's seek
+  // preview card, which open into the same corner (a keyboard seek keeps it:
+  // skipping the intro is often the next key). Captions clear it while it shows.
+  const actionsHidden = panel !== null || seekHover;
+  const actionsHeight = useBottomInset(actionsRef, !actionsHidden);
+  const actionsLift = actionsHeight > 0 ? actionsHeight + 8 : 0;
+
   // -- Render -------------------------------------------------------------
   return (
     <div
@@ -1878,6 +1897,12 @@ export function PlayerModal({
         <div
           ref={videoRegionRef}
           className="relative min-w-0 flex-1 overflow-hidden"
+          style={
+            {
+              [BOTTOM_INSET_VAR]: `${bottomInset}px`,
+              [ACTIONS_LIFT_VAR]: `${actionsLift}px`,
+            } as CSSProperties
+          }
           onPointerDown={onSurfacePointerDown}
           onPointerUp={onSurfacePointerUp}
           onPointerCancel={onSurfacePointerUp}
@@ -2007,7 +2032,7 @@ export function PlayerModal({
               onDismiss={() => setChannelError(null)}
             />
           )}
-          <PlayerActions>
+          <PlayerActions hidden={actionsHidden} stackRef={actionsRef}>
             {!isLive && (
               <SkipChapterButton
                 key={`skip:${mediaKey}`}
@@ -2127,6 +2152,7 @@ export function PlayerModal({
                 />
               )}
             </div>
+            {USE_MPV_ENGINE && <AirPlayButton slotRef={airplay.buttonRef} />}
             <button
               ref={companionTriggerRef}
               type="button"
@@ -2148,6 +2174,7 @@ export function PlayerModal({
 
           {/* Bottom chrome: scrubber + controls row */}
           <div
+            ref={bottomBarRef}
             data-controls
             className={cn(
               "absolute inset-x-0 bottom-0 z-10 px-6 pt-12 pb-4",
@@ -2160,16 +2187,21 @@ export function PlayerModal({
             {isLive ? (
               <LiveBar clock={clock} isAtLiveEdge={isAtLiveEdge} onJumpToLive={seekToLiveEdge} />
             ) : (
-              <ThumbnailSeekBar
-                profileId={profileId}
-                mediaKind={media.kind}
-                mediaId={media.id}
-                ready={ready}
-                clock={clock}
-                previewSec={seekPreview.target}
-                chapters={chapters}
-                onSeek={seekToNow}
-              />
+              <div
+                onPointerEnter={() => setSeekHover(true)}
+                onPointerLeave={() => setSeekHover(false)}
+              >
+                <ThumbnailSeekBar
+                  profileId={profileId}
+                  mediaKind={media.kind}
+                  mediaId={media.id}
+                  ready={ready}
+                  clock={clock}
+                  previewSec={seekPreview.target}
+                  chapters={chapters}
+                  onSeek={seekToNow}
+                />
+              </div>
             )}
 
             <div className="mt-2 flex flex-wrap items-center gap-2 text-white">
@@ -2236,6 +2268,18 @@ export function PlayerModal({
                 </IconButton>
               )}
 
+              {/* Episodes: cinema mode shows the episode browser under the video. */}
+              {media.kind === "episode" && onPlayMedia && (
+                <IconButton
+                  onClick={() => setCinema((v) => !v)}
+                  label={cinema ? "Hide episodes" : "Episodes"}
+                  shortcut={SHORTCUT_HINT.cinema}
+                  active={cinema}
+                >
+                  <ListVideo className="h-5 w-5" />
+                </IconButton>
+              )}
+
               <PlayerPanel
                 label="Audio & subtitles"
                 icon={<Captions className="h-5 w-5" />}
@@ -2278,7 +2322,6 @@ export function PlayerModal({
                   <PictureInPicture className="h-5 w-5" />
                 </IconButton>
               )}
-              {USE_MPV_ENGINE && <AirPlayButton slotRef={airplay.buttonRef} />}
               <IconButton
                 onClick={toggleFullscreen}
                 label={isFullscreen ? "Exit fullscreen" : "Fullscreen"}

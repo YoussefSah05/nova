@@ -2,7 +2,7 @@
 //! read the playback clock themselves, so the player doesn't re-render for
 //! them.
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode, type Ref } from "react";
 import { ChevronsRight, Play, X } from "lucide-react";
 
 import type { SeriesEpisode } from "@/types";
@@ -136,12 +136,30 @@ export function SkipChapterButton({
   );
 }
 
-/** One action stack above captions, including in the constrained cinema view. */
-export function PlayerActions({ children }: { children: ReactNode }) {
+/** One action stack at the bottom right, just above the control bar while it
+ *  shows (`--player-bottom-inset`), including in the constrained cinema view.
+ *  It steps aside (`hidden`) while a bar panel or the seek preview needs the
+ *  same corner. */
+export function PlayerActions({
+  children,
+  hidden = false,
+  stackRef,
+}: {
+  children: ReactNode;
+  hidden?: boolean;
+  stackRef?: Ref<HTMLDivElement>;
+}) {
   return (
     <div
+      ref={stackRef}
       data-player-actions
-      className="pointer-events-none absolute inset-x-6 top-28 z-30 flex flex-col items-end gap-2"
+      aria-hidden={hidden || undefined}
+      className={cn(
+        "pointer-events-none absolute right-6 z-30 flex max-w-[calc(100%-3rem)] flex-col items-end gap-2",
+        "transition-[bottom,opacity] duration-[var(--duration-layout)] ease-[var(--ease-enter)] motion-reduce:transition-none",
+        hidden && "invisible opacity-0"
+      )}
+      style={{ bottom: "calc(var(--player-bottom-inset, 0px) + 16px)" }}
     >
       {children}
     </div>

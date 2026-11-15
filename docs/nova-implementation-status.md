@@ -8,6 +8,22 @@
 
 ## Bootstrap reconciliation — 2026-09-28
 
+### Player layout zones (redesign R2) — 2026-11-15
+
+Contract and results: [`implementation/player-redesign.md`](implementation/player-redesign.md).
+
+- **AirPlay** moved to the top right, beside the companion button. Its native picker is
+  re-measured when the companion opens, and it hides under the guide, the shortcut sheet and the
+  error screen.
+- **Episodes** button for series. It toggles cinema mode, which shows the episode browser; Guide
+  stays for live TV.
+- **Bottom inset:** captions rise above the visible bar and the action stack. Skip and up next
+  sit at the bottom right above the bar, and step aside for an open panel or the seek preview.
+- No IPC, DTO, migration or setting.
+- Independent review: seven issues fixed (stack over panels and captions, seek preview, picker
+  over overlays, slot shrinking, Episodes hint, tests). Typecheck, ESLint, 418 frontend tests and
+  the production build pass. Not yet checked on device.
+
 ### Player control panels (redesign R1) — 2026-11-15
 
 Contract, references and results: [`implementation/player-redesign.md`](implementation/player-redesign.md).

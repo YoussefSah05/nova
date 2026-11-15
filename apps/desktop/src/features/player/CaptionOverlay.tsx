@@ -82,11 +82,21 @@ const ARABIC_SCALE = 1.1;
 
 /// Every caption mode shares one bottom-anchored stack, so translated and dual
 /// captions sit where source captions do and follow the same appearance settings.
+/// While the control bar shows, the stack rises above it, and above the
+/// bottom-right action stack while that shows (the player sets
+/// `--player-bottom-inset` and `--player-actions-lift`).
 function CaptionStack({ children }: { children: ReactNode }) {
   return (
     <div
       data-caption-stack
-      className="pointer-events-none absolute inset-x-0 bottom-[12%] z-10 flex flex-col items-center gap-1.5 px-6"
+      className={cn(
+        "pointer-events-none absolute inset-x-0 z-10 flex flex-col items-center gap-1.5 px-6",
+        "transition-[bottom] duration-[var(--duration-layout)] ease-[var(--ease-enter)] motion-reduce:transition-none"
+      )}
+      style={{
+        bottom:
+          "max(12%, calc(var(--player-bottom-inset, 0px) + 16px + var(--player-actions-lift, 0px)))",
+      }}
     >
       {children}
     </div>

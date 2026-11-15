@@ -155,3 +155,45 @@ No IPC, persistence or engine changes are expected in R1–R3.
   - Tab could leave the panel open behind the focus (leaving it now closes it).
 - Recorded, not changed: a live stream with two or more video tracks shows both Quality and
   Stream variant, as before.
+
+## R2 contract — layout zones
+
+- **Device slot, top right.** The AirPlay button moves from the bar to the top bar, left of the
+  companion button, as the Cast checklist places the cast button. The native picker over it is
+  re-measured when the companion opens or closes, since the companion narrows the video. It also
+  hides with the top bar, so it no longer floats while the guide covers the bottom bar.
+- **Content button.** "Episodes" for series episodes toggles cinema mode, which shows the
+  episode browser. "Guide" stays for live TV. Films have neither.
+- **Bottom inset.** The video region exposes the visible bar's height as `--player-bottom-inset`
+  (0 while the bar is hidden or the guide covers it), measured with a resize observer.
+- **Captions lift.** The caption stack sits at the higher of 12% and the inset plus a gap. It
+  moves with the layout motion tokens, and not at all under reduced motion.
+- **Transient actions, bottom right.** The skip and up-next stack moves from under the title to
+  the bottom right, just above the inset, and keeps P4's focus and Escape rules. Notices and the
+  channel-switch error stay at the top centre.
+- **Bar after R2:** play, −10, +10, volume, time | Episodes or Guide, Audio & subtitles,
+  Settings, Cinema, PiP, Full screen. Top: title | AirPlay, Nova, Close.
+- **Tests:** AirPlay sits in the top bar; Episodes toggles cinema; the inset follows the bar's
+  visibility; the caption stack and action stack read the inset; the picker is re-measured when
+  the companion opens.
+- **Non-goals:** Cast and DLNA devices, dubbing status in the action slot, and the layout checks
+  at 1024×600 and 1280×720 (R3).
+
+### R2 implementation and review results
+
+- Built as contracted. `useBottomInset` measures both the bar and the action stack. The stack's
+  height plus a gap becomes `--player-actions-lift`, so captions also rise above a skip or
+  up-next card.
+- Independent review fixed:
+  - the action stack drew over an open Settings or Audio & subtitles panel and took its clicks
+    (it now steps aside while a panel is open);
+  - the up-next card covered the right end of long captions (captions now clear the stack);
+  - the card covered the seek preview near the end of an episode (the stack steps aside while
+    the pointer is over the seek bar, but not for keyboard seeks);
+  - the AirPlay picker floated over the shortcut sheet and the error screen (it now hides under
+    them);
+  - the AirPlay slot could shrink at narrow widths;
+  - Episodes had no shortcut hint (it now shows T, the cinema key);
+  - tests were missing for the inset under the guide and for the picker's hiding.
+- Recorded, not changed: Episodes and Cinema both toggle cinema mode for series, as the
+  contract's bar list says.
