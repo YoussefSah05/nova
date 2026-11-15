@@ -105,3 +105,53 @@ No IPC, persistence or engine changes are expected in R1–R3.
 
 - Direction approved as proposed; R1 (panel system) first.
 - Cinema mode and the −10/+10 buttons stay visible on the bar.
+
+## R1 contract — panel system
+
+- **`PlayerPanel`.** A trigger button and a panel anchored above it. It has a root page of rows
+  and sub-pages, and each row shows its current value.
+  - **Choosing an option** returns to the root page, so the new value shows. The translation
+    language is the exception: it stays, so a caption mode can be picked next.
+  - **Keys:** Up and Down move focus (sliders and selects keep their own keys). Escape goes back
+    one page, then closes.
+  - **Closing:** a pointer press outside closes it. Focus moves into the panel on open, returns
+    to the row that opened a sub-page on Back, and returns to the trigger on close.
+  - **Accessibility:** the panel is a labelled dialog; option lists are radio groups.
+- **Settings panel:**
+  - Quality (when the file has two or more video tracks) or Stream variant (live).
+  - Speed (VOD), Sync (VOD) and Keyboard shortcuts.
+- **Audio & subtitles panel:**
+  - Subtitles: caption mode, translation target, subtitle files, retry and status notes.
+  - Audio (two or more tracks) and Caption style.
+- **Shift+C** opens Audio & subtitles on its Subtitles page.
+- **Transcript** opens from the companion's Find tab; its bar button goes.
+- **Reused bodies:** the caption choices, sync controls, caption style controls and live variant
+  options become panel pages. The old trigger wrappers (`CaptionButton`, `CaptionStyleButton`,
+  the sync and variant triggers, `ChromeMenu`) are removed.
+- **One open state.** A single panel state replaces the seven separate open flags, and it still
+  keeps the controls from auto-hiding.
+- **Bar after R1:** play, −10, +10, volume, time | Guide (live), Audio & subtitles, Settings,
+  Cinema, PiP, AirPlay, Full screen. R2 moves AirPlay to the top right and adds Episodes.
+- **Tests:** panel navigation, keys, focus and outside close; each panel's rows, values and
+  selections; Shift+C; a full-player test with both panels; the moved caption and sync tests.
+- **Non-goals:** layout zones, caption lift and motion (R2/R3), and dubbing or casting content.
+
+### R1 implementation and review results
+
+- Built as contracted. The page bodies are `CaptionChoices`, `SyncControls`, `LiveVariantOptions`
+  and `CaptionStyleControls`. Caption style shows the text size as its value.
+- The live variant switch and its request guard live in `useLiveVariantSwitch`, for as long as
+  the player is open. A result that lands after a newer pick or a channel change is dropped, even
+  if the page was closed meanwhile.
+- Independent review fixed:
+  - closing the page lost the variant guard;
+  - a late variant result closed whichever panel was open;
+  - focus went to the page body after the shortcut sheet opened from Settings;
+  - Shift+C opened the panel under the guide, which hides the bar (it now closes the guide);
+  - Settings didn't light up for a changed speed or sync;
+  - sync hints named Z and X, which stand down inside the panel (the shortcut sheet lists them);
+  - a stale sub-page could reopen when its row came back;
+  - focus could drop to the page body when a control disappeared (Up and Down now bring it back);
+  - Tab could leave the panel open behind the focus (leaving it now closes it).
+- Recorded, not changed: a live stream with two or more video tracks shows both Quality and
+  Stream variant, as before.

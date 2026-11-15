@@ -123,7 +123,13 @@ export function usePlayerKeyboard({
         closeCompanion();
         return;
       }
-      if (target?.closest("input, textarea, select, [contenteditable=true], [role=menu]")) return;
+      // A control panel owns the keys while focus is in it.
+      if (
+        target?.closest(
+          "input, textarea, select, [contenteditable=true], [role=menu], [data-player-panel]"
+        )
+      )
+        return;
       // Cmd/Ctrl/Alt chords belong to the system and the app (Cmd+Z, Cmd+M,
       // Cmd+C...); no player key uses them.
       if (e.metaKey || e.ctrlKey || e.altKey) return;

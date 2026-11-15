@@ -8,6 +8,25 @@
 
 ## Bootstrap reconciliation — 2026-09-28
 
+### Player control panels (redesign R1) — 2026-11-15
+
+Contract, references and results: [`implementation/player-redesign.md`](implementation/player-redesign.md).
+
+- **Two panels replace five popovers.** "Audio & subtitles" holds Subtitles (caption mode,
+  translation language, file subtitles, retry), Audio and Caption style. "Settings" holds Quality
+  or Stream variant, Speed, Sync and Keyboard shortcuts. Rows show their current values, and each
+  opens a page with Back.
+- **Keys:** Up and Down move, Escape goes back and then closes to the panel's button, and player
+  keys stand down inside a panel. Shift+C opens the Subtitles page.
+- **Bar:** at most 11 controls. The Transcript button is gone; transcripts open from the
+  companion's Find tab.
+- **No IPC, DTO, migration or setting.** `PlayerPanel` is one component; the live variant switch
+  moved into `useLiveVariantSwitch`.
+- Independent review: nine issues fixed (variant guard and late results, focus after the shortcut
+  sheet and removed controls, Shift+C under the guide, stale pages, Settings highlight, sync
+  hints, focus leaving the panel). Typecheck, ESLint, 410 frontend tests and the production build
+  pass. Not yet checked on device.
+
 ### Keyboard navigation across rails and grids (M30, slice 1) — 2026-11-15
 
 Contract: [`implementation/keyboard-navigation.md`](implementation/keyboard-navigation.md).

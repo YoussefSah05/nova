@@ -1,6 +1,6 @@
 //! Caption-style → CSS mapping (Phase 6.2).
 //!
-//! Shared by `CaptionOverlay` (live captions) and `CaptionStylePanel` (the
+//! Shared by `CaptionOverlay` (live captions) and `CaptionStyleControls` (the
 //! preview) so the two can't drift. Kept in its own module so the component
 //! files export only components (React Fast Refresh).
 

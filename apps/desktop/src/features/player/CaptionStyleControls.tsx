@@ -1,5 +1,5 @@
 //! Reusable caption-style controls (preview + size/font/colour/backdrop), shared
-//! by the in-player "Aa" panel (`CaptionStylePanel`) and the Settings →
+//! by the player's Audio & subtitles panel (Caption style page) and the Settings →
 //! Playback & Captions section so the two can't drift.
 
 import { cn } from "@/lib/utils";

@@ -14,20 +14,17 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import Hls, { type ErrorData } from "hls.js";
 import {
-  AudioLines,
+  Captions,
   Sparkles,
   Clapperboard,
-  ScrollText,
-  Gauge,
-  Keyboard,
   LayoutList,
   Maximize,
-  MonitorCog,
   Minimize,
   Pause,
   PictureInPicture,
   Play,
   Radio,
+  Settings2,
   SkipBack,
   SkipForward,
   X,
@@ -38,15 +35,16 @@ import type { LiveChannelSummary } from "@/types";
 import { useProfileSettings } from "@/features/settings/useProfileSettings";
 
 import { CaptionOverlay, type CaptionMode, type Cue } from "./CaptionOverlay";
-import { CaptionButton } from "./CaptionPicker";
-import { PlayerSyncMenu } from "./PlayerSyncMenu";
+import { CaptionChoices } from "./CaptionChoices";
+import { SyncControls } from "./SyncControls";
 import { PlayerActions, SkipChapterButton, UpNextCard } from "./UpNextCard";
 import { useEpisodeAdvance, useNextEpisode } from "./useNextEpisode";
-import { useChannelZap } from "./liveChannelMedia";
-import { formatDelay, stepDelay, subtitleTrackLabel } from "./subtitleSync";
+import { useChannelZap, useLiveVariantSwitch } from "./liveChannelMedia";
+import { CAPTION_MODE_LABEL, formatDelay, stepDelay, subtitleTrackLabel } from "./subtitleSync";
 import { PlayerCompanion, type CompanionTab } from "./PlayerCompanion";
-import { CaptionStyleButton } from "./CaptionStylePanel";
-import { LiveVariantPicker } from "./LiveVariantPicker";
+import { CaptionStyleControls } from "./CaptionStyleControls";
+import { LiveVariantOptions } from "./LiveVariantOptions";
+import { PlayerPanel, PanelOptions, type PanelRow } from "./PlayerPanel";
 import { episodeToMedia } from "./episodeMedia";
 import { usePlaybackEnded, usePlaybackRecover } from "./usePlaybackEnded";
 import { sourceCaptionNote, useSourceCaptions } from "./useSourceCaptions";
@@ -60,7 +58,7 @@ import { AirPlayButton, AirPlayOverlay } from "./AirPlay";
 import { useChannelGuide } from "@/features/browse/guide";
 import { GuideSummary } from "@/features/browse/GuideViews";
 import { CinemaPanel } from "./CinemaPanel";
-import { ChromeMenu, IconButton, VolumeControl } from "./PlayerChrome";
+import { IconButton, VolumeControl } from "./PlayerChrome";
 import { LoadingBanner, NativePlaybackBackdrop } from "./PlayerStatus";
 import { LiveBar, PlaybackTimeLabel } from "./SeekBar";
 import { createPlaybackClock, usePlaybackClock, type PlaybackClock } from "./playbackClock";
@@ -267,7 +265,10 @@ export function PlayerModal({
   const [translationTarget, setTranslationTarget] = useState<string>(
     launchOptions?.translationTarget ?? "en"
   );
-  const [captionMenuOpen, setCaptionMenuOpen] = useState(false);
+  /// The open control panel and its sub-page; one at a time.
+  const [panel, setPanel] = useState<{ id: "settings" | "audio"; page: string | null } | null>(
+    null
+  );
   const [helpOpen, setHelpOpen] = useState(false);
   const [companionTab, setCompanionTab] = useState<CompanionTab | null>(null);
   const companionTriggerRef = useRef<HTMLButtonElement>(null);
@@ -276,7 +277,6 @@ export function PlayerModal({
     setCompanionTab(null);
     companionTriggerRef.current?.focus();
   }, []);
-  const [captionStyleOpen, setCaptionStyleOpen] = useState(false);
   const captionStyleState = useCaptionStyle(profileId);
   // The live guide belongs to the channel it was opened on: another channel
   // (switched from the guide or otherwise) closes it.
@@ -304,17 +304,12 @@ export function PlayerModal({
   const [audioTrackId, setAudioTrackId] = useState<number | null>(null);
   const [videoTrackId, setVideoTrackId] = useState<number | null>(null);
   const [speed, setSpeed] = useState(1);
-  const [audioMenuOpen, setAudioMenuOpen] = useState(false);
-  const [speedMenuOpen, setSpeedMenuOpen] = useState(false);
-  const [qualityMenuOpen, setQualityMenuOpen] = useState(false);
-  const [syncMenuOpen, setSyncMenuOpen] = useState(false);
   const [subTrackId, setSubTrackId] = useState<number | null>(null);
   /// A subtitle pick not yet confirmed by an `mpv:state` report.
   const pendingSubRef = useRef<{ id: number | null; until: number } | null>(null);
   /// Offsets in seconds, per item: they reset when the media changes.
   const [subDelay, setSubDelay] = useState(0);
   const [audioDelay, setAudioDelay] = useState(0);
-  const [liveVariantMenuOpen, setLiveVariantMenuOpen] = useState(false);
   const audioTracks = tracks.filter((t) => t.kind === "audio");
   const videoTracks = tracks.filter((t) => t.kind === "video");
   const playingRef = useRef(false);
@@ -327,17 +322,7 @@ export function PlayerModal({
   }, [playing]);
 
   // -- Controls visibility (auto-hide while playing) ----------------------
-  const menuOpen =
-    captionMenuOpen ||
-    captionStyleOpen ||
-    audioMenuOpen ||
-    qualityMenuOpen ||
-    syncMenuOpen ||
-    liveVariantMenuOpen ||
-    speedMenuOpen ||
-    helpOpen ||
-    companionOpen ||
-    guideOpen;
+  const menuOpen = panel !== null || helpOpen || companionOpen || guideOpen;
   const isPlayingNow = useCallback(
     () => (USE_MPV_ENGINE ? playing : !videoRef.current?.paused),
     [playing]
@@ -1422,7 +1407,18 @@ export function PlayerModal({
     },
     [audioTracks, selectAudioTrack, showNotice]
   );
-  const openCaptionMenu = useCallback(() => setCaptionMenuOpen(true), []);
+  // The guide hides the control bar: it closes so the panel can be seen.
+  const openCaptionMenu = useCallback(() => {
+    setGuideFor(null);
+    setPanel({ id: "audio", page: "subtitles" });
+  }, []);
+  const variantSwitch = useLiveVariantSwitch({
+    profileId,
+    media,
+    onPlay: onPlayMedia,
+    // Only the page that asked closes: another panel the viewer opened since stays.
+    onSwitched: () => setPanel((p) => (p?.id === "settings" && p.page === "variant" ? null : p)),
+  });
 
   // -- Up next, chapter skips and channel switching -------------------------
   const nextEpisode = useNextEpisode(profileId, media.kind, media.id);
@@ -1701,6 +1697,167 @@ export function PlayerModal({
       : activeRouteOverride
         ? `Retrying with local ${activeRouteOverride.replace("_hls", "").replace("_", " ")}`
         : "Backend is resolving the provider stream";
+
+  // -- Control panels -----------------------------------------------------
+  const fileSubtitle = subTracks.find((t) => t.id === subTrackId);
+  const audioRows: PanelRow[] = [
+    {
+      id: "subtitles",
+      label: "Subtitles",
+      value:
+        captionMode !== "off"
+          ? CAPTION_MODE_LABEL[captionMode]
+          : fileSubtitle
+            ? subtitleTrackLabel(fileSubtitle)
+            : "Off",
+      page: ({ back }) => (
+        <CaptionChoices
+          mode={captionMode}
+          onChange={setCaptionMode}
+          onDone={back}
+          sourceNote={sourceCaptionNote(sourceCaptions)}
+          targetLang={translationTarget}
+          onTargetChange={setTranslationTarget}
+          translationNote={translatedCaptions.note}
+          translationFailed={translatedCaptions.failed}
+          onRetryTranslation={translatedCaptions.retry}
+          isLive={isLive}
+          fileSubtitles={USE_MPV_ENGINE ? subTracks : []}
+          fileSubtitleId={subTrackId}
+          onFileSubtitle={selectSubtitleTrack}
+        />
+      ),
+    },
+  ];
+  if (audioTracks.length >= 2) {
+    const current = audioTracks.find((t) => t.id === audioTrackId);
+    audioRows.push({
+      id: "audio",
+      label: "Audio",
+      value: current ? trackLabel(current) : undefined,
+      page: ({ back }) => (
+        <PanelOptions
+          label="Audio track"
+          options={audioTracks.map((t) => ({
+            key: String(t.id),
+            label: trackLabel(t),
+            checked: audioTrackId === t.id,
+          }))}
+          onSelect={(key) => {
+            selectAudioTrackWithNotice(Number(key));
+            back();
+          }}
+        />
+      ),
+    });
+  }
+  audioRows.push({
+    id: "style",
+    label: "Caption style",
+    value: `Size ${Math.round(captionStyleState.style.fontScale * 100)}%`,
+    page: () => (
+      <CaptionStyleControls style={captionStyleState.style} onChange={captionStyleState.setStyle} />
+    ),
+  });
+
+  const settingsRows: PanelRow[] = [];
+  if (videoTracks.length >= 2) {
+    const current = videoTracks.find((t) => t.id === videoTrackId);
+    settingsRows.push({
+      id: "quality",
+      label: "Quality",
+      value: current ? trackLabel(current) : "Auto",
+      page: ({ back }) => (
+        <PanelOptions
+          label="Quality"
+          options={videoTracks.map((t) => ({
+            key: String(t.id),
+            label: trackLabel(t),
+            checked: videoTrackId === t.id,
+          }))}
+          onSelect={(key) => {
+            selectVideoTrack(Number(key));
+            back();
+          }}
+        />
+      ),
+    });
+  }
+  if (isLive) {
+    settingsRows.push({
+      id: "variant",
+      label: "Stream variant",
+      value: videoResolution ?? undefined,
+      page: () => (
+        <LiveVariantOptions
+          profileId={profileId}
+          media={media}
+          measured={videoResolution}
+          onChoose={(channel, key) => void variantSwitch.choose(channel, key)}
+          error={variantSwitch.error}
+        />
+      ),
+    });
+  } else {
+    settingsRows.push(
+      {
+        id: "speed",
+        label: "Speed",
+        value: Math.abs(speed - 1) < 0.01 ? "Normal" : `${speed}×`,
+        page: ({ back }) => (
+          <PanelOptions
+            label="Playback speed"
+            options={SPEED_OPTIONS.map((rate) => ({
+              key: String(rate),
+              label: rate === 1 ? "Normal" : `${rate}×`,
+              checked: Math.abs(speed - rate) < 0.01,
+            }))}
+            onSelect={(key) => {
+              changeSpeedWithNotice(Number(key));
+              back();
+            }}
+          />
+        ),
+      },
+      {
+        id: "sync",
+        label: "Sync",
+        value:
+          [
+            USE_MPV_ENGINE && audioDelay !== 0 ? `Audio ${formatDelay(audioDelay)}` : null,
+            subDelay !== 0 ? `Subtitles ${formatDelay(subDelay)}` : null,
+          ]
+            .filter(Boolean)
+            .join(" · ") || "Off",
+        page: () => (
+          <SyncControls
+            audioDelay={USE_MPV_ENGINE ? audioDelay : null}
+            onAudioDelay={changeAudioDelay}
+            subDelay={subDelay}
+            onSubDelay={changeSubDelay}
+          />
+        ),
+      }
+    );
+  }
+  settingsRows.push({
+    id: "shortcuts",
+    label: "Keyboard shortcuts",
+    value: SHORTCUT_HINT.help,
+    onActivate: toggleHelp,
+  });
+
+  const settingsChanged =
+    !isLive &&
+    (Math.abs(speed - 1) > 0.01 || subDelay !== 0 || (USE_MPV_ENGINE && audioDelay !== 0));
+  // A sub-page whose row went away (a track list shrank) is forgotten, so the
+  // row coming back doesn't reopen it on its own.
+  const panelRowIds = (panel?.id === "audio" ? audioRows : settingsRows).map((r) => r.id).join();
+  useEffect(() => {
+    setPanel((p) =>
+      p?.page && !panelRowIds.split(",").includes(p.page) ? { ...p, page: null } : p
+    );
+  }, [panelRowIds]);
 
   // -- Render -------------------------------------------------------------
   return (
@@ -2068,35 +2225,6 @@ export function PlayerModal({
 
               <div className="flex-1" />
 
-              {audioTracks.length >= 2 && (
-                <ChromeMenu
-                  icon={<AudioLines className="h-5 w-5" />}
-                  label="Audio track"
-                  heading="Audio"
-                  active={audioMenuOpen}
-                  open={audioMenuOpen}
-                  onToggle={() => setAudioMenuOpen((v) => !v)}
-                  onClose={() => setAudioMenuOpen(false)}
-                  options={audioTracks.map((t) => ({
-                    key: String(t.id),
-                    label: trackLabel(t),
-                    active: audioTrackId === t.id,
-                  }))}
-                  onSelect={(key) => selectAudioTrackWithNotice(Number(key))}
-                />
-              )}
-
-              {isLive && (
-                <LiveVariantPicker
-                  profileId={profileId}
-                  media={media}
-                  open={liveVariantMenuOpen}
-                  onOpenChange={setLiveVariantMenuOpen}
-                  onPlay={onPlayMedia}
-                  measured={videoResolution}
-                />
-              )}
-
               {guideAvailable && (
                 <IconButton
                   onClick={toggleGuide}
@@ -2108,92 +2236,28 @@ export function PlayerModal({
                 </IconButton>
               )}
 
-              {videoTracks.length >= 2 && (
-                <ChromeMenu
-                  icon={<MonitorCog className="h-5 w-5" />}
-                  label="Quality"
-                  heading="Quality"
-                  active={qualityMenuOpen}
-                  open={qualityMenuOpen}
-                  onToggle={() => setQualityMenuOpen((v) => !v)}
-                  onClose={() => setQualityMenuOpen(false)}
-                  options={videoTracks.map((t) => ({
-                    key: String(t.id),
-                    label: trackLabel(t),
-                    active: videoTrackId === t.id,
-                  }))}
-                  onSelect={(key) => selectVideoTrack(Number(key))}
-                />
-              )}
-
-              {!isLive && (
-                <ChromeMenu
-                  icon={<Gauge className="h-5 w-5" />}
-                  label="Playback speed"
-                  heading="Speed"
-                  active={speedMenuOpen || Math.abs(speed - 1) > 0.01}
-                  open={speedMenuOpen}
-                  onToggle={() => setSpeedMenuOpen((v) => !v)}
-                  onClose={() => setSpeedMenuOpen(false)}
-                  options={SPEED_OPTIONS.map((rate) => ({
-                    key: String(rate),
-                    label: rate === 1 ? "Normal" : `${rate}×`,
-                    active: Math.abs(speed - rate) < 0.01,
-                  }))}
-                  onSelect={(key) => changeSpeedWithNotice(Number(key))}
-                />
-              )}
-
-              <CaptionButton
-                mode={captionMode}
-                onChange={setCaptionMode}
-                open={captionMenuOpen}
-                onToggle={() => setCaptionMenuOpen((v) => !v)}
-                onClose={() => setCaptionMenuOpen(false)}
-                sourceNote={sourceCaptionNote(sourceCaptions)}
-                targetLang={translationTarget}
-                onTargetChange={setTranslationTarget}
-                translationNote={translatedCaptions.note}
-                translationFailed={translatedCaptions.failed}
-                onRetryTranslation={translatedCaptions.retry}
-                isLive={isLive}
-                fileSubtitles={USE_MPV_ENGINE ? subTracks : []}
-                fileSubtitleId={subTrackId}
-                onFileSubtitle={selectSubtitleTrack}
+              <PlayerPanel
+                label="Audio & subtitles"
+                icon={<Captions className="h-5 w-5" />}
+                shortcut={SHORTCUT_HINT.captionsMenu}
+                rows={audioRows}
+                open={panel?.id === "audio"}
+                page={panel?.id === "audio" ? panel.page : null}
+                onOpenChange={(o) => setPanel(o ? { id: "audio", page: null } : null)}
+                onPage={(page) => setPanel({ id: "audio", page })}
+                active={captionMode !== "off" || subTrackId != null}
               />
 
-              {!isLive && (
-                <PlayerSyncMenu
-                  open={syncMenuOpen}
-                  onToggle={() => setSyncMenuOpen((v) => !v)}
-                  onClose={() => setSyncMenuOpen(false)}
-                  audioDelay={USE_MPV_ENGINE ? audioDelay : null}
-                  onAudioDelay={changeAudioDelay}
-                  subDelay={subDelay}
-                  onSubDelay={changeSubDelay}
-                />
-              )}
-
-              {/* Caption-style ("Aa") controls — only while captions are showing. */}
-              {captionMode !== "off" && (
-                <CaptionStyleButton
-                  style={captionStyleState.style}
-                  onChange={captionStyleState.setStyle}
-                  open={captionStyleOpen}
-                  onToggle={() => setCaptionStyleOpen((v) => !v)}
-                  onClose={() => setCaptionStyleOpen(false)}
-                />
-              )}
-
-              {!isLive && (
-                <IconButton
-                  onClick={() => setCompanionTab(companionTab === "find" ? null : "find")}
-                  label={companionTab === "find" ? "Hide transcript" : "Transcript"}
-                  active={companionTab === "find"}
-                >
-                  <ScrollText className="h-5 w-5" />
-                </IconButton>
-              )}
+              <PlayerPanel
+                label="Settings"
+                icon={<Settings2 className="h-5 w-5" />}
+                rows={settingsRows}
+                active={settingsChanged}
+                open={panel?.id === "settings"}
+                page={panel?.id === "settings" ? panel.page : null}
+                onOpenChange={(o) => setPanel(o ? { id: "settings", page: null } : null)}
+                onPage={(page) => setPanel({ id: "settings", page })}
+              />
 
               <IconButton
                 onClick={() => setCinema((v) => !v)}
@@ -2215,14 +2279,6 @@ export function PlayerModal({
                 </IconButton>
               )}
               {USE_MPV_ENGINE && <AirPlayButton slotRef={airplay.buttonRef} />}
-              <IconButton
-                onClick={toggleHelp}
-                label="Keyboard shortcuts"
-                shortcut={SHORTCUT_HINT.help}
-                active={helpOpen}
-              >
-                <Keyboard className="h-5 w-5" />
-              </IconButton>
               <IconButton
                 onClick={toggleFullscreen}
                 label={isFullscreen ? "Exit fullscreen" : "Fullscreen"}
