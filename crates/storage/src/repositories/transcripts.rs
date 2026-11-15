@@ -302,6 +302,39 @@ impl<'a> TranscriptRepository<'a> {
             .collect())
     }
 
+    /// Committed lines overlapping `(from_sec, to_sec)`, in timeline order:
+    /// what a stage working around the playhead reads. Bounded by `limit`.
+    pub async fn segments_overlapping(
+        &self,
+        transcript_id: i64,
+        from_sec: f64,
+        to_sec: f64,
+        limit: i64,
+    ) -> Result<Vec<SourceSegment>, StorageError> {
+        let rows = sqlx::query!(
+            r#"SELECT id as "id!: i64", start_sec as "start_sec!: f64",
+                      end_sec as "end_sec!: f64", text
+               FROM transcript_segments
+               WHERE transcript_id = ? AND end_sec > ? AND start_sec < ?
+               ORDER BY start_sec, id LIMIT ?"#,
+            transcript_id,
+            from_sec,
+            to_sec,
+            limit,
+        )
+        .fetch_all(self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|r| SourceSegment {
+                id: r.id,
+                start_sec: r.start_sec,
+                end_sec: r.end_sec,
+                text: r.text,
+            })
+            .collect())
+    }
+
     pub async fn language(&self, transcript_id: i64) -> Result<String, StorageError> {
         let row = sqlx::query!(
             "SELECT language FROM transcripts WHERE id = ?",

@@ -1,9 +1,10 @@
-//! Translate bounded committed dialogue, using the caption session's lifecycle.
+//! Translate committed dialogue in bounded batches, for the translation
+//! stage (`ai_engine::translation_stage`), with a provenance-keyed cache.
 
 use nova_core::intelligence::TranslateBatch;
 use nova_core::model_manifest::{Capability, ManifestEntry, TranslationRoute};
-use nova_storage::{SourceSegment, TranscriptRepository, TranslationRepository, TranslationRow};
-use sha2::{Digest, Sha256};
+use nova_engine::artifact::{ArtifactKey, ModelRef};
+use nova_storage::{SourceSegment, TranslationRepository, TranslationRow};
 use tauri::{AppHandle, Emitter, State};
 
 use crate::caption_session::CaptionCue;
@@ -15,9 +16,7 @@ use crate::resource_policy::WorkClass;
 use crate::state::AppState;
 use nova_core::model_manifest::is_attested;
 
-const BATCH_SIZE: usize = 8;
-
-fn language_base(tag: &str) -> Option<String> {
+pub(crate) fn language_base(tag: &str) -> Option<String> {
     let tag = tag.trim().split(['-', '_']).next()?.to_ascii_lowercase();
     match tag.as_str() {
         "en" | "eng" => Some("en".into()),
@@ -30,26 +29,16 @@ fn language_base(tag: &str) -> Option<String> {
 /// The existing backend cache column is an opaque identity. A JSON value also
 /// retains inspectable provenance without reinterpreting legacy cache rows.
 fn cache_key(source: &str, target: &str, text: &str, route: &[&ManifestEntry]) -> String {
-    serde_json::json!({
-        "pipeline": "caption-translation-v1",
-        "decoding": "marian-greedy-sentences-v2",
-        "source": source, "target": target,
-        "sourceHash": format!("{:x}", Sha256::digest(text.as_bytes())),
-        "models": route.iter().map(|m| serde_json::json!({"id":m.id,"revision":m.revision})).collect::<Vec<_>>(),
-    }).to_string()
-}
-
-fn validate_ids(ids: &[i64]) -> Result<(), ApiError> {
-    if ids.is_empty()
-        || ids.len() > BATCH_SIZE
-        || ids.iter().any(|id| *id <= 0)
-        || ids.iter().collect::<std::collections::HashSet<_>>().len() != ids.len()
-    {
-        return Err(ApiError::InvalidInput(
-            "Provide one to eight distinct committed segments".into(),
-        ));
-    }
-    Ok(())
+    ArtifactKey::new("caption-translation-v1")
+        .param("decoding", "marian-greedy-sentences-v2")
+        .param("source", source)
+        .param("target", target)
+        .input_hash("sourceHash", text.as_bytes())
+        .models(route.iter().map(|m| ModelRef {
+            id: &m.id,
+            revision: &m.revision,
+        }))
+        .provenance()
 }
 
 fn validate_output(output: &[String], expected: usize) -> Result<(), ApiError> {
@@ -102,42 +91,19 @@ async fn translate_hop(
     Ok(output)
 }
 
-#[allow(clippy::too_many_arguments)]
-#[tauri::command]
-pub async fn translate_caption_segments(
-    profile_id: String,
-    session_id: String,
-    transcript_id: i64,
-    segment_ids: Vec<i64>,
-    target_lang: String,
-    state: State<'_, AppState>,
-    app: AppHandle,
+/// Translate committed lines of one transcript from `source` into `target`
+/// (cache first, then the manifest's direct or English-pivot route). Called
+/// by the translation stage, one bounded batch at a time.
+pub(crate) async fn translate_lines(
+    runtime: &ModelRuntimeManager,
+    root: &std::path::Path,
+    pool: &sqlx::SqlitePool,
+    segments: Vec<SourceSegment>,
+    source: &str,
+    target: &str,
+    cancel: &RuntimeCancellation,
 ) -> Result<Vec<CaptionCue>, ApiError> {
-    validate_ids(&segment_ids)?;
-    let target = language_base(&target_lang)
-        .ok_or_else(|| ApiError::InvalidInput("Choose English, French or Arabic".into()))?;
-    let (cancel, _slot) = state
-        .caption_sessions
-        .translation_context(&session_id, &profile_id, transcript_id)
-        .await
-        .ok_or_else(|| {
-            ApiError::Conflict("Caption session changed or translation is busy".into())
-        })?;
-    let pool = super::require_profile_pool(&profile_id, &state).await?;
-    let transcripts = TranscriptRepository::new(&pool);
-    let source = language_base(&transcripts.language(transcript_id).await?)
-        .ok_or_else(|| ApiError::InvalidInput("Translation supports English, French and Arabic dialogue; source captions remain available".into()))?;
-    let segments = transcripts
-        .segments_by_ids(transcript_id, &segment_ids)
-        .await?;
-    if segments.len() != segment_ids.len() {
-        return Err(ApiError::InvalidInput(
-            "Segments do not belong to the active transcript".into(),
-        ));
-    }
-    if cancel.is_cancelled() {
-        return Err(ApiError::Conflict("Caption session stopped".into()));
-    }
+    let (source, target) = (source.to_string(), target.to_string());
     if source == target {
         return Ok(segments
             .into_iter()
@@ -156,49 +122,22 @@ pub async fn translate_caption_segments(
         TranslationRoute::Pivot(first, second) => vec![first, second],
     };
     translate_cached_batch(
-        &pool,
+        pool,
         segments,
         &source,
         &target,
         &entries,
-        &cancel,
+        cancel,
         |texts| async {
-            let root = super::transcription::app_data_dir(&app)?;
             match route {
                 TranslationRoute::Direct(entry) => {
-                    translate_hop(
-                        &state.model_runtime,
-                        &root,
-                        entry,
-                        &source,
-                        &target,
-                        texts,
-                        &cancel,
-                    )
-                    .await
+                    translate_hop(runtime, root, entry, &source, &target, texts, cancel).await
                 }
                 TranslationRoute::Pivot(first, second) => {
                     // Only one hop's lease/permit is held at a time.
-                    let via = translate_hop(
-                        &state.model_runtime,
-                        &root,
-                        first,
-                        &source,
-                        "en",
-                        texts,
-                        &cancel,
-                    )
-                    .await?;
-                    translate_hop(
-                        &state.model_runtime,
-                        &root,
-                        second,
-                        "en",
-                        &target,
-                        via,
-                        &cancel,
-                    )
-                    .await
+                    let via =
+                        translate_hop(runtime, root, first, &source, "en", texts, cancel).await?;
+                    translate_hop(runtime, root, second, "en", &target, via, cancel).await
                 }
             }
         },
@@ -395,6 +334,45 @@ fn cue(s: &SourceSegment, text: String) -> CaptionCue {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use nova_storage::TranscriptRepository;
+
+    /// The key exactly as it was built before the engine's `ArtifactKey`:
+    /// rows already in `transcript_translations` must keep hitting.
+    fn legacy_cache_key(
+        source: &str,
+        target: &str,
+        text: &str,
+        route: &[&ManifestEntry],
+    ) -> String {
+        use sha2::{Digest, Sha256};
+        serde_json::json!({
+            "pipeline": "caption-translation-v1",
+            "decoding": "marian-greedy-sentences-v2",
+            "source": source, "target": target,
+            "sourceHash": format!("{:x}", Sha256::digest(text.as_bytes())),
+            "models": route.iter().map(|m| serde_json::json!({"id":m.id,"revision":m.revision})).collect::<Vec<_>>(),
+        }).to_string()
+    }
+
+    #[test]
+    fn cache_keys_are_byte_identical_to_the_previous_builder() {
+        let manifest = bundled_manifest().unwrap();
+        let en_ar = manifest
+            .models
+            .iter()
+            .find(|m| m.id == "opus-mt-en-ar")
+            .unwrap();
+        for (source, target, text, route) in [
+            ("en", "fr", "Hello there.", vec![en_fr()]),
+            ("fr", "ar", "Où est « la gare » ? 😀", vec![en_fr(), en_ar]),
+            ("ar", "en", "مرحبا", vec![en_ar]),
+        ] {
+            assert_eq!(
+                cache_key(source, target, text, &route),
+                legacy_cache_key(source, target, text, &route)
+            );
+        }
+    }
 
     async fn fixture() -> (tempfile::TempDir, sqlx::SqlitePool, Vec<SourceSegment>) {
         let dir = tempfile::tempdir().unwrap();
@@ -518,14 +496,6 @@ mod tests {
         assert_eq!(language_base("fr-CA"), Some("fr".into()));
         assert_eq!(language_base("ARA"), Some("ar".into()));
         assert_eq!(language_base("und"), None);
-    }
-
-    #[test]
-    fn rejects_unbounded_or_duplicated_segment_requests() {
-        for ids in [vec![], vec![0], vec![1, 1], (1..=9).collect()] {
-            assert!(validate_ids(&ids).is_err());
-        }
-        assert!(validate_ids(&[1, 2]).is_ok());
     }
 
     #[test]

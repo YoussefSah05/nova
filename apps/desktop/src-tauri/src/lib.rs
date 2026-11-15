@@ -1,3 +1,4 @@
+pub mod ai_engine;
 pub mod airplay;
 pub mod artwork_protocol;
 pub mod caption_session;
@@ -274,7 +275,8 @@ pub fn run() {
             commands::series::get_next_episode,
             commands::thumbnails::start_seek_thumbnails,
             commands::thumbnails::stop_seek_thumbnails,
-            commands::translation::translate_caption_segments,
+            commands::ai_jobs::ai_job_submit,
+            commands::ai_jobs::ai_job_cancel,
             commands::translation::download_translation_models,
             commands::translation::download_caption_timing_models,
             // Phase 8 — Search (transcript companion panel + dialogue FTS)

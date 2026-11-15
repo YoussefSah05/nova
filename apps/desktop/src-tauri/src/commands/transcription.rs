@@ -262,6 +262,7 @@ pub async fn set_caption_playhead(sec: f64, state: State<'_, AppState>) -> Resul
 
 #[tauri::command]
 pub async fn stop_caption_session(state: State<'_, AppState>) -> Result<(), ApiError> {
+    state.ai_jobs.stop();
     state.caption_sessions.stop().await;
     Ok(())
 }

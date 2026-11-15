@@ -106,6 +106,7 @@ pub async fn release_for_page(state: &AppState, app: Option<&AppHandle>, epoch: 
 
     // Captions only run for a player: stop them with the old page's player.
     if released {
+        state.ai_jobs.stop();
         state.caption_sessions.stop().await;
     }
     // Thumbnails only serve the old page's player; stopping is cheap.
@@ -122,6 +123,7 @@ pub async fn release_for_exit(state: &AppState) {
     state.airplay_activity.lock().await.take();
     state.stream_activity.lock().await.clear();
     state.hls_sessions.release_all().await;
+    state.ai_jobs.stop();
     state.caption_sessions.stop().await;
     state.seek_thumbnails.stop().await;
 }

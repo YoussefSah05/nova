@@ -48,6 +48,7 @@ use crate::model_runtime::{ModelLease, ModelRuntimeManager, RuntimeCancellation,
 use crate::resource_policy::WorkClass;
 use nova_core::model_manifest::Capability;
 use nova_core::{RawTranscript, TranscriptSegment};
+use nova_engine::coverage::{covered_total, covers_to, merge_interval, next_gap, point_covered};
 use nova_media::{extract_audio_window, read_wav_16k_mono};
 use nova_storage::{PlaybackRepository, TranscriptRepository};
 use nova_transcribe::streaming::{segments_of, DecodeRequest, TimingModels};
@@ -60,7 +61,7 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 use sqlx::SqlitePool;
 use tauri::{AppHandle, Emitter};
-use tokio::sync::{Mutex, OwnedSemaphorePermit, Semaphore};
+use tokio::sync::{Mutex, Notify, Semaphore};
 
 /// New audio per window. With the lead-in below, a window is exactly
 /// whisper's native 30 s context: a longer one makes whisper.cpp decode a
@@ -93,8 +94,8 @@ const MIN_ADVANCE_SEC: f64 = 5.0;
 const PREFETCH_AHEAD_SEC: f64 = 90.0;
 /// Per-window ffmpeg budget. A ~32s window extracts in well under this.
 const EXTRACT_DEADLINE: Duration = Duration::from_secs(120);
-/// Coverage comparison epsilon (seconds).
-const EPS: f64 = 0.05;
+/// Coverage comparison epsilon (seconds), shared with the coverage set.
+const EPS: f64 = nova_engine::coverage::EPS;
 /// Words of the previous window's tail fed forward as the next `--prompt`.
 const PROMPT_TAIL_WORDS: usize = 12;
 
@@ -132,6 +133,8 @@ struct SessionHandle {
     track_slot: i64,
     transcript_id: Arc<AtomicI64>,
     translation_slot: Arc<Semaphore>,
+    /// Signalled after each batch of committed lines is stored.
+    appended: Arc<Notify>,
     cancel: Arc<AtomicBool>,
     model_cancel: RuntimeCancellation,
     /// Live playhead in centiseconds (so it fits an atomic).
@@ -162,6 +165,7 @@ impl SessionHandle {
             track_slot: ctx.audio_track.unwrap_or(0) as i64,
             transcript_id: Arc::new(AtomicI64::new(0)),
             translation_slot: Arc::new(Semaphore::new(1)),
+            appended: Arc::new(Notify::new()),
             cancel: Arc::new(AtomicBool::new(false)),
             model_cancel: RuntimeCancellation::default(),
             playhead_cs: Arc::new(AtomicU64::new(from_cs)),
@@ -364,31 +368,62 @@ impl CaptionSessionManager {
         }
     }
 
-    /// Translation borrows the caption session's cancellation, so closing the
-    /// player or switching media/track also cancels waiting/in-flight inference.
-    pub async fn translation_context(
+    /// Live handles a translation stage follows: the session's transcript
+    /// (it changes once the speech language is confirmed), playhead,
+    /// cancellation and a signal for newly committed lines. Closing the
+    /// player or switching media or track cancels the stage with the session.
+    /// `None` unless `session_id` and `profile_id` own the active session.
+    pub async fn translation_source(
         &self,
         session_id: &str,
         profile_id: &str,
-        transcript_id: i64,
-    ) -> Option<(RuntimeCancellation, OwnedSemaphorePermit)> {
+    ) -> Option<TranslationSource> {
         self.active
             .lock()
             .await
             .as_ref()
-            .filter(|h| {
-                h.ident.get() == session_id
-                    && h.profile_id == profile_id
-                    && transcript_id > 0
-                    && h.transcript_id.load(Ordering::SeqCst) == transcript_id
+            .filter(|h| h.ident.get() == session_id && h.profile_id == profile_id)
+            .map(|h| TranslationSource {
+                transcript_id: Arc::clone(&h.transcript_id),
+                playhead_cs: Arc::clone(&h.playhead_cs),
+                cancel: h.model_cancel.clone(),
+                appended: Arc::clone(&h.appended),
+                slot: Arc::clone(&h.translation_slot),
             })
-            .and_then(|h| {
-                h.translation_slot
-                    .clone()
-                    .try_acquire_owned()
-                    .ok()
-                    .map(|permit| (h.model_cancel.clone(), permit))
-            })
+    }
+}
+
+/// See [`CaptionSessionManager::translation_source`].
+#[derive(Clone)]
+pub struct TranslationSource {
+    transcript_id: Arc<AtomicI64>,
+    playhead_cs: Arc<AtomicU64>,
+    pub cancel: RuntimeCancellation,
+    pub appended: Arc<Notify>,
+    /// One translation batch in flight per session.
+    pub slot: Arc<Semaphore>,
+}
+
+impl TranslationSource {
+    /// The session's transcript, or `None` before speech confirmed one.
+    pub fn transcript_id(&self) -> Option<i64> {
+        Some(self.transcript_id.load(Ordering::SeqCst)).filter(|id| *id > 0)
+    }
+
+    pub fn playhead(&self) -> f64 {
+        self.playhead_cs.load(Ordering::SeqCst) as f64 / 100.0
+    }
+
+    /// A source driven by the test: transcript id and playhead (centiseconds).
+    #[cfg(test)]
+    pub(crate) fn scripted(transcript_id: Arc<AtomicI64>, playhead_cs: Arc<AtomicU64>) -> Self {
+        Self {
+            transcript_id,
+            playhead_cs,
+            cancel: RuntimeCancellation::default(),
+            appended: Arc::new(Notify::new()),
+            slot: Arc::new(Semaphore::new(1)),
+        }
     }
 }
 
@@ -486,6 +521,7 @@ async fn adopt(handle: &SessionHandle, ctx: &StartCtx) {
                 "adopted prepared captions"
             );
             emit_cues(ctx, id, &language, &stored);
+            handle.appended.notify_waiters();
         }
     } else {
         tracing::debug!("adopted prepared captions before their first speech");
@@ -948,6 +984,7 @@ async fn run_session_inner(ctx: &StartCtx, handle: &SessionHandle) -> Result<(),
                 })
                 .collect();
             emit_cues(ctx, id, &language, &stored);
+            handle.appended.notify_waiters();
             refresh_vtt(
                 &repo,
                 id,
@@ -1311,27 +1348,6 @@ async fn retry_window(
     }
 }
 
-/// Earliest uncovered instant in `[from, limit)`. `None` means fully covered up
-/// to `limit`. `covered` must be sorted & merged (see [`merge_interval`]).
-fn next_gap(covered: &[(f64, f64)], from: f64, limit: f64) -> Option<f64> {
-    let mut cursor = from.max(0.0);
-    for &(s, e) in covered {
-        if e <= cursor + EPS {
-            continue; // entirely behind the cursor
-        }
-        if s > cursor + EPS {
-            break; // gap opens at `cursor`, before this interval
-        }
-        cursor = cursor.max(e); // covered through `e`; jump past it
-    }
-    (cursor < limit - EPS).then_some(cursor)
-}
-
-/// Whether `x` falls inside any covered interval.
-fn point_covered(covered: &[(f64, f64)], x: f64) -> bool {
-    covered.iter().any(|&(s, e)| x >= s - EPS && x <= e + EPS)
-}
-
 fn midpoint(s: &TranscriptSegment) -> f64 {
     (s.start_sec + s.end_sec) / 2.0
 }
@@ -1423,26 +1439,6 @@ fn tail_prompt(segments: &[TranscriptSegment]) -> Option<String> {
     Some(words[start..].join(" "))
 }
 
-/// Merge `[start, end)` into a sorted, non-overlapping coverage set.
-fn merge_interval(covered: &mut Vec<(f64, f64)>, start: f64, end: f64) {
-    if end <= start + EPS {
-        return;
-    }
-    covered.push((start, end));
-    covered.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
-    let mut merged: Vec<(f64, f64)> = Vec::with_capacity(covered.len());
-    for &(s, e) in covered.iter() {
-        if let Some(last) = merged.last_mut() {
-            if s <= last.1 + EPS {
-                last.1 = last.1.max(e);
-                continue;
-            }
-        }
-        merged.push((s, e));
-    }
-    *covered = merged;
-}
-
 /// Record `[start, advance_to)` as covered in memory and, when a transcript
 /// exists, persisted for future sessions. Best-effort persistence.
 async fn mark_covered(
@@ -1459,16 +1455,6 @@ async fn mark_covered(
     if let Some(id) = transcript_id {
         let _ = repo.record_window(id, start, advance_to).await;
     }
-}
-
-/// Total covered seconds (intervals are merged, so they don't overlap).
-fn covered_total(covered: &[(f64, f64)]) -> f64 {
-    covered.iter().map(|(s, e)| e - s).sum()
-}
-
-/// True if coverage reaches `duration` (the whole file is transcribed).
-fn covers_to(covered: &[(f64, f64)], duration: f64) -> bool {
-    duration.is_finite() && next_gap(covered, 0.0, duration - EPS).is_none()
 }
 
 async fn refresh_vtt(
@@ -1611,6 +1597,7 @@ mod tests {
             track_slot: 0,
             transcript_id: Arc::new(AtomicI64::new(7)),
             translation_slot: Arc::new(Semaphore::new(1)),
+            appended: Arc::new(Notify::new()),
             cancel: Arc::new(AtomicBool::new(false)),
             model_cancel: RuntimeCancellation::default(),
             playhead_cs: Arc::new(AtomicU64::new(6_000)),
@@ -1639,7 +1626,7 @@ mod tests {
         // Translation follows the player's id, and the page can no longer
         // cancel what the player now owns.
         assert!(manager
-            .translation_context("player", "profile", 7)
+            .translation_source("player", "profile")
             .await
             .is_some());
         manager.cancel_prepare("page").await;
@@ -1732,75 +1719,35 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn translation_is_scoped_bounded_and_cancelled_with_the_caption_session() {
+    async fn translation_follows_only_its_own_live_session_and_stops_with_it() {
         let manager = CaptionSessionManager::new();
-        *manager.active.lock().await = Some(Arc::new(handle("session", 7, false)));
+        let session = Arc::new(handle("session", 7, false));
+        *manager.active.lock().await = Some(Arc::clone(&session));
+        assert!(manager.translation_source("old", "profile").await.is_none());
         assert!(manager
-            .translation_context("old", "profile", 7)
+            .translation_source("session", "other")
             .await
             .is_none());
-        assert!(manager
-            .translation_context("session", "other", 7)
-            .await
-            .is_none());
-        assert!(manager
-            .translation_context("session", "profile", 8)
-            .await
-            .is_none());
-        let (borrowed, permit) = manager
-            .translation_context("session", "profile", 7)
+        let source = manager
+            .translation_source("session", "profile")
             .await
             .unwrap();
-        assert!(manager
-            .translation_context("session", "profile", 7)
-            .await
-            .is_none());
-        drop(permit);
-        assert!(manager
-            .translation_context("session", "profile", 7)
-            .await
-            .is_some());
+        assert_eq!(source.transcript_id(), Some(7));
+        assert_eq!(source.playhead(), 60.0);
+        // The stage sees the live session: a newly confirmed transcript and
+        // the moving playhead.
+        session.transcript_id.store(9, Ordering::SeqCst);
+        session.playhead_cs.store(12_345, Ordering::SeqCst);
+        assert_eq!(source.transcript_id(), Some(9));
+        assert_eq!(source.playhead(), 123.45);
+        session.transcript_id.store(0, Ordering::SeqCst);
+        assert_eq!(source.transcript_id(), None);
         manager.stop().await;
-        assert!(borrowed.is_cancelled());
+        assert!(source.cancel.is_cancelled());
         assert!(manager
-            .translation_context("session", "profile", 7)
+            .translation_source("session", "profile")
             .await
             .is_none());
-    }
-
-    #[test]
-    fn merge_interval_coalesces_adjacent_and_overlapping() {
-        let mut c = Vec::new();
-        merge_interval(&mut c, 0.0, 10.0);
-        merge_interval(&mut c, 30.0, 40.0);
-        merge_interval(&mut c, 9.5, 31.0); // bridges the gap
-        assert_eq!(c, vec![(0.0, 40.0)]);
-    }
-
-    #[test]
-    fn next_gap_finds_first_hole_after_playhead() {
-        let c = vec![(0.0, 20.0), (40.0, 60.0)];
-        // Inside the first covered interval → jump to its end.
-        assert_eq!(next_gap(&c, 5.0, 200.0), Some(20.0));
-        // In the hole → return the playhead itself.
-        assert_eq!(next_gap(&c, 25.0, 200.0), Some(25.0));
-        // Past everything covered.
-        assert_eq!(next_gap(&c, 50.0, 200.0), Some(60.0));
-    }
-
-    #[test]
-    fn next_gap_none_when_covered_to_limit() {
-        let c = vec![(0.0, 100.0)];
-        assert_eq!(next_gap(&c, 10.0, 100.0), None);
-    }
-
-    #[test]
-    fn covers_to_requires_full_coverage_not_just_prefetch_horizon() {
-        // A single 95s window must NOT report a 600s file as complete, even
-        // though it exceeds the 90s prefetch horizon.
-        let c = vec![(0.0, 95.0)];
-        assert!(!covers_to(&c, 600.0));
-        assert!(covers_to(&[(0.0, 600.0)], 600.0));
     }
 
     #[test]

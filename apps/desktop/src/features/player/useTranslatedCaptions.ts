@@ -1,9 +1,19 @@
-//! Bounded committed translation; one request at a time per target generation.
+//! Translated captions from the backend translation stage (an AI job on top of
+//! the caption session). The stage picks the lines around the playhead and
+//! sends every translated line it keeps; this hook only shows them.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
+import type { AiJobAccepted } from "@/types/generated/AiJobAccepted";
+import type { AiJobEvent } from "@/types/generated/AiJobEvent";
+import type { AiService } from "@/types/generated/AiService";
 import type { CaptionCue } from "@/types/generated/CaptionCue";
 import type { SourceCaptionsState } from "./useSourceCaptions";
+
+/// While translating, the stage gets the playhead this often (the caption
+/// session's own push is slower), so a seek is followed as quickly as before.
+const PLAYHEAD_PUSH_MS = 300;
+const SERVICES: AiService[] = ["translate"];
 
 interface TranslationState {
   key: string;
@@ -38,9 +48,7 @@ export function useTranslatedCaptions(
     note: null,
     failed: false,
   });
-  const sourceRef = useRef(source);
   const playheadRef = useRef(getPlayhead);
-  sourceRef.current = source;
   playheadRef.current = getPlayhead;
   const sessionId = source.sessionId;
   const transcriptId = source.transcriptId;
@@ -50,71 +58,66 @@ export function useTranslatedCaptions(
   useEffect(() => {
     if (!active || !sessionId || !transcriptId) return;
     let cancelled = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const translated = new Map<number, CaptionCue>();
+    let jobId: string | null = null;
     setState({ key, cues: [], note: "Preparing translation…", failed: false });
-    const tick = async () => {
+
+    const output = new Channel<AiJobEvent>();
+    output.onmessage = (event) => {
       if (cancelled) return;
-      const playhead = playheadRef.current();
-      const candidates = sourceRef.current.cues
-        .filter(
-          (c) =>
-            c.segmentId != null &&
-            !translated.has(c.segmentId) &&
-            c.end > playhead - 10 &&
-            c.start < playhead + 90
-        )
-        .slice(0, 8);
-      if (candidates.length) {
-        try {
-          const cues = await invoke<CaptionCue[]>("translate_caption_segments", {
-            profileId,
-            sessionId,
-            transcriptId,
-            targetLang,
-            segmentIds: candidates.map((c) => c.segmentId),
-          });
-          if (cancelled) return;
-          cues.forEach((c) => translated.set(c.segmentId, c));
-          // Keep only a bounded playhead horizon in React. Cached translations
-          // behind it can be requested again after a backwards seek.
-          for (const [id, c] of translated) {
-            if (c.end < playhead - 30 || c.start > playhead + 120) translated.delete(id);
+      if (event.kind === "translated") {
+        setState({ key, cues: event.cues, note: null, failed: false });
+      } else {
+        setState((s) => ({
+          key,
+          cues: s.key === key ? s.cues : [],
+          note: event.note,
+          failed: true,
+        }));
+      }
+    };
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    const submit = () => {
+      invoke<AiJobAccepted>("ai_job_submit", {
+        profileId,
+        sessionId,
+        services: SERVICES,
+        targetLang,
+        output,
+      })
+        .then((accepted) => {
+          if (cancelled) {
+            void invoke("ai_job_cancel", { jobId: accepted.jobId }).catch(() => undefined);
+          } else {
+            jobId = accepted.jobId;
           }
-          setState({
-            key,
-            cues: [...translated.values()].sort((a, b) => a.start - b.start),
-            note: null,
-            failed: false,
-          });
-        } catch (error) {
+        })
+        .catch((error: unknown) => {
           if (cancelled) return;
-          // Rapid retargeting can briefly leave the preceding batch in the
-          // session's single slot. Wait for it; its result never enters this UI.
+          // The caption session is being replaced or adopted: try again
+          // shortly, as the player always has.
           if (
-            !(
-              typeof error === "object" &&
-              error !== null &&
-              "kind" in error &&
-              error.kind === "Conflict"
-            )
+            typeof error === "object" &&
+            error !== null &&
+            "kind" in error &&
+            error.kind === "Conflict"
           ) {
-            setState({
-              key,
-              cues: [...translated.values()],
-              note: errorMessage(error),
-              failed: true,
-            });
+            retryTimer = setTimeout(submit, PLAYHEAD_PUSH_MS);
             return;
           }
-        }
-      }
-      timer = setTimeout(() => void tick(), 300);
+          setState({ key, cues: [], note: errorMessage(error), failed: true });
+        });
     };
-    void tick();
+    submit();
+
+    const interval = window.setInterval(() => {
+      void invoke("set_caption_playhead", { sec: playheadRef.current() }).catch(() => undefined);
+    }, PLAYHEAD_PUSH_MS);
+
     return () => {
       cancelled = true;
-      clearTimeout(timer);
+      clearTimeout(retryTimer);
+      window.clearInterval(interval);
+      if (jobId) void invoke("ai_job_cancel", { jobId }).catch(() => undefined);
     };
   }, [active, profileId, sessionId, transcriptId, targetLang, key]);
 

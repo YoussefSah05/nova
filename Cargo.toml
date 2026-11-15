@@ -22,6 +22,7 @@ members = [
     "crates/artwork",
     "crates/translate",
     "crates/align",
+    "crates/engine",
 ]
 
 [workspace.dependencies]

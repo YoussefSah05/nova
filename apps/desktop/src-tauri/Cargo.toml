@@ -30,6 +30,7 @@ nova-mpv-player = { path = "../../../crates/mpv-player" }
 nova-media = { path = "../../../crates/media" }
 nova-transcribe = { path = "../../../crates/transcribe" }
 nova-align = { path = "../../../crates/align" }
+nova-engine = { path = "../../../crates/engine" }
 nova-translate = { path = "../../../crates/translate" }
 nova-search = { path = "../../../crates/search" }
 nova-enrich = { path = "../../../crates/enrich" }

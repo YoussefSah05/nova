@@ -8,6 +8,7 @@ use std::{
 };
 use tokio::sync::{Mutex, RwLock};
 
+use crate::ai_engine::AiJobs;
 use crate::airplay::AirPlayEngine;
 use crate::caption_session::CaptionSessionManager;
 use crate::desktop_jobs::DesktopJobs;
@@ -51,6 +52,8 @@ pub struct AppState {
     pub caption_sessions: Arc<CaptionSessionManager>,
     /// Seek-bar thumbnails for the item that is playing (one at a time).
     pub seek_thumbnails: Arc<SeekThumbnailManager>,
+    /// Service-level AI jobs built on the caption session (translation).
+    pub ai_jobs: AiJobs,
     /// Owns lazily loaded AI backends and prevents unload during active use.
     pub model_runtime: Arc<ModelRuntimeManager>,
     /// Playback policy of the native session: resume, progress, completion,
@@ -84,6 +87,7 @@ impl AppState {
             airplay: AirPlayEngine::new(),
             caption_sessions: Arc::new(CaptionSessionManager::new()),
             seek_thumbnails: Arc::new(SeekThumbnailManager::new()),
+            ai_jobs: AiJobs::new(),
             model_runtime: Arc::new(ModelRuntimeManager::new(pool)),
             mpv_activity: Mutex::new(None),
             stream_activity: Mutex::new(HashMap::new()),
