@@ -33,7 +33,13 @@ pickers and up-next are later slices.
 - Tests: the key map (new keys, live rules, Escape order, registry coverage), seek coalescing,
   clamping, acceleration and its cap, settling and cancel, the wheel accumulator, hold to speed,
   notice timing and the time-remaining toggle.
-- Not verified here: how the gestures feel on a real trackpad and mouse wheel in the app window.
+- Review fixes: presses and scrolls inside menus (portals) no longer reach the video gestures;
+  buttons, digit jumps and frame steps drop a pending keyboard target; the hidden volume pill no
+  longer takes clicks; the shortcut sheet keeps focus and blocks other keys; a held key's step is
+  capped at 60 s while the duration is unknown.
+- Not verified here: how the gestures feel on a real trackpad and mouse wheel in the app window,
+  and the surface gestures inside `PlayerModal` (tap, hold, double tap, wheel zones), which have
+  no component test.
 
 ### Player structure and playback clock (frontend P1) — 2026-11-15
 

@@ -1302,6 +1302,29 @@ export function PlayerModal({
   const showNotice = notice.show;
   const seekPreview = useSeekPreview({ clock, seekTo, enabled: !isLive, resetKey: mediaKey });
   const { nudge: nudgeSeek, cancel: cancelSeekPreview } = seekPreview;
+  // Any other seek replaces a pending keyboard or wheel target, so the
+  // delayed commit doesn't undo it.
+  const seekToNow = useCallback(
+    (sec: number) => {
+      cancelSeekPreview();
+      seekTo(sec);
+    },
+    [cancelSeekPreview, seekTo]
+  );
+  const seekByNow = useCallback(
+    (deltaSec: number) => {
+      cancelSeekPreview();
+      seekBy(deltaSec);
+    },
+    [cancelSeekPreview, seekBy]
+  );
+  const stepFrameNow = useCallback(
+    (forward: boolean) => {
+      cancelSeekPreview();
+      stepFrame(forward);
+    },
+    [cancelSeekPreview, stepFrame]
+  );
 
   const setVolWithNotice = useCallback(
     (next: number) => {
@@ -1364,7 +1387,7 @@ export function PlayerModal({
     onClose,
     togglePlay,
     seekStep: nudgeSeek,
-    seekTo,
+    seekTo: seekToNow,
     setVol: setVolWithNotice,
     getVolume,
     toggleMute: toggleMuteWithNotice,
@@ -1376,7 +1399,7 @@ export function PlayerModal({
     closeCompanion,
     togglePip,
     frameStep: USE_MPV_ENGINE,
-    stepFrame,
+    stepFrame: stepFrameNow,
     flashSkip,
     revealControls,
     setCaptionMode: cycleCaptionMode,
@@ -1405,6 +1428,8 @@ export function PlayerModal({
 
   const onSurfacePointerDown = useCallback(
     (e: ReactPointerEvent<HTMLDivElement>) => {
+      // Menus render in portals; React still bubbles their events here.
+      if (!e.currentTarget.contains(e.target as Node)) return;
       // Ignore clicks that originated on controls.
       if ((e.target as HTMLElement).closest("[data-controls]")) return;
 
@@ -1420,12 +1445,10 @@ export function PlayerModal({
         toggleOnReleaseRef.current = false;
         const ratio = (x - e.currentTarget.getBoundingClientRect().left) / w;
         if (ratio < 0.35 && !isLive) {
-          cancelSeekPreview();
-          seekBy(-SKIP_SECONDS);
+          seekByNow(-SKIP_SECONDS);
           flashSkip(-1);
         } else if (ratio > 0.65 && !isLive) {
-          cancelSeekPreview();
-          seekBy(SKIP_SECONDS);
+          seekByNow(SKIP_SECONDS);
           flashSkip(1);
         } else {
           toggleFullscreen();
@@ -1445,16 +1468,7 @@ export function PlayerModal({
         else togglePlay();
       }, DOUBLE_TAP_WINDOW_MS);
     },
-    [
-      cancelSeekPreview,
-      flashSkip,
-      isLive,
-      revealControls,
-      seekBy,
-      startHold,
-      toggleFullscreen,
-      togglePlay,
-    ]
+    [flashSkip, isLive, revealControls, seekByNow, startHold, toggleFullscreen, togglePlay]
   );
 
   const onSurfacePointerUp = useCallback(() => {
@@ -1476,6 +1490,7 @@ export function PlayerModal({
   const wheelRef = useRef(createWheelAccumulator());
   const onSurfaceWheel = useCallback(
     (e: ReactWheelEvent<HTMLDivElement>) => {
+      if (!e.currentTarget.contains(e.target as Node)) return;
       const target = e.target as HTMLElement;
       const zone: WheelZone | null = target.closest("[data-seekbar]")
         ? "seekbar"
@@ -1790,14 +1805,7 @@ export function PlayerModal({
             {isLive ? (
               <LiveBar clock={clock} isAtLiveEdge={isAtLiveEdge} onJumpToLive={seekToLiveEdge} />
             ) : (
-              <SeekBar
-                clock={clock}
-                previewSec={seekPreview.target}
-                onSeek={(sec) => {
-                  cancelSeekPreview();
-                  seekTo(sec);
-                }}
-              />
+              <SeekBar clock={clock} previewSec={seekPreview.target} onSeek={seekToNow} />
             )}
 
             <div className="mt-2 flex flex-wrap items-center gap-2 text-white">
@@ -1816,14 +1824,14 @@ export function PlayerModal({
               {!isLive && (
                 <>
                   <IconButton
-                    onClick={() => seekBy(-SKIP_SECONDS)}
+                    onClick={() => seekByNow(-SKIP_SECONDS)}
                     label="Back 10 seconds"
                     shortcut={SHORTCUT_HINT.skipBack}
                   >
                     <SkipBack className="h-5 w-5" />
                   </IconButton>
                   <IconButton
-                    onClick={() => seekBy(SKIP_SECONDS)}
+                    onClick={() => seekByNow(SKIP_SECONDS)}
                     label="Forward 10 seconds"
                     shortcut={SHORTCUT_HINT.skipForward}
                   >
@@ -1836,6 +1844,7 @@ export function PlayerModal({
                 volume={volume}
                 muted={muted}
                 onToggleMute={toggleMuteWithNotice}
+                available={controlsVisible}
                 onChange={setVol}
               />
 

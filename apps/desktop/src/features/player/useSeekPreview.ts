@@ -15,6 +15,8 @@ export const SEEK_SETTLE_MS = 1_500;
 export const HOLD_ACCELERATION = 1.05;
 /// A held key's step never exceeds this share of the duration.
 export const MAX_HOLD_STEP_SHARE = 0.1;
+/// The cap while the duration is unknown.
+export const MAX_HOLD_STEP_SEC = 60;
 
 export interface SeekPreview {
   /// The pending (or just-sent) target in seconds, or null.
@@ -96,7 +98,7 @@ export function useSeekPreview({
       let step = deltaSec;
       const held = stepRef.current;
       if (repeat && held !== null && Math.sign(held) === Math.sign(deltaSec)) {
-        const cap = durationSec > 0 ? durationSec * MAX_HOLD_STEP_SHARE : Infinity;
+        const cap = durationSec > 0 ? durationSec * MAX_HOLD_STEP_SHARE : MAX_HOLD_STEP_SEC;
         step = Math.sign(held) * Math.min(Math.abs(held) * HOLD_ACCELERATION, cap);
         step = Math.sign(step) * Math.max(Math.abs(step), Math.abs(deltaSec));
       }

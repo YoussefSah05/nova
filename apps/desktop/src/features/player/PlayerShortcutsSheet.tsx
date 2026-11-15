@@ -41,6 +41,13 @@ export function PlayerShortcutsSheet({
         role="dialog"
         aria-modal="true"
         aria-labelledby="player-shortcuts-title"
+        onKeyDown={(e) => {
+          // The close button is the only focusable element: keep Tab on it.
+          if (e.key === "Tab") {
+            e.preventDefault();
+            closeRef.current?.focus();
+          }
+        }}
         className="nova-glass w-full max-w-lg rounded-xl p-5 text-white shadow-2xl"
       >
         <div className="mb-3 flex items-center justify-between gap-4">

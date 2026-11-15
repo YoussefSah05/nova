@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createPlaybackClock } from "./playbackClock";
 import {
   HOLD_ACCELERATION,
+  MAX_HOLD_STEP_SEC,
   MAX_HOLD_STEP_SHARE,
   SEEK_COMMIT_DELAY_MS,
   SEEK_SETTLE_MS,
@@ -117,5 +118,14 @@ describe("useSeekPreview", () => {
     act(() => vi.advanceTimersByTime(SEEK_COMMIT_DELAY_MS));
     expect(hook.result.current.target).toBeNull();
     expect(seekTo).not.toHaveBeenCalled();
+  });
+
+  it("caps a held key's step while the duration is unknown", () => {
+    const { hook } = setup(0, 0);
+    act(() => hook.result.current.nudge(5));
+    for (let i = 0; i < 200; i++) act(() => hook.result.current.nudge(5, true));
+    const a = hook.result.current.target ?? 0;
+    act(() => hook.result.current.nudge(5, true));
+    expect((hook.result.current.target ?? 0) - a).toBeCloseTo(MAX_HOLD_STEP_SEC);
   });
 });

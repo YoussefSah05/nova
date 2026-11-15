@@ -87,4 +87,17 @@ describe("useHoldToSpeed", () => {
     expect(setSpeed).not.toHaveBeenCalled();
     expect(hook.result.current.end()).toBe(false);
   });
+
+  it("ignores a second start while engaged and keeps the original speed", () => {
+    const { hook, setSpeed } = setup(true, 1);
+    act(() => hook.result.current.start());
+    act(() => vi.advanceTimersByTime(HOLD_DELAY_MS));
+    act(() => hook.result.current.start());
+    act(() => vi.advanceTimersByTime(HOLD_DELAY_MS));
+    expect(setSpeed).toHaveBeenCalledTimes(1);
+    act(() => {
+      hook.result.current.end();
+    });
+    expect(setSpeed).toHaveBeenLastCalledWith(1);
+  });
 });

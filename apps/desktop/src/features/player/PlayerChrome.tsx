@@ -125,11 +125,15 @@ export function VolumeControl({
   muted,
   onToggleMute,
   onChange,
+  available = true,
 }: {
   volume: number;
   muted: boolean;
   onToggleMute: () => void;
   onChange: (v: number) => void;
+  /// False while the control bar is hidden: the slider may still hold focus
+  /// then, and must not take clicks over the video.
+  available?: boolean;
 }) {
   const displayed = muted ? 0 : volume;
   const Icon = muted || volume === 0 ? VolumeX : volume < 0.5 ? Volume1 : Volume2;
@@ -145,9 +149,11 @@ export function VolumeControl({
           "absolute bottom-full left-1/2 -translate-x-1/2 pb-2",
           "pointer-events-none translate-y-1 opacity-0",
           "transition-[opacity,transform] duration-150 ease-[var(--ease-exit)]",
-          "group-hover:pointer-events-auto group-hover:translate-y-0 group-hover:opacity-100",
-          "group-focus-within:pointer-events-auto group-focus-within:translate-y-0 group-focus-within:opacity-100",
-          "group-hover:duration-200 group-hover:ease-[var(--ease-enter)]"
+          available && [
+            "group-hover:pointer-events-auto group-hover:translate-y-0 group-hover:opacity-100",
+            "group-focus-within:pointer-events-auto group-focus-within:translate-y-0 group-focus-within:opacity-100",
+            "group-hover:duration-200 group-hover:ease-[var(--ease-enter)]",
+          ]
         )}
       >
         <div className="nova-glass flex items-center gap-2 rounded-full px-3 py-2">

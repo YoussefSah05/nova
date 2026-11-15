@@ -253,4 +253,17 @@ describe("usePlayerKeyboard", () => {
       cleanup();
     }
   });
+
+  it("ignores player keys while the shortcut sheet is open, except ?", () => {
+    const o = setup({ helpOpen: true });
+    for (const key of ["k", "f", "t", "5", "ArrowRight", "m"]) press(key);
+    expect(o.togglePlay).not.toHaveBeenCalled();
+    expect(o.toggleFullscreen).not.toHaveBeenCalled();
+    expect(o.setCinema).not.toHaveBeenCalled();
+    expect(o.seekTo).not.toHaveBeenCalled();
+    expect(o.seekStep).not.toHaveBeenCalled();
+    expect(o.toggleMute).not.toHaveBeenCalled();
+    press("?", document.body, { shiftKey: true });
+    expect(o.toggleHelp).toHaveBeenCalledOnce();
+  });
 });

@@ -87,6 +87,14 @@ export function usePlayerKeyboard({
         closeHelp();
         return;
       }
+      // The shortcut sheet is modal: only "?" (toggle) works behind it.
+      if (helpOpen) {
+        if (e.key === "?") {
+          e.preventDefault();
+          toggleHelp();
+        }
+        return;
+      }
       if (e.key === "Escape" && companionOpen) {
         e.preventDefault();
         closeCompanion();
