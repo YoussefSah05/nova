@@ -70,20 +70,116 @@ impl Vad {
 
     /// Speech probability of each 32 ms frame of 16 kHz mono `pcm`.
     pub fn probabilities(&self, pcm: &[f32]) -> Result<Vec<f32>, AlignError> {
+        let mut stream = VadStream::new();
+        stream.push(self, pcm)?;
+        stream.flush(self)?;
+        Ok(stream.probs)
+    }
+}
+
+/// Live speech detection: audio arrives in pieces of any size and each
+/// complete 32 ms frame is scored once, with the model's recurrent state and
+/// context carried across calls. Scoring a whole buffer in one call or in
+/// pieces gives the same probabilities.
+#[derive(Debug, Clone)]
+pub struct VadStream {
+    state: Array3<f32>,
+    context: Vec<f32>,
+    pending: Vec<f32>,
+    /// Consecutive frames scored as non-speech.
+    quiet: usize,
+    /// Probability of every frame scored so far, from the stream start.
+    pub probs: Vec<f32>,
+}
+
+/// Non-speech frames (~1 s) after which the recurrent state is reset.
+///
+/// Scored continuously for minutes, Silero's state drifts and can collapse:
+/// on a 5-minute programme it reported no speech at all after ~3.5 minutes
+/// while a fresh state still heard 16–20 s per 27 s window. A reset during
+/// a pause costs nothing on a healthy state, and a collapsed state reads as
+/// silence, so it is restored within a second.
+const RESET_AFTER_QUIET_FRAMES: usize = 31;
+
+impl Default for VadStream {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl VadStream {
+    pub fn new() -> Self {
+        Self {
+            state: Array3::<f32>::zeros((2, 1, 128)),
+            context: vec![0f32; CONTEXT],
+            pending: Vec::new(),
+            quiet: 0,
+            probs: Vec::new(),
+        }
+    }
+
+    /// Seconds of audio scored so far.
+    pub fn scored_sec(&self) -> f64 {
+        self.probs.len() as f64 * FRAME_SEC
+    }
+
+    /// Score the complete frames of `pcm` (a partial frame waits for more).
+    pub fn push(&mut self, vad: &Vad, pcm: &[f32]) -> Result<(), AlignError> {
+        self.pending.extend_from_slice(pcm);
+        let whole = self.pending.len() / FRAME * FRAME;
+        let frames: Vec<f32> = self.pending.drain(..whole).collect();
+        self.score(vad, &frames)
+    }
+
+    /// End of input: score the last partial frame, zero-padded.
+    pub fn flush(&mut self, vad: &Vad) -> Result<(), AlignError> {
+        let rest = std::mem::take(&mut self.pending);
+        self.score(vad, &rest)
+    }
+
+    /// Seconds of speech heard in `[from, to)` (seconds since the stream
+    /// start), among the frames scored so far.
+    pub fn speech_within(&self, from: f64, to: f64) -> f64 {
+        speech_within(
+            &speech_regions(&self.probs, &VadParams::default()),
+            from,
+            to,
+        )
+    }
+
+    /// The end of the latest utterance already followed by `silence_sec` of
+    /// silence, if any: the moment it is safe to finalise that utterance.
+    pub fn closed_utterance(&self, silence_sec: f64) -> Option<f64> {
+        let params = VadParams {
+            min_silence_sec: silence_sec,
+            ..Default::default()
+        };
+        let scored = self.scored_sec();
+        speech_regions(&self.probs, &params)
+            .into_iter()
+            .rev()
+            .find(|&(_, e)| scored - e >= silence_sec - 0.05)
+            .map(|(_, e)| e)
+    }
+
+    fn score(&mut self, vad: &Vad, pcm: &[f32]) -> Result<(), AlignError> {
         let infer = |e: ort::Error| AlignError::Inference(e.to_string());
-        let mut state = Array3::<f32>::zeros((2, 1, 128));
-        let mut context = vec![0f32; CONTEXT];
-        let mut probs = Vec::with_capacity(pcm.len() / FRAME + 1);
+        let (state, context, probs, quiet) = (
+            &mut self.state,
+            &mut self.context,
+            &mut self.probs,
+            &mut self.quiet,
+        );
+        let session = &vad.session;
         for chunk in pcm.chunks(FRAME) {
             let mut input = Vec::with_capacity(CONTEXT + FRAME);
-            input.extend_from_slice(&context);
+            input.extend_from_slice(context);
             input.extend_from_slice(chunk);
             input.resize(CONTEXT + FRAME, 0.0);
             context.copy_from_slice(&input[FRAME..]);
             let input = Array2::from_shape_vec((1, CONTEXT + FRAME), input)
                 .map_err(|e| AlignError::Inference(e.to_string()))?;
-            let outputs = self
-                .session
+            let outputs = session
                 .run(vec![
                     ("input", Value::from_array(input).map_err(infer)?.into_dyn()),
                     (
@@ -101,16 +197,27 @@ impl Vad {
             let p = outputs["output"]
                 .try_extract_tensor::<f32>()
                 .map_err(infer)?;
-            probs.push(p.iter().next().copied().unwrap_or(0.0));
+            let p = p.iter().next().copied().unwrap_or(0.0);
+            probs.push(p);
             let next = outputs["stateN"]
                 .try_extract_tensor::<f32>()
                 .map_err(infer)?;
-            state = next
+            *state = next
                 .to_owned()
                 .into_shape_with_order((2, 1, 128))
                 .map_err(|e| AlignError::Inference(e.to_string()))?;
+            *quiet = if p < VadParams::default().neg_threshold {
+                *quiet + 1
+            } else {
+                0
+            };
+            if *quiet >= RESET_AFTER_QUIET_FRAMES {
+                state.fill(0.0);
+                context.fill(0.0);
+                *quiet = 0;
+            }
         }
-        Ok(probs)
+        Ok(())
     }
 }
 
