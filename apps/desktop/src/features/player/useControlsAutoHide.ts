@@ -4,7 +4,7 @@
 
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 
-export const CONTROLS_HIDE_DELAY_MS = 2_800;
+export const CONTROLS_HIDE_DELAY_MS = 2_500;
 
 export function useControlsAutoHide({
   playing,

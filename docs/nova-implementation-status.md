@@ -8,6 +8,33 @@
 
 ## Bootstrap reconciliation — 2026-09-28
 
+### Player controls and gestures (frontend P2a) — 2026-11-15
+
+Changes to how the player's controls respond, all in the frontend. Thumbnails, chapters, track
+pickers and up-next are later slices.
+
+- **Seeking:** arrow keys, J/L and horizontal scroll move a pending target that the seek bar and
+  time label show at once. One seek is sent 300 ms after the presses stop (`useSeekPreview`). A
+  held key's step grows 5% per repeat, up to 10% of the duration. Shift+←/→ skip 10 s.
+- **New keys:** `[` `]` step the speed, `\` resets it, Shift+C opens the captions menu, `?` opens
+  a shortcut sheet and Esc closes the sheet first. T stays cinema mode. On live TV the seek keys
+  now do nothing; before, they showed the skip indicator without seeking.
+- **Shortcut registry:** `playerShortcuts.ts` lists every key. The sheet reads it, control
+  tooltips show the key ("Play (K)"), and a test checks that the key handler covers each entry.
+- **Wheel:** over the video, vertical scroll changes the volume (5% per 40 px) and horizontal
+  scroll seeks 5 s. Over the seek bar or the volume control, the stronger axis drives that
+  control. WebKit does not report trackpad momentum, so a flick keeps scrolling until it stops.
+- **Hold for speed:** pressing on the video for 400 ms plays at 2× until release. A hold is not
+  counted as a tap. Double tap still skips or toggles full screen.
+- **Feedback:** a short notice shows volume, mute, speed, caption mode and audio track changes
+  (1 s, 200 ms in, 150 ms out). The volume slider is a pill that fades in above its button,
+  without animating width. Clicking the time shows the time remaining. Controls now hide after
+  2.5 s instead of 2.8 s.
+- Tests: the key map (new keys, live rules, Escape order, registry coverage), seek coalescing,
+  clamping, acceleration and its cap, settling and cancel, the wheel accumulator, hold to speed,
+  notice timing and the time-remaining toggle.
+- Not verified here: how the gestures feel on a real trackpad and mouse wheel in the app window.
+
 ### Player structure and playback clock (frontend P1) — 2026-11-15
 
 The player re-rendered as a whole on every position report. The Rust side emits a full

@@ -6,6 +6,7 @@ import {
   useState,
   type ComponentProps,
   type PointerEvent as ReactPointerEvent,
+  type WheelEvent as ReactWheelEvent,
 } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { openNativePlayback, closeNativePlayback } from "./nativePlayback";
@@ -18,6 +19,7 @@ import {
   Clapperboard,
   ScrollText,
   Gauge,
+  Keyboard,
   Maximize,
   MonitorCog,
   Minimize,
@@ -57,6 +59,19 @@ import { LoadingBanner, NativePlaybackBackdrop } from "./PlayerStatus";
 import { LiveBar, PlaybackTimeLabel, SeekBar } from "./SeekBar";
 import { createPlaybackClock, usePlaybackClock, type PlaybackClock } from "./playbackClock";
 import { useControlsAutoHide } from "./useControlsAutoHide";
+import { useSeekPreview } from "./useSeekPreview";
+import { PlayerNotice } from "./PlayerNotice";
+import { usePlayerNotice } from "./usePlayerNotice";
+import { PlayerShortcutsSheet } from "./PlayerShortcutsSheet";
+import { SHORTCUT_HINT } from "./playerShortcuts";
+import {
+  HOLD_SPEED,
+  WHEEL_SEEK_SECONDS,
+  WHEEL_VOLUME_STEP,
+  createWheelAccumulator,
+  useHoldToSpeed,
+  type WheelZone,
+} from "./playerGestures";
 import { SKIP_SECONDS, usePlayerKeyboard } from "./usePlayerKeyboard";
 import {
   errorMessage,
@@ -105,6 +120,26 @@ const DOUBLE_TAP_WINDOW_MS = 280;
 const BUFFER_TARGET_SECONDS = 8;
 const USE_MPV_ENGINE = true;
 const SPEED_OPTIONS = [0.5, 0.75, 1, 1.25, 1.5, 2];
+
+const CAPTION_MODE_NOTICE: Record<CaptionMode, string> = {
+  off: "Captions off",
+  source: "Captions: source language",
+  translation: "Captions: translation",
+  dual: "Captions: source + translation",
+};
+
+function speedLabel(rate: number): string {
+  return Math.abs(rate - 1) < 0.01 ? "Normal speed" : `Speed ${rate}×`;
+}
+
+/// Index of the speed option closest to `rate`.
+function nearestSpeedIndex(rate: number): number {
+  let best = 0;
+  SPEED_OPTIONS.forEach((option, i) => {
+    if (Math.abs(option - rate) < Math.abs(SPEED_OPTIONS[best] - rate)) best = i;
+  });
+  return best;
+}
 
 // hls.js tuning notes:
 //  * `lowLatencyMode: false` - IPTV providers rarely ship LL-HLS playlists
@@ -222,6 +257,7 @@ export function PlayerModal({
     launchOptions?.translationTarget ?? "en"
   );
   const [captionMenuOpen, setCaptionMenuOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
   const [companionTab, setCompanionTab] = useState<CompanionTab | null>(null);
   const companionTriggerRef = useRef<HTMLButtonElement>(null);
   const companionOpen = companionTab !== null;
@@ -260,6 +296,7 @@ export function PlayerModal({
     qualityMenuOpen ||
     liveVariantMenuOpen ||
     speedMenuOpen ||
+    helpOpen ||
     companionOpen;
   const isPlayingNow = useCallback(
     () => (USE_MPV_ENGINE ? playing : !videoRef.current?.paused),
@@ -1260,6 +1297,60 @@ export function PlayerModal({
     window.setTimeout(() => setSkipIndicator(null), 600);
   }, []);
 
+  // -- Viewer feedback, keyboard seeking and speed --------------------------
+  const notice = usePlayerNotice();
+  const showNotice = notice.show;
+  const seekPreview = useSeekPreview({ clock, seekTo, enabled: !isLive, resetKey: mediaKey });
+  const { nudge: nudgeSeek, cancel: cancelSeekPreview } = seekPreview;
+
+  const setVolWithNotice = useCallback(
+    (next: number) => {
+      setVol(next);
+      showNotice(`Volume ${Math.round(Math.max(0, Math.min(1, next)) * 100)}%`);
+    },
+    [setVol, showNotice]
+  );
+  const toggleMuteWithNotice = useCallback(() => {
+    const nowMuted = USE_MPV_ENGINE ? !muted : !videoRef.current?.muted;
+    toggleMute();
+    showNotice(nowMuted ? "Muted" : "Sound on");
+  }, [muted, showNotice, toggleMute]);
+  const changeSpeedWithNotice = useCallback(
+    (next: number) => {
+      changeSpeed(next);
+      showNotice(speedLabel(next));
+    },
+    [changeSpeed, showNotice]
+  );
+  const stepSpeed = useCallback(
+    (dir: -1 | 1) => {
+      const index = nearestSpeedIndex(speed);
+      const next = SPEED_OPTIONS[Math.max(0, Math.min(SPEED_OPTIONS.length - 1, index + dir))];
+      changeSpeedWithNotice(next);
+    },
+    [changeSpeedWithNotice, speed]
+  );
+  const resetSpeed = useCallback(() => changeSpeedWithNotice(1), [changeSpeedWithNotice]);
+  const cycleCaptionMode = useCallback(
+    (update: (mode: CaptionMode) => CaptionMode) => {
+      const next = update(captionMode);
+      setCaptionMode(next);
+      showNotice(CAPTION_MODE_NOTICE[next]);
+    },
+    [captionMode, showNotice]
+  );
+  const selectAudioTrackWithNotice = useCallback(
+    (id: number) => {
+      selectAudioTrack(id);
+      const track = audioTracks.find((t) => t.id === id);
+      if (track) showNotice(`Audio: ${trackLabel(track)}`);
+    },
+    [audioTracks, selectAudioTrack, showNotice]
+  );
+  const openCaptionMenu = useCallback(() => setCaptionMenuOpen(true), []);
+  const toggleHelp = useCallback(() => setHelpOpen((open) => !open), []);
+  const closeHelp = useCallback(() => setHelpOpen(false), []);
+
   // -- Keyboard shortcuts -------------------------------------------------
   const getVolume = useCallback(
     () => (USE_MPV_ENGINE ? volume : (videoRef.current?.volume ?? 0)),
@@ -1272,11 +1363,11 @@ export function PlayerModal({
   usePlayerKeyboard({
     onClose,
     togglePlay,
-    seekBy,
+    seekStep: nudgeSeek,
     seekTo,
-    setVol,
+    setVol: setVolWithNotice,
     getVolume,
-    toggleMute,
+    toggleMute: toggleMuteWithNotice,
     toggleFullscreen,
     exitFullscreenIfActive,
     cinema,
@@ -1288,13 +1379,30 @@ export function PlayerModal({
     stepFrame,
     flashSkip,
     revealControls,
-    setCaptionMode,
+    setCaptionMode: cycleCaptionMode,
+    openCaptionMenu,
+    stepSpeed,
+    resetSpeed,
+    helpOpen,
+    toggleHelp,
+    closeHelp,
     isLive,
     getDuration,
     playing,
   });
 
-  // -- Surface interactions: single tap = play/pause, double tap = skip --
+  // -- Surface interactions -------------------------------------------------
+  // Single tap = play/pause, double tap = skip or fullscreen, press and hold =
+  // double speed until release.
+  const pointerDownRef = useRef(false);
+  const toggleOnReleaseRef = useRef(false);
+  const { start: startHold, end: endHold } = useHoldToSpeed({
+    enabled: !isLive && ready && playing,
+    getSpeed: () => speed,
+    setSpeed: changeSpeed,
+    onEngage: () => showNotice(`${HOLD_SPEED}× while held`),
+  });
+
   const onSurfacePointerDown = useCallback(
     (e: ReactPointerEvent<HTMLDivElement>) => {
       // Ignore clicks that originated on controls.
@@ -1309,11 +1417,14 @@ export function PlayerModal({
       if (last && now - last.t < DOUBLE_TAP_WINDOW_MS && Math.abs(last.x - x) < 60) {
         // Double tap - left third = -10, right third = +10, middle = fullscreen.
         lastTapRef.current = null;
+        toggleOnReleaseRef.current = false;
         const ratio = (x - e.currentTarget.getBoundingClientRect().left) / w;
         if (ratio < 0.35 && !isLive) {
+          cancelSeekPreview();
           seekBy(-SKIP_SECONDS);
           flashSkip(-1);
         } else if (ratio > 0.65 && !isLive) {
+          cancelSeekPreview();
           seekBy(SKIP_SECONDS);
           flashSkip(1);
         } else {
@@ -1322,13 +1433,64 @@ export function PlayerModal({
         return;
       }
       lastTapRef.current = { t: now, x };
+      pointerDownRef.current = true;
+      e.currentTarget.setPointerCapture?.(e.pointerId);
+      startHold();
       // Single-tap play/pause fires after the double-tap window expires so
-      // it doesn't race the skip gesture.
+      // it doesn't race the skip gesture. A press still held then is decided
+      // on release: a hold that engaged double speed is not a tap.
       window.setTimeout(() => {
-        if (lastTapRef.current?.t === now) togglePlay();
+        if (lastTapRef.current?.t !== now) return;
+        if (pointerDownRef.current) toggleOnReleaseRef.current = true;
+        else togglePlay();
       }, DOUBLE_TAP_WINDOW_MS);
     },
-    [flashSkip, isLive, revealControls, seekBy, toggleFullscreen, togglePlay]
+    [
+      cancelSeekPreview,
+      flashSkip,
+      isLive,
+      revealControls,
+      seekBy,
+      startHold,
+      toggleFullscreen,
+      togglePlay,
+    ]
+  );
+
+  const onSurfacePointerUp = useCallback(() => {
+    if (!pointerDownRef.current) return;
+    pointerDownRef.current = false;
+    const held = endHold();
+    const toggle = toggleOnReleaseRef.current;
+    toggleOnReleaseRef.current = false;
+    if (held) {
+      lastTapRef.current = null;
+      return;
+    }
+    if (toggle) togglePlay();
+  }, [endHold, togglePlay]);
+
+  // Scroll over the video changes the volume (vertical) or seeks
+  // (horizontal); over the seek bar it seeks and over the volume it changes
+  // the volume. Other controls ignore it.
+  const wheelRef = useRef(createWheelAccumulator());
+  const onSurfaceWheel = useCallback(
+    (e: ReactWheelEvent<HTMLDivElement>) => {
+      const target = e.target as HTMLElement;
+      const zone: WheelZone | null = target.closest("[data-seekbar]")
+        ? "seekbar"
+        : target.closest("[data-volume]")
+          ? "volume"
+          : target.closest("[data-controls]")
+            ? null
+            : "surface";
+      if (!zone) return;
+      const steps = wheelRef.current.add(zone, e.deltaX, e.deltaY, e.deltaMode);
+      if (steps.volume) setVolWithNotice(getVolume() + steps.volume * WHEEL_VOLUME_STEP);
+      if (steps.seek && !isLive) nudgeSeek(steps.seek * WHEEL_SEEK_SECONDS);
+      if (steps.volume || steps.seek) revealControls();
+    },
+    [getVolume, isLive, nudgeSeek, revealControls, setVolWithNotice]
   );
 
   // -- Derived display values ---------------------------------------------
@@ -1386,6 +1548,10 @@ export function PlayerModal({
           ref={videoRegionRef}
           className="relative min-w-0 flex-1 overflow-hidden"
           onPointerDown={onSurfacePointerDown}
+          onPointerUp={onSurfacePointerUp}
+          onPointerCancel={onSurfacePointerUp}
+          onLostPointerCapture={onSurfacePointerUp}
+          onWheel={onSurfaceWheel}
         >
           {USE_MPV_ENGINE ? (
             <NativePlaybackBackdrop
@@ -1501,6 +1667,9 @@ export function PlayerModal({
               {translatedCaptions.note}
             </div>
           )}
+
+          <PlayerNotice notice={notice.notice} />
+          <PlayerShortcutsSheet open={helpOpen} isLive={isLive} onClose={closeHelp} />
 
           {/* Skip indicator (+-10s) */}
           {skipIndicator && (
@@ -1621,11 +1790,22 @@ export function PlayerModal({
             {isLive ? (
               <LiveBar clock={clock} isAtLiveEdge={isAtLiveEdge} onJumpToLive={seekToLiveEdge} />
             ) : (
-              <SeekBar clock={clock} onSeek={seekTo} />
+              <SeekBar
+                clock={clock}
+                previewSec={seekPreview.target}
+                onSeek={(sec) => {
+                  cancelSeekPreview();
+                  seekTo(sec);
+                }}
+              />
             )}
 
             <div className="mt-2 flex flex-wrap items-center gap-2 text-white">
-              <IconButton onClick={togglePlay} label={playing ? "Pause" : "Play"}>
+              <IconButton
+                onClick={togglePlay}
+                label={playing ? "Pause" : "Play"}
+                shortcut={SHORTCUT_HINT.playPause}
+              >
                 {playing ? (
                   <Pause className="h-5 w-5 fill-current" />
                 ) : (
@@ -1635,10 +1815,18 @@ export function PlayerModal({
 
               {!isLive && (
                 <>
-                  <IconButton onClick={() => seekBy(-SKIP_SECONDS)} label="Back 10 seconds">
+                  <IconButton
+                    onClick={() => seekBy(-SKIP_SECONDS)}
+                    label="Back 10 seconds"
+                    shortcut={SHORTCUT_HINT.skipBack}
+                  >
                     <SkipBack className="h-5 w-5" />
                   </IconButton>
-                  <IconButton onClick={() => seekBy(SKIP_SECONDS)} label="Forward 10 seconds">
+                  <IconButton
+                    onClick={() => seekBy(SKIP_SECONDS)}
+                    label="Forward 10 seconds"
+                    shortcut={SHORTCUT_HINT.skipForward}
+                  >
                     <SkipForward className="h-5 w-5" />
                   </IconButton>
                 </>
@@ -1647,7 +1835,7 @@ export function PlayerModal({
               <VolumeControl
                 volume={volume}
                 muted={muted}
-                onToggleMute={toggleMute}
+                onToggleMute={toggleMuteWithNotice}
                 onChange={setVol}
               />
 
@@ -1658,7 +1846,7 @@ export function PlayerModal({
                     <span className="font-medium tracking-wide">LIVE</span>
                   </span>
                 ) : (
-                  <PlaybackTimeLabel clock={clock} />
+                  <PlaybackTimeLabel clock={clock} previewSec={seekPreview.target} />
                 )}
               </div>
 
@@ -1678,7 +1866,7 @@ export function PlayerModal({
                     label: trackLabel(t),
                     active: audioTrackId === t.id,
                   }))}
-                  onSelect={(key) => selectAudioTrack(Number(key))}
+                  onSelect={(key) => selectAudioTrackWithNotice(Number(key))}
                 />
               )}
 
@@ -1725,7 +1913,7 @@ export function PlayerModal({
                     label: rate === 1 ? "Normal" : `${rate}×`,
                     active: Math.abs(speed - rate) < 0.01,
                   }))}
-                  onSelect={(key) => changeSpeed(Number(key))}
+                  onSelect={(key) => changeSpeedWithNotice(Number(key))}
                 />
               )}
 
@@ -1768,20 +1956,35 @@ export function PlayerModal({
               <IconButton
                 onClick={() => setCinema((v) => !v)}
                 label={cinema ? "Exit cinema mode" : "Cinema mode"}
+                shortcut={SHORTCUT_HINT.cinema}
                 active={cinema}
               >
                 <Clapperboard className="h-5 w-5" />
               </IconButton>
 
               {pipSupported && (
-                <IconButton onClick={togglePip} label="Picture in Picture" active={pipActive}>
+                <IconButton
+                  onClick={togglePip}
+                  label="Picture in Picture"
+                  shortcut={SHORTCUT_HINT.pip}
+                  active={pipActive}
+                >
                   <PictureInPicture className="h-5 w-5" />
                 </IconButton>
               )}
               {USE_MPV_ENGINE && <AirPlayButton slotRef={airplay.buttonRef} />}
               <IconButton
+                onClick={toggleHelp}
+                label="Keyboard shortcuts"
+                shortcut={SHORTCUT_HINT.help}
+                active={helpOpen}
+              >
+                <Keyboard className="h-5 w-5" />
+              </IconButton>
+              <IconButton
                 onClick={toggleFullscreen}
                 label={isFullscreen ? "Exit fullscreen" : "Fullscreen"}
+                shortcut={SHORTCUT_HINT.fullscreen}
               >
                 {isFullscreen ? <Minimize className="h-5 w-5" /> : <Maximize className="h-5 w-5" />}
               </IconButton>
@@ -1825,6 +2028,17 @@ export function PlayerModal({
           0%   { opacity: 0; transform: translateY(-50%) scale(0.7); }
           25%  { opacity: 1; transform: translateY(-50%) scale(1.05); }
           100% { opacity: 0; transform: translateY(-50%) scale(1); }
+        }
+        @keyframes nova-notice-in {
+          from { opacity: 0; transform: translateY(-6px); }
+          to   { opacity: 1; transform: translateY(0); }
+        }
+        @keyframes nova-notice-out {
+          from { opacity: 1; transform: translateY(0); }
+          to   { opacity: 0; transform: translateY(-4px); }
+        }
+        @media (prefers-reduced-motion: reduce) {
+          [class*="nova-notice-"] { animation-duration: 1ms !important; }
         }
       `}</style>
     </div>

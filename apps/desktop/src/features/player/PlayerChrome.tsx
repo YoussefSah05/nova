@@ -19,11 +19,14 @@ export function IconButton({
   onClick,
   label,
   active = false,
+  shortcut,
 }: {
   children: ReactNode;
   onClick: () => void;
   label: string;
   active?: boolean;
+  /// Key shown in the tooltip, e.g. "K" gives "Play (K)".
+  shortcut?: string;
 }) {
   return (
     <TooltipProvider delayDuration={300} disableHoverableContent>
@@ -32,6 +35,7 @@ export function IconButton({
           <button
             onClick={onClick}
             aria-label={label}
+            aria-keyshortcuts={shortcut}
             className={cn(
               "flex h-9 w-9 items-center justify-center rounded-full text-white/85",
               "transition-all hover:bg-white/15 hover:text-white hover:scale-105 active:scale-95",
@@ -42,7 +46,7 @@ export function IconButton({
             {children}
           </button>
         </TooltipTrigger>
-        <TooltipContent>{label}</TooltipContent>
+        <TooltipContent>{shortcut ? `${label} (${shortcut})` : label}</TooltipContent>
       </Tooltip>
     </TooltipProvider>
   );
@@ -113,6 +117,9 @@ export function ChromeMenu({
   );
 }
 
+/// Speaker button with a volume slider that rises above it on hover or focus.
+/// The slider floats over the video (opacity and transform only), so showing
+/// it never moves the rest of the control bar.
 export function VolumeControl({
   volume,
   muted,
@@ -128,19 +135,34 @@ export function VolumeControl({
   const Icon = muted || volume === 0 ? VolumeX : volume < 0.5 ? Volume1 : Volume2;
 
   return (
-    <div className="group flex items-center">
-      <IconButton onClick={onToggleMute} label={muted ? "Unmute" : "Mute"}>
+    <div className="group relative flex items-center" data-volume>
+      <IconButton onClick={onToggleMute} label={muted ? "Unmute" : "Mute"} shortcut="M">
         <Icon className="h-5 w-5" />
       </IconButton>
-      <div className="ml-1 w-0 overflow-hidden transition-[width] duration-200 group-hover:w-24 group-focus-within:w-24">
-        <Slider
-          value={[displayed * 100]}
-          max={100}
-          step={1}
-          onValueChange={(v) => onChange(v[0] / 100)}
-          className="w-24"
-          aria-label="Volume"
-        />
+      {/* The bottom padding bridges the gap so the pointer can travel up. */}
+      <div
+        className={cn(
+          "absolute bottom-full left-1/2 -translate-x-1/2 pb-2",
+          "pointer-events-none translate-y-1 opacity-0",
+          "transition-[opacity,transform] duration-150 ease-[var(--ease-exit)]",
+          "group-hover:pointer-events-auto group-hover:translate-y-0 group-hover:opacity-100",
+          "group-focus-within:pointer-events-auto group-focus-within:translate-y-0 group-focus-within:opacity-100",
+          "group-hover:duration-200 group-hover:ease-[var(--ease-enter)]"
+        )}
+      >
+        <div className="nova-glass flex items-center gap-2 rounded-full px-3 py-2">
+          <Slider
+            value={[displayed * 100]}
+            max={100}
+            step={1}
+            onValueChange={(v) => onChange(v[0] / 100)}
+            className="w-24"
+            aria-label="Volume"
+          />
+          <span className="w-8 text-right text-[11px] tabular-nums text-white/75">
+            {Math.round(displayed * 100)}
+          </span>
+        </div>
       </div>
     </div>
   );

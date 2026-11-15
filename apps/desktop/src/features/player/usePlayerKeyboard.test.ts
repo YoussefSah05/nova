@@ -1,4 +1,4 @@
-import { renderHook } from "@testing-library/react";
+import { cleanup, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { CaptionMode } from "./CaptionOverlay";
@@ -9,12 +9,13 @@ import {
   usePlayerKeyboard,
   type PlayerKeyboardOptions,
 } from "./usePlayerKeyboard";
+import { PLAYER_SHORTCUTS, type ShortcutId } from "./playerShortcuts";
 
 function setup(overrides: Partial<PlayerKeyboardOptions> = {}) {
   const options: PlayerKeyboardOptions = {
     onClose: vi.fn(),
     togglePlay: vi.fn(),
-    seekBy: vi.fn(),
+    seekStep: vi.fn(),
     seekTo: vi.fn(),
     setVol: vi.fn(),
     getVolume: () => 0.5,
@@ -31,6 +32,12 @@ function setup(overrides: Partial<PlayerKeyboardOptions> = {}) {
     flashSkip: vi.fn(),
     revealControls: vi.fn(),
     setCaptionMode: vi.fn(),
+    openCaptionMenu: vi.fn(),
+    stepSpeed: vi.fn(),
+    resetSpeed: vi.fn(),
+    helpOpen: false,
+    toggleHelp: vi.fn(),
+    closeHelp: vi.fn(),
     isLive: false,
     getDuration: () => 600,
     playing: true,
@@ -40,8 +47,8 @@ function setup(overrides: Partial<PlayerKeyboardOptions> = {}) {
   return options;
 }
 
-function press(key: string, target: EventTarget = document.body) {
-  const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+function press(key: string, target: EventTarget = document.body, init: KeyboardEventInit = {}) {
+  const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init });
   target.dispatchEvent(event);
   return event;
 }
@@ -61,10 +68,10 @@ describe("usePlayerKeyboard", () => {
     press("ArrowRight");
     press("j");
     press("L");
-    expect(o.seekBy).toHaveBeenNthCalledWith(1, -ARROW_SECONDS);
-    expect(o.seekBy).toHaveBeenNthCalledWith(2, ARROW_SECONDS);
-    expect(o.seekBy).toHaveBeenNthCalledWith(3, -SKIP_SECONDS);
-    expect(o.seekBy).toHaveBeenNthCalledWith(4, SKIP_SECONDS);
+    expect(o.seekStep).toHaveBeenNthCalledWith(1, -ARROW_SECONDS, false);
+    expect(o.seekStep).toHaveBeenNthCalledWith(2, ARROW_SECONDS, false);
+    expect(o.seekStep).toHaveBeenNthCalledWith(3, -SKIP_SECONDS, false);
+    expect(o.seekStep).toHaveBeenNthCalledWith(4, SKIP_SECONDS, false);
     expect(o.flashSkip).toHaveBeenCalledTimes(4);
 
     press("ArrowUp");
@@ -155,7 +162,7 @@ describe("usePlayerKeyboard", () => {
     press(" ", button);
     press("ArrowLeft", button);
     expect(o.togglePlay).not.toHaveBeenCalled();
-    expect(o.seekBy).not.toHaveBeenCalled();
+    expect(o.seekStep).not.toHaveBeenCalled();
 
     press("m", button);
     expect(o.toggleMute).toHaveBeenCalledOnce();
@@ -167,5 +174,83 @@ describe("usePlayerKeyboard", () => {
     event.preventDefault();
     document.body.dispatchEvent(event);
     expect(o.togglePlay).not.toHaveBeenCalled();
+  });
+
+  it("skips 10 seconds with Shift and passes key repeat through", () => {
+    const o = setup();
+    press("ArrowLeft", document.body, { shiftKey: true });
+    press("ArrowRight", document.body, { shiftKey: true, repeat: true });
+    expect(o.seekStep).toHaveBeenNthCalledWith(1, -SKIP_SECONDS, false);
+    expect(o.seekStep).toHaveBeenNthCalledWith(2, SKIP_SECONDS, true);
+  });
+
+  it("doesn't seek or change speed on live", () => {
+    const o = setup({ isLive: true });
+    for (const key of ["ArrowLeft", "ArrowRight", "j", "l", "[", "]", "\\"]) press(key);
+    expect(o.seekStep).not.toHaveBeenCalled();
+    expect(o.flashSkip).not.toHaveBeenCalled();
+    expect(o.stepSpeed).not.toHaveBeenCalled();
+    expect(o.resetSpeed).not.toHaveBeenCalled();
+  });
+
+  it("steps and resets the speed", () => {
+    const o = setup();
+    press("[");
+    press("]");
+    press("\\");
+    expect(o.stepSpeed).toHaveBeenNthCalledWith(1, -1);
+    expect(o.stepSpeed).toHaveBeenNthCalledWith(2, 1);
+    expect(o.resetSpeed).toHaveBeenCalledOnce();
+  });
+
+  it("opens the captions menu on Shift+C instead of cycling, live too", () => {
+    const live = setup({ isLive: true });
+    press("C", document.body, { shiftKey: true });
+    expect(live.openCaptionMenu).toHaveBeenCalledOnce();
+    expect(live.setCaptionMode).not.toHaveBeenCalled();
+  });
+
+  it("toggles the shortcut sheet on ?", () => {
+    const o = setup();
+    expect(press("?", document.body, { shiftKey: true }).defaultPrevented).toBe(true);
+    expect(o.toggleHelp).toHaveBeenCalledOnce();
+  });
+
+  it("closes the shortcut sheet first on Escape", () => {
+    const o = setup({ helpOpen: true, companionOpen: true, cinema: true });
+    expect(press("Escape").defaultPrevented).toBe(true);
+    expect(o.closeHelp).toHaveBeenCalledOnce();
+    expect(o.closeCompanion).not.toHaveBeenCalled();
+    expect(o.setCinema).not.toHaveBeenCalled();
+  });
+
+  it("handles every shortcut the help sheet lists", async () => {
+    // One key per entry, and the option it must reach.
+    const cases: Record<ShortcutId, [string, KeyboardEventInit, keyof PlayerKeyboardOptions]> = {
+      playPause: ["k", {}, "togglePlay"],
+      seek: ["ArrowRight", {}, "seekStep"],
+      skip: ["l", {}, "seekStep"],
+      jump: ["5", {}, "seekTo"],
+      frame: [".", {}, "stepFrame"],
+      speed: ["]", {}, "stepSpeed"],
+      speedReset: ["\\", {}, "resetSpeed"],
+      volume: ["ArrowUp", {}, "setVol"],
+      mute: ["m", {}, "toggleMute"],
+      captions: ["c", {}, "setCaptionMode"],
+      captionsMenu: ["C", { shiftKey: true }, "openCaptionMenu"],
+      cinema: ["t", {}, "setCinema"],
+      fullscreen: ["f", {}, "toggleFullscreen"],
+      pip: ["p", {}, "togglePip"],
+      help: ["?", { shiftKey: true }, "toggleHelp"],
+      back: ["Escape", {}, "onClose"],
+    };
+    expect(Object.keys(cases).sort()).toEqual(PLAYER_SHORTCUTS.map((s) => s.id).sort());
+    for (const shortcut of PLAYER_SHORTCUTS) {
+      const [key, init, option] = cases[shortcut.id];
+      const o = setup({ playing: false });
+      press(key, document.body, init);
+      await vi.waitFor(() => expect(o[option]).toHaveBeenCalled());
+      cleanup();
+    }
   });
 });

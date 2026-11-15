@@ -13,7 +13,8 @@ const CAPTION_MODES: CaptionMode[] = ["off", "source", "translation", "dual"];
 export interface PlayerKeyboardOptions {
   onClose: () => void;
   togglePlay: () => void;
-  seekBy: (deltaSec: number) => void;
+  /// Move the pending seek target; `repeat` is a held key's auto-repeat.
+  seekStep: (deltaSec: number, repeat: boolean) => void;
   seekTo: (sec: number) => void;
   setVol: (volume: number) => void;
   /// Current volume (0–1) at the moment a key is pressed.
@@ -32,6 +33,13 @@ export interface PlayerKeyboardOptions {
   flashSkip: (dir: -1 | 1) => void;
   revealControls: () => void;
   setCaptionMode: (update: (mode: CaptionMode) => CaptionMode) => void;
+  openCaptionMenu: () => void;
+  /// One step slower (-1) or faster (1) through the speed options.
+  stepSpeed: (dir: -1 | 1) => void;
+  resetSpeed: () => void;
+  helpOpen: boolean;
+  toggleHelp: () => void;
+  closeHelp: () => void;
   isLive: boolean;
   /// Duration in seconds at the moment a key is pressed (0 or NaN if unknown).
   getDuration: () => number | undefined;
@@ -41,7 +49,7 @@ export interface PlayerKeyboardOptions {
 export function usePlayerKeyboard({
   onClose,
   togglePlay,
-  seekBy,
+  seekStep,
   seekTo,
   setVol,
   getVolume,
@@ -58,6 +66,12 @@ export function usePlayerKeyboard({
   flashSkip,
   revealControls,
   setCaptionMode,
+  openCaptionMenu,
+  stepSpeed,
+  resetSpeed,
+  helpOpen,
+  toggleHelp,
+  closeHelp,
   isLive,
   getDuration,
   playing,
@@ -68,6 +82,11 @@ export function usePlayerKeyboard({
       // today but easy to add later).
       const target = e.target as HTMLElement | null;
       if (e.defaultPrevented) return;
+      if (e.key === "Escape" && helpOpen) {
+        e.preventDefault();
+        closeHelp();
+        return;
+      }
       if (e.key === "Escape" && companionOpen) {
         e.preventDefault();
         closeCompanion();
@@ -100,27 +119,46 @@ export function usePlayerKeyboard({
           return;
         case "ArrowLeft":
           e.preventDefault();
-          seekBy(-ARROW_SECONDS);
+          if (isLive) return;
+          seekStep(-(e.shiftKey ? SKIP_SECONDS : ARROW_SECONDS), e.repeat);
           flashSkip(-1);
           revealControls();
           return;
         case "ArrowRight":
           e.preventDefault();
-          seekBy(ARROW_SECONDS);
+          if (isLive) return;
+          seekStep(e.shiftKey ? SKIP_SECONDS : ARROW_SECONDS, e.repeat);
           flashSkip(1);
           revealControls();
           return;
         case "j":
         case "J":
-          seekBy(-SKIP_SECONDS);
+          if (isLive) return;
+          seekStep(-SKIP_SECONDS, e.repeat);
           flashSkip(-1);
           revealControls();
           return;
         case "l":
         case "L":
-          seekBy(SKIP_SECONDS);
+          if (isLive) return;
+          seekStep(SKIP_SECONDS, e.repeat);
           flashSkip(1);
           revealControls();
+          return;
+        case "[":
+        case "]":
+          if (isLive) return;
+          stepSpeed(e.key === "[" ? -1 : 1);
+          revealControls();
+          return;
+        case "\\":
+          if (isLive) return;
+          resetSpeed();
+          revealControls();
+          return;
+        case "?":
+          e.preventDefault();
+          toggleHelp();
           return;
         case "ArrowUp":
           e.preventDefault();
@@ -143,6 +181,11 @@ export function usePlayerKeyboard({
           return;
         case "c":
         case "C": {
+          if (e.shiftKey) {
+            openCaptionMenu();
+            revealControls();
+            return;
+          }
           if (isLive) return;
           setCaptionMode(
             (mode) => CAPTION_MODES[(CAPTION_MODES.indexOf(mode) + 1) % CAPTION_MODES.length]
@@ -189,7 +232,7 @@ export function usePlayerKeyboard({
   }, [
     onClose,
     togglePlay,
-    seekBy,
+    seekStep,
     seekTo,
     setVol,
     getVolume,
@@ -206,6 +249,12 @@ export function usePlayerKeyboard({
     flashSkip,
     revealControls,
     setCaptionMode,
+    openCaptionMenu,
+    stepSpeed,
+    resetSpeed,
+    helpOpen,
+    toggleHelp,
+    closeHelp,
     isLive,
     getDuration,
     playing,

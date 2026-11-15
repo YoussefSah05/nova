@@ -21,18 +21,26 @@ const wholeSeconds = (t: PlaybackTime) => Math.floor(t.positionSec);
 export function SeekBar({
   clock,
   onSeek,
+  previewSec = null,
 }: {
   clock: PlaybackClock;
   onSeek: (sec: number) => void;
+  /// A keyboard or wheel seek target to show in place of the playhead.
+  previewSec?: number | null;
 }) {
-  const progress = usePlaybackClock(clock, progressPct);
+  const playhead = usePlaybackClock(clock, progressPct);
   const buffered = usePlaybackClock(clock, bufferedPct);
   const durationSec = usePlaybackClock(clock, duration);
   const [hoverPct, setHoverPct] = useState<number | null>(null);
   const previewTime = hoverPct != null && durationSec > 0 ? hoverPct * durationSec : null;
+  const progress =
+    previewSec != null && durationSec > 0
+      ? Math.min(100, (previewSec / durationSec) * 100)
+      : playhead;
 
   return (
     <div
+      data-seekbar
       className="group relative py-1.5"
       onPointerMove={(e) => {
         const r = e.currentTarget.getBoundingClientRect();
@@ -106,15 +114,33 @@ export function LiveBar({
   );
 }
 
-/// "1:23 / 45:00". Renders once per displayed second, not per position report.
-export function PlaybackTimeLabel({ clock }: { clock: PlaybackClock }) {
-  const seconds = usePlaybackClock(clock, wholeSeconds);
+/// "1:23 / 45:00", or "-43:37 / 45:00" after a click. Renders once per
+/// displayed second, not per position report.
+export function PlaybackTimeLabel({
+  clock,
+  previewSec = null,
+}: {
+  clock: PlaybackClock;
+  previewSec?: number | null;
+}) {
+  const playheadSeconds = usePlaybackClock(clock, wholeSeconds);
   const durationSec = usePlaybackClock(clock, duration);
+  const [remaining, setRemaining] = useState(false);
+  const seconds = previewSec != null ? Math.floor(previewSec) : playheadSeconds;
+  const shown = remaining && durationSec > 0 ? Math.max(0, durationSec - seconds) : seconds;
   return (
-    <>
-      <span>{formatTime(seconds)}</span>
+    <button
+      type="button"
+      onClick={() => setRemaining((r) => !r)}
+      aria-label={remaining ? "Show elapsed time" : "Show time remaining"}
+      className="rounded px-1 tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      <span>
+        {remaining && durationSec > 0 ? "-" : ""}
+        {formatTime(shown)}
+      </span>
       <span className="text-white/40"> / </span>
       <span className="text-white/65">{formatTime(durationSec)}</span>
-    </>
+    </button>
   );
 }
