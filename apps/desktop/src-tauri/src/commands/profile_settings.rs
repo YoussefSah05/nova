@@ -23,9 +23,14 @@ const MAX_CREDENTIAL_BYTES: usize = 1024;
 
 /// What the webview may see: every setting except the credential itself.
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(export, export_to = "../../src/types/generated/"))]
 #[serde(rename_all = "camelCase")]
 pub struct ProfileSettingsView {
+    // Core bindings are generated in nova-core's own test target. The frontend
+    // composes that generated base with this generated credential-status view.
     #[serde(flatten)]
+    #[cfg_attr(test, ts(skip))]
     pub settings: ProfileSettings,
     pub tmdb_credential_configured: bool,
     /// Last 4 characters, so the user can tell which token is saved.
@@ -89,9 +94,12 @@ pub async fn set_profile_settings(
     let pool = require_profile_pool(&profile_id, &state).await?;
     let repo = ProfileSettingsRepository::new(&pool);
     let stored = repo.get().await?;
-    repo.set(&merge_for_save(&stored, settings))
-        .await
-        .map_err(Into::into)
+    let settings = merge_for_save(&stored, settings);
+    repo.set(&settings).await?;
+    if stored.generate_seek_previews && !settings.generate_seek_previews {
+        state.seek_thumbnails.stop_for_pool(&pool).await;
+    }
+    Ok(())
 }
 
 /// Save (or replace) the TMDB credential. It is never returned to the webview.

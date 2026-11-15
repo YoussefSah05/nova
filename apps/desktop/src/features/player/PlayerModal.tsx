@@ -39,8 +39,8 @@ import { useProfileSettings } from "@/features/settings/useProfileSettings";
 import { CaptionOverlay, type CaptionMode, type Cue } from "./CaptionOverlay";
 import { CaptionButton } from "./CaptionPicker";
 import { PlayerSyncMenu } from "./PlayerSyncMenu";
-import { SkipChapterButton, UpNextCard } from "./UpNextCard";
-import { useNextEpisode } from "./useNextEpisode";
+import { PlayerActions, SkipChapterButton, UpNextCard } from "./UpNextCard";
+import { useEpisodeAdvance, useNextEpisode } from "./useNextEpisode";
 import { useChannelZap } from "./liveChannelMedia";
 import { formatDelay, stepDelay, subtitleTrackLabel } from "./subtitleSync";
 import { PlayerCompanion, type CompanionTab } from "./PlayerCompanion";
@@ -66,7 +66,7 @@ import { createPlaybackClock, usePlaybackClock, type PlaybackClock } from "./pla
 import { useControlsAutoHide } from "./useControlsAutoHide";
 import { useSeekPreview } from "./useSeekPreview";
 import { ThumbnailSeekBar } from "./ThumbnailSeekBar";
-import { PlayerNotice } from "./PlayerNotice";
+import { ChannelSwitchError, PlayerNotice } from "./PlayerNotice";
 import { usePlayerNotice } from "./usePlayerNotice";
 import { PlayerShortcutsSheet } from "./PlayerShortcutsSheet";
 import { SHORTCUT_HINT } from "./playerShortcuts";
@@ -213,6 +213,7 @@ export function PlayerModal({
   const [resolved, setResolved] = useState<ResolvedStream | null>(null);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [channelError, setChannelError] = useState<{ key: string; message: string } | null>(null);
 
   const [playing, setPlaying] = useState(false);
   const [buffering, setBuffering] = useState(true);
@@ -490,6 +491,8 @@ export function PlayerModal({
     setNativeToken(null);
     setNativeEmbedded(false);
     setHasPainted(false);
+    clock.set({ positionSec: 0, durationSec: 0, bufferedEndSec: 0 });
+    setChapters([]);
     setResolved(null);
     setReady(false);
     setBuffering(true);
@@ -529,7 +532,7 @@ export function PlayerModal({
     return () => {
       cancelled = true;
     };
-  }, [profileId, media.kind, media.id, media.title, media.startSec, reopenNonce]);
+  }, [profileId, media.kind, media.id, media.title, media.startSec, reopenNonce, clock]);
 
   // Tear the libmpv session down only when the player actually closes — not on
   // every content switch (those reuse the session). Uses the ref so the latest
@@ -675,6 +678,8 @@ export function PlayerModal({
 
     let cancelled = false;
     let activeToken: string | null = null;
+    clock.set({ positionSec: 0, durationSec: 0, bufferedEndSec: 0 });
+    setChapters([]);
     setResolved(null);
     setReady(false);
     setBuffering(true);
@@ -708,7 +713,7 @@ export function PlayerModal({
         void invoke("stop_playback", { token: activeToken }).catch(() => undefined);
       }
     };
-  }, [profileId, media.kind, media.id, activeRouteOverride]);
+  }, [profileId, media.kind, media.id, activeRouteOverride, clock]);
 
   const requestPlaybackFallback = useCallback(
     (reason: string): boolean => {
@@ -1399,18 +1404,21 @@ export function PlayerModal({
 
   // -- Up next, chapter skips and channel switching -------------------------
   const nextEpisode = useNextEpisode(profileId, media.kind, media.id);
-  const playNextEpisode = useMemo(
-    () =>
-      nextEpisode
-        ? () => onPlayMediaRef.current?.(episodeToMedia(nextEpisode, media.posterUrl, media.title))
-        : undefined,
-    [media.posterUrl, media.title, nextEpisode]
+  const playNextEpisode = useEpisodeAdvance(
+    mediaKey,
+    nextEpisode && onPlayMedia
+      ? () => {
+          cancelSeekPreview();
+          onPlayMediaRef.current?.(episodeToMedia(nextEpisode, media.posterUrl, media.title));
+        }
+      : undefined
   );
   const { zap: zapChannel } = useChannelZap({
     profileId,
     sourceId: sourceId ?? null,
     media,
     onPlay: onPlayMedia,
+    onError: (message) => setChannelError({ key: mediaKey, message }),
   });
 
   // -- File subtitles and sync ----------------------------------------------
@@ -1673,6 +1681,8 @@ export function PlayerModal({
   return (
     <div
       ref={containerRef}
+      data-player-surface
+      tabIndex={-1}
       className={cn(
         "nova-native-player-shell fixed inset-0 z-50 flex flex-col select-none",
         USE_MPV_ENGINE && nativeEmbedded ? "bg-transparent" : "bg-background",
@@ -1680,6 +1690,7 @@ export function PlayerModal({
         !controlsVisible && playing && "cursor-none"
       )}
       onPointerMove={revealControls}
+      onFocusCapture={revealControls}
     >
       <div className="flex min-h-0 flex-1">
         <div
@@ -1808,23 +1819,33 @@ export function PlayerModal({
           )}
 
           <PlayerNotice notice={notice.notice} />
-          {!isLive && (
-            <SkipChapterButton
-              clock={clock}
-              chapters={chapters}
-              controlsVisible={controlsVisible}
-              onSkip={seekToNow}
+          {channelError?.key === mediaKey && (
+            <ChannelSwitchError
+              message={channelError.message}
+              onDismiss={() => setChannelError(null)}
             />
           )}
-          {media.kind === "episode" && playNextEpisode && (
-            <UpNextCard
-              clock={clock}
-              chapters={chapters}
-              next={nextEpisode}
-              onPlay={playNextEpisode}
-              resetKey={mediaKey}
-            />
-          )}
+          <PlayerActions>
+            {!isLive && (
+              <SkipChapterButton
+                key={`skip:${mediaKey}`}
+                clock={clock}
+                chapters={chapters}
+                controlsVisible={controlsVisible}
+                onSkip={seekToNow}
+              />
+            )}
+            {media.kind === "episode" && playNextEpisode && (
+              <UpNextCard
+                key={`up-next:${mediaKey}`}
+                clock={clock}
+                chapters={chapters}
+                next={nextEpisode}
+                onPlay={playNextEpisode}
+                resetKey={mediaKey}
+              />
+            )}
+          </PlayerActions>
           <PlayerShortcutsSheet open={helpOpen} isLive={isLive} onClose={closeHelp} />
 
           {/* Skip indicator (+-10s) */}

@@ -64,13 +64,32 @@ mod tests {
         // Unset → defaults (autoplay on).
         let def = repo.get().await.unwrap();
         assert!(def.autoplay_next);
+        assert!(!def.generate_seek_previews);
         assert_eq!(def.default_caption_mode, "off");
 
         let mut s = def.clone();
         s.autoplay_next = false;
+        s.generate_seek_previews = true;
         s.default_caption_mode = "source".to_string();
         s.preferred_audio_lang = Some("fr".to_string());
         repo.set(&s).await.unwrap();
         assert_eq!(repo.get().await.unwrap(), s);
+    }
+
+    #[tokio::test]
+    async fn old_settings_keep_other_preferences_but_do_not_opt_in_to_preview_connections() {
+        let dir = tempfile::tempdir().unwrap();
+        let pool = init_profile_db(dir.path().join("p.db").to_str().unwrap())
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO profile_settings(key,value) VALUES ('viewing', ?)")
+            .bind(r#"{"autoplayNext":false,"accentColor":"blue"}"#)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let settings = ProfileSettingsRepository::new(&pool).get().await.unwrap();
+        assert!(!settings.generate_seek_previews);
+        assert!(!settings.autoplay_next);
+        assert_eq!(settings.accent_color, "blue");
     }
 }

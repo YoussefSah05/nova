@@ -50,7 +50,8 @@ describe("up next timing", () => {
     expect(upNextLeadSec(12 * 60)).toBe(20);
     expect(upNextLeadSec(30 * 60)).toBe(30);
     expect(upNextLeadSec(60 * 60)).toBe(40);
-    expect(upNextStartSec(5 * 60, [])).toBeNull();
+    for (const duration of [0, NaN, Infinity, 5 * 60])
+      expect(upNextStartSec(duration, [])).toBeNull();
     expect(upNextStartSec(3_600, [])).toBe(3_560);
   });
 
@@ -100,6 +101,28 @@ describe("UpNextCard", () => {
       <UpNextCard clock={clock} chapters={chapters} next={episode} onPlay={onPlay} resetKey="b" />
     );
     expect(screen.getByRole("region", { name: "Up next" })).toBeInTheDocument();
+  });
+  it("returns focus to the player surface on dismissal and hides without a next episode", () => {
+    const clock = createPlaybackClock({ positionSec: 2_510, durationSec: 2_700 });
+    const { rerender } = render(
+      <div data-player-surface tabIndex={-1} data-testid="surface">
+        <UpNextCard
+          clock={clock}
+          chapters={chapters}
+          next={episode}
+          onPlay={vi.fn()}
+          resetKey="a"
+        />
+      </div>
+    );
+    const dismiss = screen.getByRole("button", { name: "Dismiss up next" });
+    dismiss.focus();
+    fireEvent.click(dismiss);
+    expect(screen.getByTestId("surface")).toHaveFocus();
+    rerender(
+      <UpNextCard clock={clock} chapters={chapters} next={null} onPlay={vi.fn()} resetKey="b" />
+    );
+    expect(screen.queryByRole("region", { name: "Up next" })).toBeNull();
   });
 });
 
@@ -169,5 +192,63 @@ describe("useChannelZap", () => {
       "resolve_live_channel",
       expect.objectContaining({ channelKey: "k1" })
     );
+  });
+});
+
+describe("transient player focus", () => {
+  it("dismisses focused up-next with Escape and restores focus when seeking removes it", () => {
+    const clock = createPlaybackClock({ positionSec: 2510, durationSec: 2700 });
+    const { rerender } = render(
+      <div data-player-surface tabIndex={-1} data-testid="surface">
+        <UpNextCard
+          clock={clock}
+          chapters={chapters}
+          next={episode}
+          onPlay={vi.fn()}
+          resetKey="a"
+        />
+      </div>
+    );
+    const button = screen.getByRole("button", { name: "Play now" });
+    act(() => button.focus());
+    fireEvent.keyDown(button, { key: "Escape" });
+    expect(screen.queryByRole("region", { name: "Up next" })).toBeNull();
+    expect(screen.getByTestId("surface")).toHaveFocus();
+    rerender(
+      <div data-player-surface tabIndex={-1} data-testid="surface">
+        <UpNextCard
+          clock={clock}
+          chapters={chapters}
+          next={episode}
+          onPlay={vi.fn()}
+          resetKey="b"
+        />
+      </div>
+    );
+    act(() => screen.getByRole("button", { name: "Play now" }).focus());
+    act(() => clock.set({ positionSec: 100 }));
+    expect(screen.getByTestId("surface")).toHaveFocus();
+  });
+
+  it("keeps a focused skip button past its timeout and restores focus at the chapter boundary", () => {
+    vi.useFakeTimers();
+    const clock = createPlaybackClock({ positionSec: 65, durationSec: 2700 });
+    render(
+      <div data-player-surface tabIndex={-1} data-testid="surface">
+        <SkipChapterButton
+          clock={clock}
+          chapters={chapters}
+          controlsVisible={false}
+          onSkip={vi.fn()}
+        />
+      </div>
+    );
+    const skip = screen.getByRole("button", { name: "Skip intro" });
+    act(() => skip.focus());
+    act(() => vi.advanceTimersByTime(SKIP_BUTTON_VISIBLE_MS + 1));
+    expect(skip).toHaveFocus();
+    expect(skip).toBeInTheDocument();
+    act(() => clock.set({ positionSec: 200 }));
+    expect(screen.getByTestId("surface")).toHaveFocus();
   });
 });

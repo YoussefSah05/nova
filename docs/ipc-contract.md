@@ -320,6 +320,7 @@ type CaptionStyle = {
 // Per-profile viewing/behaviour settings (cleanup phase). Persisted in the profile DB.
 type ProfileSettings = {
   autoplayNext: boolean;
+  generateSeekPreviews: boolean; // default false; additional-connection opt-in
   defaultCaptionMode: string; // "off" | "source" (legacy "translation"/"dual" open as "source")
   preferredAudioLang: string | null;
   preferredSubtitleLang: string | null;
@@ -672,3 +673,19 @@ remain unavailable.
 - Playlist publication reattaches orphaned film/episode transcripts by their stream URL's
   content key, within the publication transaction. This requires the URL to stay the same;
   it is not canonical transcript identity across URL changes.
+
+### Seek-preview connection permission
+
+`ProfileSettings.generateSeekPreviews` defaults to `false`, including old stored JSON
+that predates the field. Cached seek previews are served automatically. Generating
+missing frames requires this explicit profile opt-in because FFmpeg opens an extra
+connection to the upstream provider. Rust checks the saved setting before extraction
+and before each tile; unreadable settings deny generation. Turning the setting off
+cancels the active thumbnail session for that profile. Playback and caption policy
+are otherwise unchanged. Settings changes apply to generation on the next item open;
+disabling also stops work already in flight.
+
+The frontend viewing-settings type composes the generated core `ProfileSettings`
+(with the credential field excluded) and generated `ProfileSettingsView` credential
+status fields. The read command continues to remove the actual credential before
+serialization, and general saves continue to preserve it.

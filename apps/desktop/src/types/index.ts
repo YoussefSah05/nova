@@ -419,31 +419,13 @@ export const DEFAULT_CAPTION_STYLE: CaptionStyle = {
 
 export type DefaultPlaybackRoute = "auto" | "remux_hls" | "transcode_hls";
 
-export interface ProfileSettings {
-  autoplayNext: boolean;
-  /// "off" | "source" (legacy "translation"/"dual" values open as "source")
-  defaultCaptionMode: string;
-  preferredAudioLang: string | null;
-  preferredSubtitleLang: string | null;
-  defaultPlaybackRoute: DefaultPlaybackRoute;
-  // Catalog enrichment (Phase C) — opt-in TMDB, user-supplied key.
-  tmdbEnabled: boolean;
-  /// TMDB title/overview language (BCP-47, e.g. "en-US", "fr-FR"). Display
-  /// only; changing it refetches localized titles, never changes identity.
-  metadataLanguage: string;
-  /// Fill missing channel logos from the public iptv-org directory (opt-in).
-  logoDirectoryEnabled: boolean;
-  /// Read-only: the credential itself never reaches the webview. Change it
-  /// with `set_tmdb_credential` / `clear_tmdb_credential`.
-  tmdbCredentialConfigured: boolean;
-  /// Last 4 characters of the saved credential, to identify it.
-  tmdbCredentialHint: string | null;
-  // UI accent theme id (amber | teal | rose | violet | blue).
-  accentColor: string;
-}
+import type { ProfileSettings as StoredProfileSettings } from "./generated/ProfileSettings";
+import type { ProfileSettingsView } from "./generated/ProfileSettingsView";
+export type ProfileSettings = StoredProfileSettings & ProfileSettingsView;
 
 export const DEFAULT_PROFILE_SETTINGS: ProfileSettings = {
   autoplayNext: true,
+  generateSeekPreviews: false,
   defaultCaptionMode: "off",
   preferredAudioLang: null,
   preferredSubtitleLang: null,

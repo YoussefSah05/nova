@@ -334,3 +334,14 @@ describe("usePlayerKeyboard", () => {
     expect(vod.zapChannel).not.toHaveBeenCalled();
   });
 });
+
+it("ignores held episode and live transition keys", () => {
+  const episode = setup();
+  press("N", document.body, { shiftKey: true, repeat: true });
+  expect(episode.playNextEpisode).not.toHaveBeenCalled();
+  cleanup();
+  const live = setup({ isLive: true });
+  press("PageUp", document.body, { repeat: true });
+  press("PageDown", document.body, { repeat: true });
+  expect(live.zapChannel).not.toHaveBeenCalled();
+});

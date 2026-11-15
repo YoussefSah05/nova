@@ -681,10 +681,18 @@ impl Default for CaptionStyle {
 /// blob in the profile DB's `profile_settings` table. Defaults are applied when
 /// no row exists yet.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(
+    test,
+    ts(export, export_to = "../../../apps/desktop/src/types/generated/")
+)]
 #[serde(rename_all = "camelCase", default)]
 pub struct ProfileSettings {
     /// Auto-advance to the next episode when one finishes.
     pub autoplay_next: bool,
+    /// Permit new seek-preview frames to use an additional upstream connection.
+    /// Cached frames remain available when false.
+    pub generate_seek_previews: bool,
     /// Caption mode applied when a media item opens: `off` | `source` |
     /// `translation` | `dual`.
     pub default_caption_mode: String,
@@ -693,6 +701,7 @@ pub struct ProfileSettings {
     /// Preferred subtitle/caption language, if any.
     pub preferred_subtitle_lang: Option<String>,
     /// Default playback route: `auto` | `remux_hls` | `transcode_hls`.
+    #[cfg_attr(test, ts(type = "\"auto\" | \"remux_hls\" | \"transcode_hls\""))]
     pub default_playback_route: String,
     /// Catalog enrichment (Phase C): use TMDB to fill canonical titles, posters,
     /// backdrops, overviews and genres. Offline-first — nothing calls TMDB unless
@@ -702,6 +711,7 @@ pub struct ProfileSettings {
     /// key. `None` keeps enrichment fully offline. Persisted, but write-only
     /// towards the webview (see desktop `ProfileSettingsView`).
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(skip))]
     pub tmdb_api_key: Option<String>,
     /// Language of TMDB titles and overviews (BCP-47, e.g. `en-US`, `fr-FR`).
     /// Presentation only: identity never depends on it.
@@ -719,6 +729,7 @@ impl Default for ProfileSettings {
     fn default() -> Self {
         Self {
             autoplay_next: true,
+            generate_seek_previews: false,
             default_caption_mode: "off".to_string(),
             preferred_audio_lang: None,
             preferred_subtitle_lang: None,

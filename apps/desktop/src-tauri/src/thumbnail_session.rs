@@ -1,6 +1,7 @@
 //! Seek-bar thumbnails for the film or episode that is playing.
 //!
-//! Tiles are made only while the item plays, never ahead of time. Each tile
+//! New tiles require the profile's explicit extra-connection opt-in. Cached
+//! tiles are always served without network. Each tile
 //! is one keyframe fetched by its own short ffmpeg run, one at a time, so the
 //! provider sees at most one extra connection next to playback. A provider
 //! that refuses it fails a few tiles and the session stops; there is no retry
@@ -13,7 +14,7 @@ use std::time::{Duration, SystemTime};
 
 use base64::Engine as _;
 use nova_media::{coarse_to_fine, extract_thumbnail, tile_count, tile_time};
-use nova_storage::PlaybackRepository;
+use nova_storage::{PlaybackRepository, ProfileSettingsRepository};
 use serde::Serialize;
 use tauri::async_runtime::JoinHandle;
 use tauri::{AppHandle, Emitter};
@@ -64,10 +65,15 @@ pub fn wants_thumbnails(media_kind: &str, duration_sec: f64) -> bool {
         && duration_sec >= MIN_DURATION_SEC
 }
 
+struct ActiveThumbnails {
+    pool: Arc<sqlx::SqlitePool>,
+    task: JoinHandle<()>,
+}
+
 /// At most one session; starting another stops the previous one.
 #[derive(Default)]
 pub struct SeekThumbnailManager {
-    active: Mutex<Option<JoinHandle<()>>>,
+    active: Mutex<Option<ActiveThumbnails>>,
 }
 
 impl SeekThumbnailManager {
@@ -87,26 +93,52 @@ impl SeekThumbnailManager {
         let mut active = self.active.lock().await;
         if let Some(previous) = active.take() {
             // Aborting drops the running ffmpeg child, which kills it.
-            previous.abort();
+            previous.task.abort();
         }
         if !still_current() || !wants_thumbnails(&target.media_kind, target.duration_sec) {
             return;
         }
-        *active = Some(tauri::async_runtime::spawn(async move {
+        let pool = target.pool.clone();
+        let task = tauri::async_runtime::spawn(async move {
             if let Err(error) = run(&app, target).await {
                 tracing::info!(%error, "seek thumbnails stopped");
             }
-        }));
+        });
+        *active = Some(ActiveThumbnails { pool, task });
     }
 
     pub async fn stop(&self) {
         if let Some(previous) = self.active.lock().await.take() {
-            previous.abort();
+            previous.task.abort();
+        }
+    }
+
+    /// A delayed settings save for another profile must not cancel this player.
+    pub async fn stop_for_pool(&self, pool: &Arc<sqlx::SqlitePool>) {
+        let mut active = self.active.lock().await;
+        if active
+            .as_ref()
+            .is_some_and(|session| Arc::ptr_eq(&session.pool, pool))
+        {
+            if let Some(previous) = active.take() {
+                previous.task.abort();
+                let _ = previous.task.await;
+            }
         }
     }
 }
 
 async fn run(app: &AppHandle, target: ThumbnailTarget) -> Result<(), String> {
+    run_with_events(target, |event| {
+        let _ = app.emit(THUMBNAIL_EVENT, event);
+    })
+    .await
+}
+
+async fn run_with_events(
+    target: ThumbnailTarget,
+    send: impl Fn(SeekThumbnailEvent),
+) -> Result<(), String> {
     let resolved = PlaybackRepository::new(&target.pool)
         .resolve_stream_url(&target.media_kind, target.media_id)
         .await
@@ -123,19 +155,16 @@ async fn run(app: &AppHandle, target: ThumbnailTarget) -> Result<(), String> {
 
     let order = coarse_to_fine(count);
     let emit = |index: usize, bytes: &[u8]| {
-        let _ = app.emit(
-            THUMBNAIL_EVENT,
-            SeekThumbnailEvent {
-                session_id: target.session_id.clone(),
-                count: count as u32,
-                index: index as u32,
-                time_sec: tile_time(target.duration_sec, count, index),
-                data_url: format!(
-                    "data:image/jpeg;base64,{}",
-                    base64::engine::general_purpose::STANDARD.encode(bytes)
-                ),
-            },
-        );
+        send(SeekThumbnailEvent {
+            session_id: target.session_id.clone(),
+            count: count as u32,
+            index: index as u32,
+            time_sec: tile_time(target.duration_sec, count, index),
+            data_url: format!(
+                "data:image/jpeg;base64,{}",
+                base64::engine::general_purpose::STANDARD.encode(bytes)
+            ),
+        });
     };
 
     // Cached tiles first: no network.
@@ -150,9 +179,15 @@ async fn run(app: &AppHandle, target: ThumbnailTarget) -> Result<(), String> {
         return Ok(());
     }
 
+    if !generation_allowed(&target.pool).await {
+        return Ok(());
+    }
     tokio::time::sleep(STARTUP_DELAY).await;
     let mut failures = 0;
     for index in missing {
+        if !generation_allowed(&target.pool).await {
+            break;
+        }
         let path = tile_path(&dir, count, index);
         let partial = path.with_extension("part.jpg");
         let at = tile_time(target.duration_sec, count, index);
@@ -182,6 +217,15 @@ async fn run(app: &AppHandle, target: ThumbnailTarget) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// Missing or unreadable settings fail closed; a cache hit never needs this.
+async fn generation_allowed(pool: &sqlx::SqlitePool) -> bool {
+    ProfileSettingsRepository::new(pool)
+        .get()
+        .await
+        .map(|settings| settings.generate_seek_previews)
+        .unwrap_or(false)
 }
 
 /// The tile count is part of the name, so a different runtime estimate for
@@ -287,5 +331,220 @@ mod tests {
             tile_path(Path::new("/c/k"), 45, 7),
             PathBuf::from("/c/k/45-7.jpg")
         );
+    }
+
+    async fn fixture(url: &str) -> (tempfile::TempDir, ThumbnailTarget) {
+        let dir = tempfile::tempdir().unwrap();
+        let pool = Arc::new(
+            nova_storage::init_profile_db(dir.path().join("profile.db").to_str().unwrap())
+                .await
+                .unwrap(),
+        );
+        sqlx::query(
+            "INSERT INTO sources(id,name,url) VALUES (1,'Fixture','http://example.invalid/list')",
+        )
+        .execute(&*pool)
+        .await
+        .unwrap();
+        sqlx::query("INSERT INTO vod_items(id,source_id,name,stream_url) VALUES (1,1,'Fixture',?)")
+            .bind(url)
+            .execute(&*pool)
+            .await
+            .unwrap();
+        let target = ThumbnailTarget {
+            session_id: "fixture".into(),
+            pool,
+            media_kind: "vod".into(),
+            media_id: 1,
+            duration_sec: 60.0,
+            cache_root: dir.path().join("cache"),
+        };
+        (dir, target)
+    }
+
+    async fn refusing_provider() -> (
+        String,
+        Arc<std::sync::atomic::AtomicUsize>,
+        tokio::task::JoinHandle<()>,
+    ) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/fixture.mp4", listener.local_addr().unwrap());
+        let count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let requests = count.clone();
+        let server = tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                requests.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let mut bytes = [0; 4096];
+                let _ = socket.read(&mut bytes).await;
+                let _ = socket
+                    .write_all(
+                        b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                    )
+                    .await;
+            }
+        });
+        (url, count, server)
+    }
+
+    #[tokio::test]
+    async fn defaults_serve_cached_tiles_without_any_provider_connection() {
+        let (url, count, server) = refusing_provider().await;
+        let (_dir, target) = fixture(&url).await;
+        let cache = target.cache_root.join(content_key(&url));
+        tokio::fs::create_dir_all(&cache).await.unwrap();
+        tokio::fs::write(tile_path(&cache, tile_count(60.0), 0), b"cached-frame")
+            .await
+            .unwrap();
+        let events = std::sync::Mutex::new(Vec::new());
+        run_with_events(target, |event| events.lock().unwrap().push(event))
+            .await
+            .unwrap();
+        assert_eq!(events.lock().unwrap().len(), 1);
+        assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst), 0);
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn opted_in_extraction_is_bounded_when_provider_refuses() {
+        let (url, count, server) = refusing_provider().await;
+        let (_dir, target) = fixture(&url).await;
+        let settings = nova_core::ProfileSettings {
+            generate_seek_previews: true,
+            ..Default::default()
+        };
+        ProfileSettingsRepository::new(&target.pool)
+            .set(&settings)
+            .await
+            .unwrap();
+        let result = tokio::time::timeout(Duration::from_secs(20), run_with_events(target, |_| {}))
+            .await
+            .unwrap();
+        assert!(result.is_err());
+        assert_eq!(
+            count.load(std::sync::atomic::Ordering::SeqCst),
+            MAX_CONSECUTIVE_FAILURES as usize
+        );
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn stopping_a_different_profile_does_not_cancel_the_current_session() {
+        let (_dir, target) = fixture("http://example.invalid/fixture.mp4").await;
+        let other = Arc::new(
+            sqlx::sqlite::SqlitePoolOptions::new()
+                .connect_lazy("sqlite::memory:")
+                .unwrap(),
+        );
+        let manager = SeekThumbnailManager::new();
+        struct Cancelled(Arc<std::sync::atomic::AtomicBool>);
+        impl Drop for Cancelled {
+            fn drop(&mut self) {
+                self.0.store(true, std::sync::atomic::Ordering::SeqCst);
+            }
+        }
+        let cancelled = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let signal = cancelled.clone();
+        let (ready, started) = tokio::sync::oneshot::channel();
+        let task = tauri::async_runtime::spawn(async move {
+            let _guard = Cancelled(signal);
+            let _ = ready.send(());
+            std::future::pending::<()>().await;
+        });
+        started.await.unwrap();
+        *manager.active.lock().await = Some(ActiveThumbnails {
+            pool: target.pool.clone(),
+            task,
+        });
+        manager.stop_for_pool(&other).await;
+        assert!(manager.active.lock().await.is_some());
+        assert!(!cancelled.load(std::sync::atomic::Ordering::SeqCst));
+        manager.stop_for_pool(&target.pool).await;
+        assert!(manager.active.lock().await.is_none());
+        assert!(cancelled.load(std::sync::atomic::Ordering::SeqCst));
+    }
+
+    #[tokio::test]
+    async fn unreadable_settings_do_not_allow_generation() {
+        let pool = sqlx::sqlite::SqlitePoolOptions::new()
+            .connect_lazy("sqlite::memory:")
+            .unwrap();
+        assert!(!generation_allowed(&pool).await);
+    }
+
+    #[tokio::test]
+    async fn opt_in_generates_frames_then_cache_survives_without_the_source() {
+        let ffmpeg = nova_media::ffmpeg_bin();
+        if tokio::process::Command::new(&ffmpeg)
+            .arg("-version")
+            .output()
+            .await
+            .is_err()
+        {
+            eprintln!("ffmpeg not found; skipping local generation probe");
+            return;
+        }
+        let media = tempfile::tempdir().unwrap();
+        let clip = media.path().join("clip.mp4");
+        let made = tokio::process::Command::new(&ffmpeg)
+            .args([
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "color=c=blue:s=160x90:r=1:d=60",
+                "-c:v",
+                "mpeg4",
+                "-g",
+                "1",
+            ])
+            .arg(&clip)
+            .kill_on_drop(true)
+            .status()
+            .await
+            .unwrap();
+        assert!(made.success());
+        let (_dir, target) = fixture(clip.to_str().unwrap()).await;
+        let pool = target.pool.clone();
+        let cache_root = target.cache_root.clone();
+        let mut settings = nova_core::ProfileSettings {
+            generate_seek_previews: true,
+            ..Default::default()
+        };
+        ProfileSettingsRepository::new(&pool)
+            .set(&settings)
+            .await
+            .unwrap();
+        let events = std::sync::Mutex::new(Vec::new());
+        run_with_events(target, |event| events.lock().unwrap().push(event))
+            .await
+            .unwrap();
+        assert_eq!(events.lock().unwrap().len(), tile_count(60.0));
+        assert!(events
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|event| event.data_url.starts_with("data:image/jpeg;base64,/9j/")));
+        settings.generate_seek_previews = false;
+        ProfileSettingsRepository::new(&pool)
+            .set(&settings)
+            .await
+            .unwrap();
+        tokio::fs::remove_file(clip).await.unwrap();
+        let cached = ThumbnailTarget {
+            session_id: "cached".into(),
+            pool,
+            media_kind: "vod".into(),
+            media_id: 1,
+            duration_sec: 60.0,
+            cache_root,
+        };
+        events.lock().unwrap().clear();
+        run_with_events(cached, |event| events.lock().unwrap().push(event))
+            .await
+            .unwrap();
+        assert_eq!(events.lock().unwrap().len(), tile_count(60.0));
     }
 }

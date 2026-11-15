@@ -8,6 +8,66 @@
 
 ## Bootstrap reconciliation — 2026-09-28
 
+### Player focus/layout polish and thumbnail connection policy — 2026-11-15
+
+Contract, evidence and review: [`implementation/player-polish-thumbnail-policy.md`](implementation/player-polish-thumbnail-policy.md).
+
+- Contextual Escape and transient-control focus restoration; focused skips survive
+  their timeout and keyboard focus reveals controls. P4 actions now stack above captions.
+- Actual components checked at 1024×600 with companion, cinema height and dual captions.
+- User-selected thumbnail policy: cached previews remain automatic; new frame extraction
+  requires `generateSeekPreviews`, default false for fresh and old saved settings.
+  Rust enforces permission, and disabling cancels only that profile's active task.
+- Replaced the handwritten viewing-settings mirror with composed generated Rust bindings;
+  no migration, new command or credential exposure. Independent follow-up review found
+  no blocking issues. Native/provider performance qualification remains separate.
+- Validation: 841 Rust tests passed (12 ignored), 365 frontend tests passed; workspace
+  Clippy, ESLint, typecheck and frontend build passed. Generated bindings formatted,
+  diff checks clean, knowledge graph refreshed.
+- The native validation bundle rebuilt and reopened with the populated Player P4 Lab.
+  The maintainer confirmed contextual Escape dismisses up-next while playback continues,
+  and Generate seek previews is off. This focus/layout/policy pass is complete within
+  its recorded limits; real-provider and native performance qualification remain open.
+
+### Player P4 native interaction checks and stale-card fix — 2026-11-15
+
+- The maintainer confirmed recap/intro skipping, up-next/Play now, live channel switching,
+  and failed-channel resolution retaining current playback with a working return action.
+- Final-episode playback exposed a stale up-next card. Full-player integration tests
+  reproduced duplicate sibling keys introduced by the per-item overlay reset. The skip
+  and up-next keys now use distinct prefixes.
+- All 361 frontend tests pass, including three full-player scenarios with simulated native
+  IPC. Typecheck, frontend lint and the validation bundle build pass.
+- After restart, the maintainer confirmed that Episode 3 plays with the stale card gone.
+  The core functional native P4 checks pass. Detailed focus/layout, independent review
+  and native performance/real-provider qualification remain open.
+
+### Player P4 research and hardening — 2026-11-15
+
+Research, browser-capture evidence, decisions and limits are recorded in
+[`implementation/player-p4-review.md`](implementation/player-p4-review.md).
+
+- Ignore stale channel resolutions after context changes/unmount; retain current playback
+  and show a dismissible channel-switch error on resolution failure.
+- Key next-episode results to the item; share one manual transition gate between the button
+  and shortcut, cancel pending seeks on advance, and ignore held transition keys.
+- Reset old timeline/chapter metadata and item-local skip state; tighten up-next styling,
+  unknown-duration handling and dismissal focus.
+- Validation: 833 Rust tests passed (12 ignored), 358 frontend tests passed; typecheck,
+  frontend lint and production build passed. Actual components exercised in
+  temporary browser previews, including 1024×600 and reduced motion.
+- The isolated native build compiled and launched. A follow-up built and launched a proper
+  validation app bundle; selecting it through UI automation timed out. Native/provider interaction and performance qualification
+  remain open. Netflix/Prime signed-in player flows were not observed; no independent
+  review is claimed.
+- Playable fixtures are now populated in the isolated **Player P4 Lab** profile:
+  three chaptered episodes, one subtitled film, two real-time local HLS signals and
+  an intentionally unavailable channel. Media/range decoding and canonical browse/
+  resume state were verified; the app was restarted for manual native checks.
+- The maintainer confirmed visible native playback after replacing the inadequate
+  dark-color fixtures with moving Sintel footage. P4 interaction and performance
+  acceptance remain open; this is manual playback confirmation only.
+
 ### Up next, chapter skips and channel switching (player P4) — 2026-11-15
 
 - **Up next** (episodes of 10 min or more): a card with the next episode and "Play now" shows at a

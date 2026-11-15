@@ -184,13 +184,13 @@ export function usePlayerKeyboard({
           return;
         case "N":
         case "n":
-          if (!e.shiftKey || !playNextEpisode) return;
+          if (!e.shiftKey || !playNextEpisode || e.repeat) return;
           e.preventDefault();
           playNextEpisode();
           return;
         case "PageUp":
         case "PageDown":
-          if (!isLive) return;
+          if (!isLive || e.repeat) return;
           e.preventDefault();
           zapChannel(e.key === "PageUp" ? 1 : -1);
           return;

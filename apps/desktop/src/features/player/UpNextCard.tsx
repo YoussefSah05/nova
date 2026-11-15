@@ -2,13 +2,14 @@
 //! read the playback clock themselves, so the player doesn't re-render for
 //! them.
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { ChevronsRight, Play, X } from "lucide-react";
 
 import type { SeriesEpisode } from "@/types";
 import { cn } from "@/lib/utils";
 
 import { usePlaybackClock, type PlaybackClock } from "./playbackClock";
+import { usePlayerOverlayFocus } from "./playerOverlayFocus";
 import { episodeLabel } from "./episodeMedia";
 import type { NativeChapter } from "./playerTypes";
 import { skippableChapterAt, upNextStartSec } from "./upNext";
@@ -35,38 +36,50 @@ export function UpNextCard({
     return start !== null && t.positionSec >= start && t.positionSec < t.durationSec;
   });
   const [dismissedFor, setDismissedFor] = useState<string | null>(null);
+  const focus = usePlayerOverlayFocus<HTMLDivElement>();
+  const dismiss = () => {
+    focus.restoreFocus();
+    setDismissedFor(resetKey);
+  };
   if (!next || !due || dismissedFor === resetKey) return null;
 
   return (
     <div
+      ref={focus.ref}
       data-controls
+      onKeyDown={(event) => {
+        if (event.key !== "Escape") return;
+        event.preventDefault();
+        event.stopPropagation();
+        dismiss();
+      }}
       role="region"
       aria-label="Up next"
-      className="nova-glass nova-panel-enter absolute bottom-28 right-6 z-30 flex w-80 items-center gap-3 rounded-xl p-3 text-white shadow-2xl"
+      className="nova-glass nova-panel-enter pointer-events-auto flex w-80 max-w-full items-center gap-3 rounded-xl p-3 text-white shadow-2xl"
     >
       {next.logoUrl && (
         <img
           src={next.logoUrl}
           alt=""
-          className="h-14 w-24 flex-none rounded-md bg-black object-cover"
+          className="h-14 w-24 flex-none rounded-md bg-background object-cover"
         />
       )}
       <div className="min-w-0 flex-1">
-        <p className="text-[11px] uppercase tracking-wider text-white/55">Up next</p>
+        <p className="text-xs uppercase tracking-wider text-white/55">Up next</p>
         <p className="truncate text-sm font-medium">{episodeLabel(next)}</p>
         <button
           type="button"
           onClick={onPlay}
-          className="mt-1.5 flex items-center gap-1.5 rounded-full bg-white px-3 py-1 text-xs font-semibold text-black transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="mt-1.5 flex items-center gap-1.5 rounded-full bg-white px-3 py-1 text-xs font-medium text-black transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <Play className="h-3.5 w-3.5 fill-current" />
+          <Play className="h-3.5 w-3.5 stroke-[1.5]" />
           Play now
         </button>
       </div>
       <button
         type="button"
         aria-label="Dismiss up next"
-        onClick={() => setDismissedFor(resetKey)}
+        onClick={dismiss}
         className="self-start rounded-full p-1 text-white/70 hover:bg-white/15 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <X className="h-4 w-4" />
@@ -92,6 +105,8 @@ export function SkipChapterButton({
   );
   const chapter = index >= 0 ? skippableChapterAt(chapters, chapters[index].timeSec) : null;
   // Shown on entering the chapter; after a while only with the controls.
+  const focus = usePlayerOverlayFocus<HTMLButtonElement>();
+  const [focused, setFocused] = useState(false);
   const [freshFor, setFreshFor] = useState<number | null>(null);
   useEffect(() => {
     if (index < 0) return;
@@ -99,21 +114,36 @@ export function SkipChapterButton({
     const timer = window.setTimeout(() => setFreshFor(null), SKIP_BUTTON_VISIBLE_MS);
     return () => window.clearTimeout(timer);
   }, [index]);
-  if (!chapter || (freshFor !== index && !controlsVisible)) return null;
+  if (!chapter || (freshFor !== index && !controlsVisible && !focused)) return null;
 
   return (
     <button
       type="button"
+      ref={focus.ref}
       data-controls
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
       onClick={() => onSkip(chapter.endSec)}
       className={cn(
-        "nova-glass nova-panel-enter absolute bottom-28 right-6 z-30 flex items-center gap-2 rounded-full px-4 py-2",
-        "text-sm font-semibold text-white shadow-xl transition-transform hover:scale-105",
+        "nova-glass nova-panel-enter pointer-events-auto flex items-center gap-2 rounded-full px-4 py-2",
+        "text-sm font-medium text-white shadow-xl transition-transform hover:scale-105",
         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       )}
     >
       {chapter.label}
       <ChevronsRight className="h-4 w-4" />
     </button>
+  );
+}
+
+/** One action stack above captions, including in the constrained cinema view. */
+export function PlayerActions({ children }: { children: ReactNode }) {
+  return (
+    <div
+      data-player-actions
+      className="pointer-events-none absolute inset-x-6 top-28 z-30 flex flex-col items-end gap-2"
+    >
+      {children}
+    </div>
   );
 }

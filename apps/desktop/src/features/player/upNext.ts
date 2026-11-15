@@ -21,7 +21,7 @@ const SKIPPABLE: [RegExp, string][] = [
 /// Where the card shows: at a credits chapter when the file has one in the
 /// last quarter, else the runtime-based lead before the end.
 export function upNextStartSec(durationSec: number, chapters: NativeChapter[]): number | null {
-  if (!(durationSec >= UP_NEXT_MIN_DURATION_SEC)) return null;
+  if (!Number.isFinite(durationSec) || !(durationSec >= UP_NEXT_MIN_DURATION_SEC)) return null;
   const credits = chapters.find(
     (c) => c.title && CREDITS.test(c.title) && c.timeSec >= durationSec * 0.75
   );

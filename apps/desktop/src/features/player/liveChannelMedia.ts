@@ -1,7 +1,7 @@
 //! Turning a live channel from a list into something the player can open,
 //! and stepping to the neighbouring channel of the playing one's group.
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 
 import type { LiveChannelSummary, LivePlaybackTarget } from "@/types";
@@ -9,6 +9,8 @@ import { fetchChannelsInGroup, type BrowseItem } from "@/features/browse/queries
 
 import type { PlayMedia } from "./playerTypes";
 import { neighbour } from "./upNext";
+
+const EMPTY_CHANNELS: BrowseItem[] = [];
 
 /// Resolve a channel's best variant and describe it for the player.
 export async function resolveLiveChannelMedia(
@@ -48,45 +50,63 @@ export function useChannelZap({
   sourceId,
   media,
   onPlay,
+  onError,
 }: {
   profileId: string;
   sourceId: number | null;
   media: PlayMedia;
   onPlay?: (media: PlayMedia) => void;
+  onError?: (message: string) => void;
 }): { zap: (dir: -1 | 1) => void; available: boolean } {
-  const [channels, setChannels] = useState<BrowseItem[]>([]);
   const group = media.kind === "live" ? (media.channelGroup ?? null) : null;
+  const listKey = JSON.stringify([profileId, sourceId, group]);
+  const contextKey = JSON.stringify([listKey, media.kind, media.id, media.liveVariantKey]);
+  const [result, setResult] = useState<{ key: string; channels: BrowseItem[] } | null>(null);
+  const channels = result?.key === listKey ? result.channels : EMPTY_CHANNELS;
+  const context = useRef({ active: false });
+  const busy = useRef(false);
+  useLayoutEffect(() => {
+    busy.current = false;
+    const current = { active: true };
+    context.current = current;
+    return () => {
+      current.active = false;
+    };
+  }, [contextKey]);
   useEffect(() => {
-    setChannels([]);
     if (sourceId == null || !group) return;
     let cancelled = false;
     fetchChannelsInGroup(profileId, sourceId, group)
-      .then((list) => !cancelled && setChannels(list))
+      .then((list) => !cancelled && setResult({ key: listKey, channels: list }))
       .catch(() => undefined);
     return () => {
       cancelled = true;
     };
-  }, [profileId, sourceId, group]);
+  }, [profileId, sourceId, group, listKey]);
 
-  const busy = useRef(false);
-  const latest = useRef({ channels, media, onPlay });
-  latest.current = { channels, media, onPlay };
   const zap = useCallback(
     (dir: -1 | 1) => {
-      const { channels: list, media: playing, onPlay: play } = latest.current;
-      if (busy.current || !play) return;
-      const at = list.findIndex((c) => isPlayingChannel(c, playing.id));
-      const channel = neighbour(list, at, dir)?.liveChannel;
+      if (busy.current || !onPlay || media.kind !== "live") return;
+      const at = channels.findIndex((c) => isPlayingChannel(c, media.id));
+      const channel = neighbour(channels, at, dir)?.liveChannel;
       if (!channel) return;
       busy.current = true;
+      const requestContext = context.current;
       resolveLiveChannelMedia(profileId, channel)
-        .then(play)
-        .catch(() => undefined)
+        .then((target) => {
+          if (requestContext.active) onPlay(target);
+        })
+        .catch(() => {
+          if (requestContext.active)
+            onError?.(
+              "Couldn’t switch channels. Try Page Up or Page Down again, or choose a channel in the guide."
+            );
+        })
         .finally(() => {
-          busy.current = false;
+          if (requestContext.active) busy.current = false;
         });
     },
-    [profileId]
+    [channels, media, profileId, onPlay, onError]
   );
-  return { zap, available: channels.length > 1 };
+  return { zap, available: media.kind === "live" && channels.length > 1 };
 }

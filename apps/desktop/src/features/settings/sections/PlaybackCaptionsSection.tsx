@@ -24,6 +24,16 @@ export function PlaybackCaptionsSection({ profileId }: { profileId: string }) {
           />
         </SettingRow>
         <SettingRow
+          title="Generate seek previews"
+          description="Uses an extra connection to your provider. Leave off if your plan allows only one stream. Cached previews remain available. Applies when a title opens."
+        >
+          <Toggle
+            checked={settings.generateSeekPreviews}
+            onChange={(v) => setSettings({ generateSeekPreviews: v })}
+            label="Generate seek previews"
+          />
+        </SettingRow>
+        <SettingRow
           title="Default playback route"
           description="How streams are delivered to the player."
         >
