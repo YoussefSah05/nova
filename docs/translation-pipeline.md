@@ -30,9 +30,10 @@ preferring streaming-class and freely licensed models. Otherwise it pivots throu
 ## Flow
 
 1. The caption session commits Whisper segments (final text with word timings).
-2. The player requests translation of up to **eight committed segment IDs** at a time
-   (`translate_caption_segments`). The request is bound to the active caption session, so
-   stopping playback or switching media, track or target cancels it.
+2. The translation stage (an AI job, `ai_job_submit`) picks the committed lines around the
+   playhead, up to **eight** at a time, and sends the player every translated line it keeps.
+   It is bound to the active caption session, so stopping playback or switching media or
+   track cancels it; a new target starts a new job.
 3. Each segment's cache key combines the pipeline and decoding versions, the language pair, the
    SHA-256 of the source text, and the route's model IDs and revisions. Hits return immediately.
 4. Misses run under a **Realtime** runtime lease, then are validated (same count, non-empty,

@@ -102,7 +102,8 @@ TypeScript bindings are generated from Rust types via `ts-rs` and placed in `app
 | `set_high_refresh_rate` | `{ enabled: boolean }` | `void` (persists and re-applies WebKit's 60 fps pacing on the main webview at once) | Display |
 | `download_translation_models` | `{}` | `void` (streams `model:download:progress`; installs every unverified pinned translation model, checksum-verified, then attested) | M18 |
 | `download_caption_timing_models` | `{}` | `void` (streams `model:download:progress`; installs the pinned forced aligner and VAD the same way) | ADR 0014 |
-| `translate_caption_segments` | `{ profileId, sessionId, transcriptId, segmentIds: number[], targetLang: string }` | `CaptionCue[]` (`segmentId,start,end,text`) | M18 |
+| `ai_job_submit` | `{ profileId, sessionId, services: AiService[], targetLang?: string, output: Channel<AiJobEvent> }` | `AiJobAccepted` (`jobId`) | E1 |
+| `ai_job_cancel` | `{ jobId }` | `void` | E1 |
 | `set_caption_playhead` | `{ sec: number }` | `void` | 6 |
 | `stop_caption_session` | `{}` | `void` | 6 |
 | `start_seek_thumbnails` | `{ sessionId, profileId, mediaKind, mediaId, durationSec }` | `void` (streams `player:thumbnail`; replaces any running set; live and items under 60 s are ignored) | P2b |
@@ -545,17 +546,29 @@ Opus-MT engine on the app's single ONNX Runtime.
 
 ## Committed caption translation (M18, 2026-10-09)
 
-`translate_caption_segments` accepts one to eight distinct positive segment IDs.
-The session, profile and transcript must match the active caption session. Text
-and timestamps are read from storage; arbitrary frontend text cannot be submitted.
-Only one batch may run per session; a busy or replaced session returns `Conflict`.
-Track/media changes, closing the player and turning captions off cancel model work
-through the caption session. Target/mode changes discard obsolete frontend results.
+Translation is an AI job (E1, 2026-11-15, `docs/implementation/e1-engine-core.md`):
+
+- `ai_job_submit` with `services: ["translate"]` starts the translation stage on the
+  caption session `sessionId` of `profileId`, which must be the active one
+  (`Conflict` otherwise: the player retries shortly). It replaces the previous job.
+  Requesting only `transcribe` is `InvalidInput`: captions start with
+  `start_caption_session`.
+- The stage, not the webview, picks the lines: committed lines from 10 s behind to
+  90 s ahead of the playhead (`set_caption_playhead`), in batches of at most eight,
+  one batch in flight per session. Text and times come from storage; no text crosses
+  IPC towards the backend. Lines kept from 30 s behind to 120 s ahead stay in memory;
+  after a seek, earlier lines are read again and answered from the cache.
+- Events on `output` (`AiJobEvent`, tagged by `kind`): `translated { targetLang, cues }`
+  carries every kept translated line in timeline order and replaces the previous set;
+  `failed { note }` is sent once and ends the job, with source captions untouched.
+- The job ends on `ai_job_cancel` (a cancel for an already replaced job is ignored),
+  when its caption session stops (track/media change, player closed, captions off,
+  `stop_caption_session`, app quit), or on failure.
 
 Targets and source dialogue support English, French and Arabic, with BCP-47/ISO
 track-tag normalization. The manifest selects direct models or an English pivot.
 Every hop acquires a runtime lease and Realtime resource admission independently.
-The command never downloads models or invokes a network translation provider.
+The stage never downloads models or invokes a network translation provider.
 
 Cache lookup precedes inference. `transcript_translations.backend` holds a JSON
 provenance key (`pipeline`, `decoding`, `source`, `target`, `sourceHash`, and ordered

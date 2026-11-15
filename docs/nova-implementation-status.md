@@ -8,6 +8,33 @@
 
 ## Bootstrap reconciliation — 2026-09-28
 
+### AI engine core (E1) — 2026-11-15
+
+This is the first slice of the [AI engine plan](implementation/ai-engine-plan-2026-11.md). The
+contract and the as-built notes are in [e1-engine-core](implementation/e1-engine-core.md).
+
+- **New crate `nova-engine`.** It holds the scheduling rules every AI stage shares. It is pure
+  Rust with no I/O.
+  - Coverage intervals, moved from `caption_session`.
+  - `ArtifactKey`: the stage, its inputs and its pinned models give a provenance JSON and its
+    SHA-256.
+  - `Horizon`: the due and keep windows around the playhead, and the batch size.
+  - The `Service`, `Stage` and `JobState` vocabulary.
+- **Caption translation now runs in the backend.**
+  - `ai_job_submit` starts a translation stage that attaches to the running caption session.
+    The stage picks the lines due around the playhead, and sends every translated line it keeps
+    over a Tauri `Channel`.
+  - The job stops on `ai_job_cancel`, on a new submit, on `stop_caption_session` and at app
+    shutdown.
+  - The frontend no longer picks segments. `translate_caption_segments` was removed.
+- **Translation cache keys** are now built on `ArtifactKey`. A golden test pins them
+  byte-identical to the previous keys, so existing cached translations are still reused.
+- **Storage:** new `TranscriptRepository::segments_overlapping`.
+- **Not done yet:**
+  - `JobState` stays unused until the dubbing stages (E3).
+  - There is no `ai_job_update`.
+  - A job never starts its own caption session.
+
 ### In-player guide (player P5) — 2026-11-15
 
 Contract and references: [`implementation/player-p5-guide-overlay.md`](implementation/player-p5-guide-overlay.md).
