@@ -173,13 +173,7 @@ fn speech_aware_advance(
     let frames = ((advance / FRAME_SEC) as usize + 1).min(probs.len());
     let regions =
         nova_align::vad::speech_regions(&probs[..frames], &nova_align::VadParams::default());
-    nova_align::coverage::speech_aware_advance(
-        &regions,
-        gap_start,
-        heard_to,
-        advance,
-        MIN_ADVANCE_SEC,
-    )
+    nova_align::coverage::speech_aware_advance(&regions, gap_start, heard_to, advance)
 }
 
 /// The latest instant in `[from, until]` inside a pause of at least
@@ -465,11 +459,8 @@ mod tests {
         assert!((9.5..10.0).contains(&at), "{at}");
         // Everything heard was decoded: advance to the window end.
         assert_eq!(speech_aware_advance(&probs, &[seg(15.0)], 0.0, 27.0), 27.0);
-        // Nothing decoded over speech at the start: forced progress.
-        assert_eq!(
-            speech_aware_advance(&probs, &[], 0.0, 27.0),
-            MIN_ADVANCE_SEC
-        );
+        // Nothing kept over speech (e.g. singing): advance as before.
+        assert_eq!(speech_aware_advance(&probs, &[], 0.0, 27.0), 27.0);
     }
 
     #[test]

@@ -157,7 +157,7 @@ fn boundary_score(texts: &[&str], i: usize, gap: Option<f64>) -> f64 {
     }
     let mut score = if closes_sentence(here) {
         6.0
-    } else if here.ends_with([',', ';', ':', '،', '؛']) || here.ends_with(" -") {
+    } else if here.ends_with([',', ';', ':', '،', '؛']) || matches!(here, "-" | "–" | "—") {
         4.0
     } else if BREAK_BEFORE.contains(&next.as_str()) {
         2.0
@@ -333,5 +333,11 @@ mod tests {
             words: None,
         };
         assert_eq!(resegment(vec![plain.clone()]), vec![plain]);
+    }
+
+    #[test]
+    fn a_spaced_dash_is_a_clause_break() {
+        let text = break_lines("The plan was simple - we leave before dawn and never look back");
+        assert_eq!(text.lines().next(), Some("The plan was simple -"), "{text}");
     }
 }

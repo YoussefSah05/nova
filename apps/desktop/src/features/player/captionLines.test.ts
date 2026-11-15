@@ -26,6 +26,13 @@ describe("breakCaptionLines", () => {
     expect(first.split(" ").at(-1)).not.toBe("the");
   });
 
+  it("breaks after a spaced dash, as at a comma", () => {
+    const [first] = breakCaptionLines(
+      "The plan was simple - we leave before dawn and never look back"
+    ).split("\n");
+    expect(first).toBe("The plan was simple -");
+  });
+
   it("leaves text that already has a line break alone", () => {
     expect(
       breakCaptionLines("one line\nand another that is quite a bit longer than the limit")

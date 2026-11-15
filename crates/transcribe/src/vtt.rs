@@ -1,6 +1,7 @@
 //! WebVTT generation with the post-processing rules from
 //! `docs/reference/whisper.md`:
-//! - merge cues shorter than 1.5s into the neighbouring cue,
+//! - merge cues shorter than 1.5s into the neighbouring cue, within the
+//!   subtitle limits ([`MAX_CUE_CHARS`], [`MAX_CUE_SEC`]),
 //! - wrap cue text to two lines at natural boundaries ([`nova_align::cues::break_lines`]),
 //! - trim whitespace.
 //!
@@ -8,7 +9,7 @@
 
 use nova_core::TranscriptSegment;
 
-use nova_align::cues::break_lines;
+use nova_align::cues::{break_lines, MAX_CUE_CHARS, MAX_CUE_SEC};
 
 const MIN_CUE_SEC: f64 = 1.5;
 /// Don't merge across a silence longer than this — likely a speaker/scene change.
@@ -51,7 +52,10 @@ fn merge_short_cues(segments: &[TranscriptSegment]) -> Vec<Cue> {
         if let Some(last) = cues.last_mut() {
             let last_dur = last.end_sec - last.start_sec;
             let gap = seg.start_sec - last.end_sec;
-            if last_dur < MIN_CUE_SEC && gap <= MAX_MERGE_GAP_SEC {
+            // Never undo the cue limits `nova_align::cues::resegment` set.
+            let fits = last.text.chars().count() + 1 + text.chars().count() <= MAX_CUE_CHARS
+                && seg.end_sec - last.start_sec <= MAX_CUE_SEC;
+            if last_dur < MIN_CUE_SEC && gap <= MAX_MERGE_GAP_SEC && fits {
                 last.end_sec = seg.end_sec;
                 last.text.push(' ');
                 last.text.push_str(text);
@@ -92,6 +96,16 @@ mod tests {
             text: text.to_string(),
             words: None,
         }
+    }
+
+    #[test]
+    fn short_cues_are_not_merged_past_the_subtitle_limits() {
+        let long = "word ".repeat(16);
+        let vtt = segments_to_vtt(&[seg(0, 0.0, 1.2, long.trim()), seg(1, 1.5, 3.5, long.trim())]);
+        assert_eq!(vtt.matches(" --> ").count(), 2, "{vtt}");
+        // Short ones that fit are still merged.
+        let vtt = segments_to_vtt(&[seg(0, 0.0, 1.0, "Hello"), seg(1, 1.2, 2.5, "there.")]);
+        assert_eq!(vtt.matches(" --> ").count(), 1, "{vtt}");
     }
 
     #[test]

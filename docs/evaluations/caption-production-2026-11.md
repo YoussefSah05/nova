@@ -52,7 +52,10 @@ When Whisper stopped decoding early in a window (typically after a long pause), 
 marked the whole window as covered, and the speech it skipped never reached the captions. The
 trace of one English programme shows a window at 69 s whose decode ended at 76.3 s, while
 coverage jumped to 96.3 s. **`nova_align::coverage::speech_aware_advance`** stops coverage
-before VAD speech that the transcript does not cover, so the next window reads it.
+before VAD speech that the transcript does not cover, so the next window reads it. A window that
+kept nothing over VAD speech (singing, music, crowd noise) still advances in full, because
+re-reading it in small steps would only decode the same audio again. After review, the numbers
+below were re-measured with that rule and came out unchanged.
 
 | VOD, WER en / fr / ar | Whisper token times | DTW times (app) |
 |---|---|---|

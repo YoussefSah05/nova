@@ -94,7 +94,8 @@ const BREAK_BEFORE = new Set([
 const length = (s: string) => [...s].length;
 
 function bare(word: string): string {
-  return word.replace(/^[^\p{L}\p{N}']+|[^\p{L}\p{N}']+$/gu, "").toLowerCase();
+  // Marks (\p{M}, e.g. Arabic harakat) stay, as with Rust's is_alphanumeric.
+  return word.replace(/^[^\p{L}\p{M}\p{N}']+|[^\p{L}\p{M}\p{N}']+$/gu, "").toLowerCase();
 }
 
 function closesSentence(word: string): boolean {
@@ -105,7 +106,7 @@ function boundaryScore(words: string[], i: number): number {
   const here = words[i];
   if (NO_BREAK_AFTER.has(bare(here))) return -10;
   if (closesSentence(here)) return 6;
-  if (/[,;:،؛]$/u.test(here)) return 4;
+  if (/[,;:،؛]$/u.test(here) || here === "-" || here === "–" || here === "—") return 4;
   if (BREAK_BEFORE.has(bare(words[i + 1]))) return 2;
   return 0;
 }

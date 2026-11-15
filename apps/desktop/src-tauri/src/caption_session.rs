@@ -880,11 +880,7 @@ async fn run_session_inner(ctx: &StartCtx, handle: &SessionHandle) -> Result<(),
         if let (Some(regions), false) = (&speech, reached_eof) {
             let heard_to = keep.iter().fold(gap_start, |m, s| m.max(s.end_sec));
             advance_to = nova_align::coverage::speech_aware_advance(
-                regions,
-                gap_start,
-                heard_to,
-                advance_to,
-                MIN_ADVANCE_SEC,
+                regions, gap_start, heard_to, advance_to,
             );
         }
 

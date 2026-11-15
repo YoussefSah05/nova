@@ -15,9 +15,6 @@ pub const MISSED_SPEECH_SEC: f64 = 0.5;
 const TAIL_SLACK_SEC: f64 = 0.2;
 /// Restart this long before the missed speech, for context.
 const LEAD_IN_SEC: f64 = 0.3;
-/// A restart closer than this to the window start would re-read the same
-/// audio; force progress instead.
-const MIN_RESTART_GAP_SEC: f64 = 1.0;
 
 /// Where coverage may advance to.
 ///
@@ -26,18 +23,24 @@ const MIN_RESTART_GAP_SEC: f64 = 1.0;
 /// - `heard_to`: end of the last segment kept from this window
 ///   (`gap_start` if none).
 /// - `advance`: where the caller would advance without this check.
-/// - `min_advance`: forced progress when nothing could be kept.
 ///
 /// If speech the transcript does not cover lies before `advance`, coverage
 /// stops just before it so the next window reads it.
+///
+/// Only a window that decoded something and then stopped is held back. A
+/// window that kept nothing over VAD speech (singing, music, crowd noise:
+/// speech-like sound Whisper does not transcribe) advances as before;
+/// re-reading it in small steps would decode the same audio many times.
 pub fn speech_aware_advance(
     regions: &[(f64, f64)],
     gap_start: f64,
     heard_to: f64,
     advance: f64,
-    min_advance: f64,
 ) -> f64 {
     let heard_to = heard_to.max(gap_start);
+    if heard_to <= gap_start {
+        return advance;
+    }
     let from = heard_to + TAIL_SLACK_SEC;
     if speech_within(regions, from, advance) < MISSED_SPEECH_SEC {
         return advance;
@@ -47,12 +50,9 @@ pub fn speech_aware_advance(
         .map(|&(s, e)| (s.max(from), e))
         .find(|&(s, e)| e > s && s < advance)
         .map_or(heard_to, |(s, _)| s);
-    let resume = (first_missed - LEAD_IN_SEC).max(heard_to);
-    if resume > gap_start + MIN_RESTART_GAP_SEC {
-        resume
-    } else {
-        (gap_start + min_advance).min(advance)
-    }
+    // Progress is guaranteed: the restart is at least the decoded part
+    // past `gap_start`.
+    (first_missed - LEAD_IN_SEC).max(heard_to).min(advance)
 }
 
 #[cfg(test)]
@@ -63,29 +63,34 @@ mod tests {
 
     #[test]
     fn stops_before_speech_whisper_skipped() {
-        let at = speech_aware_advance(&SPEECH, 0.0, 5.0, 27.0, 5.0);
+        let at = speech_aware_advance(&SPEECH, 0.0, 5.0, 27.0);
         assert!((at - 9.7).abs() < 1e-9, "{at}");
     }
 
     #[test]
     fn advances_to_the_window_end_when_all_speech_was_decoded() {
-        assert_eq!(speech_aware_advance(&SPEECH, 0.0, 15.0, 27.0, 5.0), 27.0);
+        assert_eq!(speech_aware_advance(&SPEECH, 0.0, 15.0, 27.0), 27.0);
         // A trailing breath shorter than the threshold does not hold it back.
-        assert_eq!(
-            speech_aware_advance(&[(0.0, 5.3)], 0.0, 5.0, 27.0, 5.0),
-            27.0
-        );
+        assert_eq!(speech_aware_advance(&[(0.0, 5.3)], 0.0, 5.0, 27.0), 27.0);
     }
 
     #[test]
-    fn nothing_decoded_over_speech_still_makes_progress() {
-        assert_eq!(speech_aware_advance(&SPEECH, 0.0, 0.0, 27.0, 5.0), 5.0);
-        // ...but never past where the caller would have gone.
-        assert_eq!(speech_aware_advance(&SPEECH, 0.0, 0.0, 3.0, 5.0), 3.0);
+    fn a_window_that_kept_nothing_advances_as_before() {
+        // Speech-like sound Whisper does not transcribe: not re-read.
+        assert_eq!(speech_aware_advance(&SPEECH, 0.0, 0.0, 27.0), 27.0);
+        assert_eq!(speech_aware_advance(&SPEECH, 0.0, 0.0, 3.0), 3.0);
+    }
+
+    #[test]
+    fn a_short_decoded_head_still_holds_back_the_skipped_speech() {
+        // Whisper kept 0.8 s and skipped speech from 1.0 s: resume at the
+        // decoded end, not at a forced step past the skipped speech.
+        let at = speech_aware_advance(&[(0.0, 0.8), (1.0, 5.0)], 0.0, 0.8, 27.0);
+        assert!((at - 0.8).abs() < 1e-9, "{at}");
     }
 
     #[test]
     fn without_vad_regions_nothing_changes() {
-        assert_eq!(speech_aware_advance(&[], 0.0, 5.0, 27.0, 5.0), 27.0);
+        assert_eq!(speech_aware_advance(&[], 0.0, 5.0, 27.0), 27.0);
     }
 }

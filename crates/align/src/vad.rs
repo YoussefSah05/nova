@@ -92,6 +92,13 @@ pub struct VadStream {
     pub probs: Vec<f32>,
 }
 
+/// Queries start this long before the span they ask about, so a region
+/// already open there is found with its true hysteresis.
+const QUERY_MARGIN_SEC: f64 = 2.0;
+/// How far back [`VadStream::closed_utterance`] looks (twice the live
+/// session's longest buffer).
+const CLOSED_LOOKBACK_SEC: f64 = 30.0;
+
 /// Non-speech frames (~1 s) after which the recurrent state is reset.
 ///
 /// Scored continuously for minutes, Silero's state drifts and can collapse:
@@ -141,7 +148,7 @@ impl VadStream {
     /// start), among the frames scored so far.
     pub fn speech_within(&self, from: f64, to: f64) -> f64 {
         speech_within(
-            &speech_regions(&self.probs, &VadParams::default()),
+            &self.regions_since(from - QUERY_MARGIN_SEC, &VadParams::default()),
             from,
             to,
         )
@@ -149,17 +156,30 @@ impl VadStream {
 
     /// The end of the latest utterance already followed by `silence_sec` of
     /// silence, if any: the moment it is safe to finalise that utterance.
+    /// Only the last [`CLOSED_LOOKBACK_SEC`] are searched.
     pub fn closed_utterance(&self, silence_sec: f64) -> Option<f64> {
         let params = VadParams {
             min_silence_sec: silence_sec,
             ..Default::default()
         };
         let scored = self.scored_sec();
-        speech_regions(&self.probs, &params)
+        self.regions_since(scored - CLOSED_LOOKBACK_SEC, &params)
             .into_iter()
             .rev()
             .find(|&(_, e)| scored - e >= silence_sec - 0.05)
             .map(|(_, e)| e)
+    }
+
+    /// Speech regions of the frames from `since` on, in stream seconds. A
+    /// live stream runs for hours: queries look at a recent span only, so
+    /// their cost does not grow with the session.
+    fn regions_since(&self, since: f64, params: &VadParams) -> Vec<(f64, f64)> {
+        let first = ((since.max(0.0) / FRAME_SEC) as usize).min(self.probs.len());
+        let offset = first as f64 * FRAME_SEC;
+        speech_regions(&self.probs[first..], params)
+            .into_iter()
+            .map(|(s, e)| (s + offset, e + offset))
+            .collect()
     }
 
     fn score(&mut self, vad: &Vad, pcm: &[f32]) -> Result<(), AlignError> {
@@ -276,6 +296,32 @@ pub fn speech_within(regions: &[(f64, f64)], start: f64, end: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stream_queries_on_a_recent_span_match_the_whole_stream() {
+        // Ten minutes of 1.6 s speech / 1.6 s silence.
+        let mut stream = VadStream::new();
+        stream.probs = (0..18_750)
+            .map(|i| if (i / 50) % 2 == 0 { 0.9 } else { 0.1 })
+            .collect();
+        let all = speech_regions(&stream.probs, &VadParams::default());
+        let (from, to) = (583.3, 598.3);
+        let expected = speech_within(&all, from, to);
+        assert!(expected > 5.0);
+        assert!((stream.speech_within(from, to) - expected).abs() < 1e-9);
+        let params = VadParams {
+            min_silence_sec: 0.5,
+            ..Default::default()
+        };
+        let scored = stream.scored_sec();
+        let latest = speech_regions(&stream.probs, &params)
+            .into_iter()
+            .rev()
+            .find(|&(_, e)| scored - e >= 0.45)
+            .map(|(_, e)| e);
+        let got = stream.closed_utterance(0.5).expect("an utterance closed");
+        assert!((got - latest.expect("reference")).abs() < 1e-9, "{got}");
+    }
 
     fn frames(pattern: &[(f32, usize)]) -> Vec<f32> {
         pattern
