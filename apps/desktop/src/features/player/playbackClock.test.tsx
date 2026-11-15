@@ -59,6 +59,20 @@ describe("usePlaybackClock", () => {
     expect(onParent).toHaveBeenCalledTimes(1);
   });
 
+  it("follows the clock as soon as it is enabled", () => {
+    const clock = createPlaybackClock({ positionSec: 5 });
+    function Probe({ enabled }: { enabled: boolean }) {
+      const value = usePlaybackClock(clock, (t) => t.positionSec, { enabled, fallback: 0 });
+      return <span data-testid="value">{value}</span>;
+    }
+    const { rerender } = render(<Probe enabled={false} />);
+    expect(screen.getByTestId("value").textContent).toBe("0");
+    rerender(<Probe enabled />);
+    expect(screen.getByTestId("value").textContent).toBe("5");
+    act(() => clock.set({ positionSec: 7 }));
+    expect(screen.getByTestId("value").textContent).toBe("7");
+  });
+
   it("returns the fallback and ignores changes while disabled", () => {
     const clock = createPlaybackClock({ positionSec: 5 });
     function Probe() {

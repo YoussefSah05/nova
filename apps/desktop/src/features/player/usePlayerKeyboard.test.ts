@@ -123,11 +123,21 @@ describe("usePlayerKeyboard", () => {
     expect(o.setCinema).not.toHaveBeenCalled();
   });
 
-  it("leaves cinema mode on Escape, then fullscreen, then closes", async () => {
+  it("leaves cinema mode on Escape before anything else", () => {
     const cinema = setup({ cinema: true });
     press("Escape");
     expect(cinema.setCinema).toHaveBeenCalledOnce();
+    expect(vi.mocked(cinema.setCinema).mock.calls[0][0](true)).toBe(false);
+    expect(cinema.exitFullscreenIfActive).not.toHaveBeenCalled();
     expect(cinema.onClose).not.toHaveBeenCalled();
+  });
+
+  it("leaves fullscreen on Escape without closing the player", async () => {
+    const o = setup({ exitFullscreenIfActive: vi.fn(async () => true) });
+    press("Escape");
+    await vi.waitFor(() => expect(o.exitFullscreenIfActive).toHaveBeenCalledOnce());
+    await Promise.resolve();
+    expect(o.onClose).not.toHaveBeenCalled();
   });
 
   it("closes the player on Escape when not fullscreen", async () => {

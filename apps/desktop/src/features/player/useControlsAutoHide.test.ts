@@ -69,6 +69,23 @@ describe("useControlsAutoHide", () => {
     expect(result.current.controlsVisible).toBe(false);
   });
 
+  it("asks isPlayingNow whether playback runs when activity happens", () => {
+    const container = document.createElement("div");
+    const containerRef = { current: container };
+    let running = false;
+    const isPlayingNow = () => running;
+    const { result } = renderHook(() =>
+      useControlsAutoHide({ playing: true, menuOpen: false, containerRef, isPlayingNow })
+    );
+    act(() => vi.advanceTimersByTime(CONTROLS_HIDE_DELAY_MS));
+    expect(result.current.controlsVisible).toBe(true);
+
+    running = true;
+    act(() => result.current.revealControls());
+    act(() => vi.advanceTimersByTime(CONTROLS_HIDE_DELAY_MS));
+    expect(result.current.controlsVisible).toBe(false);
+  });
+
   it("keeps them up while focus is inside the controls", () => {
     const { result, container } = setup({ playing: true });
     const controls = document.createElement("div");

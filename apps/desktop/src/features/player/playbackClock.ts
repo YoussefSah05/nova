@@ -30,9 +30,9 @@ export function createPlaybackClock(initial: Partial<PlaybackTime> = {}): Playba
     set(next) {
       const merged = { ...current, ...next };
       if (
-        merged.positionSec === current.positionSec &&
-        merged.durationSec === current.durationSec &&
-        merged.bufferedEndSec === current.bufferedEndSec
+        Object.is(merged.positionSec, current.positionSec) &&
+        Object.is(merged.durationSec, current.durationSec) &&
+        Object.is(merged.bufferedEndSec, current.bufferedEndSec)
       )
         return;
       current = merged;
@@ -51,20 +51,18 @@ const noopSubscribe = () => () => undefined;
 
 /// Subscribe to one derived value of the clock. The component re-renders only
 /// when `select` returns a different value, so a selector that rounds (for
-/// example to whole seconds) limits renders to that granularity. With
-/// `enabled` false nothing is subscribed and `fallback` is returned.
+/// example to whole seconds) limits renders to that granularity. While
+/// `enabled` is false nothing is subscribed and `fallback` is returned.
 export function usePlaybackClock<T>(
   clock: PlaybackClock,
   select: (time: PlaybackTime) => T,
-  options: { enabled?: boolean; fallback?: T } = {}
+  options?: { enabled: boolean; fallback: T }
 ): T {
-  const enabled = options.enabled ?? true;
-  const fallback = options.fallback;
+  const enabled = options?.enabled ?? true;
   const subscribe = useCallback(
     (listener: () => void) => (enabled ? clock.subscribe(listener) : noopSubscribe()),
     [clock, enabled]
   );
-  const getSnapshot = () =>
-    enabled || fallback === undefined ? select(clock.get()) : (fallback as T);
+  const getSnapshot = () => (enabled || !options ? select(clock.get()) : options.fallback);
   return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 }

@@ -18,6 +18,7 @@ export function useControlsAutoHide({
   /// Element whose `[data-controls]` descendants keep the chrome up while focused.
   containerRef: RefObject<HTMLElement | null>;
   /// Whether playback is running when activity happens. Defaults to `playing`.
+  /// Keep it stable (useCallback): a new function re-runs the reveal effect.
   isPlayingNow?: () => boolean;
   delayMs?: number;
 }): { controlsVisible: boolean; revealControls: () => void } {

@@ -30,6 +30,8 @@ change.
   step and Escape order) and auto-hide timing with fake timers.
 - Not measured here: render counts in React Profiler on a production build, and frame rate on
   ProMotion. Both need the device.
+- The gain applies to the native (mpv) path. The hls.js fallback path still re-renders the modal
+  on each `timeupdate`, because its buffer-ahead figure is modal state.
 - Unchanged and still open: the 2.5 s heartbeat poll, the hls.js fallback path inside the modal,
   and whether to throttle `time-pos` in Rust (decide after profiling).
 

@@ -86,6 +86,7 @@ export type LoadingPhase = "resolving" | "connecting" | "manifest" | "buffering"
 /// Same tracks in the same order with the same fields. The native player
 /// resends its whole track list with every state report; keeping the previous
 /// array when nothing changed stops dependents from recomputing each time.
+/// Compares every `NativeTrack` field: a field added there must be added here.
 export function sameTracks(a: NativeTrack[], b: NativeTrack[]): boolean {
   if (a === b) return true;
   if (a.length !== b.length) return false;
