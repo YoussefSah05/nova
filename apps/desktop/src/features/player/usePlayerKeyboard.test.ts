@@ -35,6 +35,8 @@ function setup(overrides: Partial<PlayerKeyboardOptions> = {}) {
     openCaptionMenu: vi.fn(),
     stepSpeed: vi.fn(),
     resetSpeed: vi.fn(),
+    stepSubDelay: vi.fn(),
+    stepAudioDelay: vi.fn(),
     helpOpen: false,
     toggleHelp: vi.fn(),
     closeHelp: vi.fn(),
@@ -234,6 +236,8 @@ describe("usePlayerKeyboard", () => {
       frame: [".", {}, "stepFrame"],
       speed: ["]", {}, "stepSpeed"],
       speedReset: ["\\", {}, "resetSpeed"],
+      subDelay: ["x", {}, "stepSubDelay"],
+      audioDelay: ["X", { shiftKey: true }, "stepAudioDelay"],
       volume: ["ArrowUp", {}, "setVol"],
       mute: ["m", {}, "toggleMute"],
       captions: ["c", {}, "setCaptionMode"],
@@ -265,5 +269,21 @@ describe("usePlayerKeyboard", () => {
     expect(o.toggleMute).not.toHaveBeenCalled();
     press("?", document.body, { shiftKey: true });
     expect(o.toggleHelp).toHaveBeenCalledOnce();
+  });
+
+  it("shifts subtitles with Z/X and audio with Shift, VOD only", () => {
+    const o = setup();
+    press("z");
+    press("x");
+    press("Z", document.body, { shiftKey: true });
+    press("X", document.body, { shiftKey: true });
+    expect(o.stepSubDelay).toHaveBeenNthCalledWith(1, -1);
+    expect(o.stepSubDelay).toHaveBeenNthCalledWith(2, 1);
+    expect(o.stepAudioDelay).toHaveBeenNthCalledWith(1, -1);
+    expect(o.stepAudioDelay).toHaveBeenNthCalledWith(2, 1);
+
+    const live = setup({ isLive: true });
+    press("x");
+    expect(live.stepSubDelay).not.toHaveBeenCalled();
   });
 });

@@ -8,6 +8,26 @@
 
 ## Bootstrap reconciliation — 2026-09-28
 
+### File subtitles and sync (player P3) — 2026-11-15
+
+- **Subtitles in the file:** the captions menu lists the file's subtitle tracks (language or
+  title, "Forced", "Image" for Blu-ray/DVD bitmaps) with Off. The player keeps one subtitle
+  layer: choosing a file subtitle turns Nova captions off, and turning Nova captions on (menu,
+  C, transcript panel, launch options) turns the file subtitle off. mpv's own default pick at
+  open is kept and shown. Native (mpv) path only.
+- **Sync panel** (new control-bar button, films and episodes): audio and subtitle offsets in
+  0.1 s steps, with reset. The subtitle offset moves mpv's `sub-delay` and Nova's captions alike,
+  so it fits whichever layer is on. Audio offset is mpv only. Keys: Z / X subtitles earlier or
+  later, Shift+Z / Shift+X audio. Both offsets reset when the item changes; mpv keeps them
+  across `loadfile`, so the engine also zeroes them on every load.
+- The engine reports track `default`/`forced`/`codec` and the current offsets
+  (`audioDelaySec`, `subDelaySec`); new commands `mpv_set_audio_delay` and `mpv_set_sub_delay`
+  (±10 s).
+- Tests: delay clamping (Rust), delay steps and labels, the menu's file-subtitle section, the
+  sync panel, Z/X keys and registry coverage.
+- Not verified: real files with several subtitle tracks, forced-track behaviour and image
+  subtitles in the app window; the one-layer rule in `PlayerModal` has no component test.
+
 ### Chapter marks and seek thumbnails (player P2b) — 2026-11-15
 
 - **Chapters:** the mpv engine now observes `chapter-list` and reports `chapters` (time, title)

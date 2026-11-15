@@ -76,6 +76,12 @@ pub struct MpvTrack {
     pub title: Option<String>,
     pub lang: Option<String>,
     pub selected: bool,
+    /// The file marks the track as the default for its kind.
+    pub default: bool,
+    /// A forced subtitle track (only the parts in another language).
+    pub forced: bool,
+    /// Codec name, e.g. "subrip" or "hdmv_pgs_subtitle".
+    pub codec: Option<String>,
 }
 
 /// One chapter mark from the file's `chapter-list`.
@@ -105,6 +111,9 @@ pub struct MpvPlayerState {
     pub video_height: Option<i64>,
     pub tracks: Vec<MpvTrack>,
     pub chapters: Vec<MpvChapter>,
+    /// Audio and subtitle offsets in seconds (positive = later).
+    pub audio_delay_sec: f64,
+    pub sub_delay_sec: f64,
     pub error: Option<String>,
 }
 
@@ -307,6 +316,8 @@ impl MpvEngine {
                 video_height: None,
                 tracks: Vec::new(),
                 chapters: Vec::new(),
+                audio_delay_sec: 0.0,
+                sub_delay_sec: 0.0,
                 error: None,
             });
         };
@@ -364,6 +375,16 @@ impl MpvEngine {
     pub fn set_subtitle_track(self: &Arc<Self>, token: &str, id: &str) -> Result<(), MpvError> {
         let mut guard = self.inner.lock().map_err(|_| MpvError::Poisoned)?;
         active_session(&mut guard, token)?.set_property("sid", id)
+    }
+
+    pub fn set_audio_delay(self: &Arc<Self>, token: &str, seconds: f64) -> Result<(), MpvError> {
+        let mut guard = self.inner.lock().map_err(|_| MpvError::Poisoned)?;
+        active_session(&mut guard, token)?.set_property("audio-delay", &clamp_delay(seconds))
+    }
+
+    pub fn set_sub_delay(self: &Arc<Self>, token: &str, seconds: f64) -> Result<(), MpvError> {
+        let mut guard = self.inner.lock().map_err(|_| MpvError::Poisoned)?;
+        active_session(&mut guard, token)?.set_property("sub-delay", &clamp_delay(seconds))
     }
 
     pub fn set_video_track(self: &Arc<Self>, token: &str, id: &str) -> Result<(), MpvError> {
@@ -530,6 +551,8 @@ impl MpvSession {
             "vid",
             "track-list",
             "chapter-list",
+            "audio-delay",
+            "sub-delay",
         ] {
             session.observe_property(prop)?;
         }
@@ -562,6 +585,10 @@ impl MpvSession {
         // callers can still close/control the existing session after failure.
         let _ = self.set_property("force-media-title", title);
         self.command(&["loadfile", url, "replace"])?;
+        // Delays are player-wide in mpv and survive `loadfile`; an offset set
+        // for one file must not carry into the next.
+        let _ = self.set_property("audio-delay", "0");
+        let _ = self.set_property("sub-delay", "0");
         let token = Uuid::new_v4().to_string();
         self.token = token.clone();
         self.last_phase = MpvPlaybackPhase::Opening;
@@ -642,6 +669,8 @@ impl MpvSession {
             video_height: self.property_track_id("video-params/h"),
             tracks,
             chapters,
+            audio_delay_sec: self.property_f64("audio-delay").unwrap_or(0.0),
+            sub_delay_sec: self.property_f64("sub-delay").unwrap_or(0.0),
             error: self.last_error.clone(),
         })
     }
@@ -674,15 +703,19 @@ impl MpvSession {
                 .unwrap_or_else(|| "unknown".to_string());
             let title = self.property_string(&format!("track-list/{i}/title"));
             let lang = self.property_string(&format!("track-list/{i}/lang"));
-            let selected = self
-                .property_bool(&format!("track-list/{i}/selected"))
-                .unwrap_or(false);
+            let flag = |name: &str| {
+                self.property_bool(&format!("track-list/{i}/{name}"))
+                    .unwrap_or(false)
+            };
             tracks.push(MpvTrack {
                 id,
                 kind,
                 title,
                 lang,
-                selected,
+                selected: flag("selected"),
+                default: flag("default"),
+                forced: flag("forced"),
+                codec: self.property_string(&format!("track-list/{i}/codec")),
             });
         }
         tracks
@@ -1028,6 +1061,19 @@ impl Drop for MpvRenderContext {
     }
 }
 
+/// Largest audio or subtitle offset accepted, in seconds.
+pub const MAX_DELAY_SEC: f64 = 10.0;
+
+/// A delay as an mpv property value, clamped; non-finite input is 0.
+fn clamp_delay(seconds: f64) -> String {
+    let value = if seconds.is_finite() {
+        seconds.clamp(-MAX_DELAY_SEC, MAX_DELAY_SEC)
+    } else {
+        0.0
+    };
+    format!("{value:.3}")
+}
+
 /// Keep chapters with a finite, non-negative time, sorted by time. Blank
 /// titles become `None`.
 fn chapters_from(raw: impl Iterator<Item = (Option<f64>, Option<String>)>) -> Vec<MpvChapter> {
@@ -1077,6 +1123,13 @@ mod tests {
         fn detach(&self) {
             self.attached.store(false, Ordering::SeqCst);
         }
+    }
+
+    #[test]
+    fn delays_are_clamped_and_finite() {
+        assert_eq!(clamp_delay(0.25), "0.250");
+        assert_eq!(clamp_delay(-42.0), "-10.000");
+        assert_eq!(clamp_delay(f64::NAN), "0.000");
     }
 
     #[test]

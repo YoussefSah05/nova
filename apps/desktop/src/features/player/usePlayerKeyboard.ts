@@ -37,6 +37,9 @@ export interface PlayerKeyboardOptions {
   /// One step slower (-1) or faster (1) through the speed options.
   stepSpeed: (dir: -1 | 1) => void;
   resetSpeed: () => void;
+  /// One 0.1 s step earlier (-1) or later (1).
+  stepSubDelay: (dir: -1 | 1) => void;
+  stepAudioDelay: (dir: -1 | 1) => void;
   helpOpen: boolean;
   toggleHelp: () => void;
   closeHelp: () => void;
@@ -69,6 +72,8 @@ export function usePlayerKeyboard({
   openCaptionMenu,
   stepSpeed,
   resetSpeed,
+  stepSubDelay,
+  stepAudioDelay,
   helpOpen,
   toggleHelp,
   closeHelp,
@@ -168,6 +173,17 @@ export function usePlayerKeyboard({
           e.preventDefault();
           toggleHelp();
           return;
+        case "z":
+        case "Z":
+        case "x":
+        case "X": {
+          if (isLive) return;
+          const dir = e.key.toLowerCase() === "z" ? -1 : 1;
+          if (e.shiftKey) stepAudioDelay(dir);
+          else stepSubDelay(dir);
+          revealControls();
+          return;
+        }
         case "ArrowUp":
           e.preventDefault();
           setVol(getVolume() + VOLUME_STEP);
@@ -260,6 +276,8 @@ export function usePlayerKeyboard({
     openCaptionMenu,
     stepSpeed,
     resetSpeed,
+    stepSubDelay,
+    stepAudioDelay,
     helpOpen,
     toggleHelp,
     closeHelp,

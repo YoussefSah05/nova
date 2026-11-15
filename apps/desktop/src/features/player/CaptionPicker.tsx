@@ -8,6 +8,8 @@ import { Captions } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import type { CaptionMode } from "./CaptionOverlay";
+import type { NativeTrack } from "./playerTypes";
+import { subtitleTrackLabel } from "./subtitleSync";
 
 interface CaptionPickerProps {
   mode: CaptionMode;
@@ -22,6 +24,10 @@ interface CaptionPickerProps {
   translationFailed?: boolean;
   onRetryTranslation?: () => void;
   isLive?: boolean;
+  /// Subtitle tracks in the file; the section shows only when there are some.
+  fileSubtitles?: NativeTrack[];
+  fileSubtitleId?: number | null;
+  onFileSubtitle?: (id: number | null) => void;
 }
 
 interface ModeOption {
@@ -48,6 +54,9 @@ export function CaptionPicker({
   translationFailed,
   onRetryTranslation,
   isLive = false,
+  fileSubtitles = [],
+  fileSubtitleId = null,
+  onFileSubtitle,
 }: CaptionPickerProps) {
   const ref = useRef<HTMLDivElement | null>(null);
 
@@ -101,6 +110,44 @@ export function CaptionPicker({
           );
         })}
       </ul>
+      {fileSubtitles.length > 0 && (
+        <div className="border-t border-white/10">
+          <p className="px-3 py-2 text-[11px] uppercase tracking-wider text-white/55">
+            Subtitles in this file
+          </p>
+          <ul role="group" aria-label="Subtitles in this file" className="pb-1">
+            {[
+              { id: null, label: "Off" },
+              ...fileSubtitles.map((t) => ({ id: t.id, label: subtitleTrackLabel(t) })),
+            ].map((opt) => {
+              const isActive = fileSubtitleId === opt.id;
+              return (
+                <li key={opt.id ?? "off"}>
+                  <button
+                    role="menuitemradio"
+                    aria-label={opt.id === null ? "File subtitles off" : opt.label}
+                    aria-checked={isActive}
+                    onClick={() => {
+                      onFileSubtitle?.(opt.id);
+                      onClose();
+                    }}
+                    className={cn(
+                      "flex w-full items-center justify-between gap-3 px-3 py-2 text-left transition-colors",
+                      "hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-ring",
+                      isActive && "bg-white/10 text-white"
+                    )}
+                  >
+                    <span className="truncate">{opt.label}</span>
+                    {isActive && (
+                      <span className="text-[11px] text-[var(--color-accent)]">Selected</span>
+                    )}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
       <div className="border-t border-white/10 px-3 py-3">
         {isLive ? (
           <p className="text-xs text-white/55">Live AI captions are not available yet.</p>
@@ -172,6 +219,9 @@ export function CaptionButton({
   translationFailed,
   onRetryTranslation,
   isLive,
+  fileSubtitles,
+  fileSubtitleId,
+  onFileSubtitle,
 }: {
   mode: CaptionMode;
   onChange: (m: CaptionMode) => void;
@@ -185,8 +235,11 @@ export function CaptionButton({
   translationFailed?: boolean;
   onRetryTranslation?: () => void;
   isLive?: boolean;
+  fileSubtitles?: NativeTrack[];
+  fileSubtitleId?: number | null;
+  onFileSubtitle?: (id: number | null) => void;
 }) {
-  const active = mode !== "off";
+  const active = mode !== "off" || fileSubtitleId != null;
   return (
     <div className="relative">
       <button
@@ -213,6 +266,9 @@ export function CaptionButton({
         translationFailed={translationFailed}
         onRetryTranslation={onRetryTranslation}
         isLive={isLive}
+        fileSubtitles={fileSubtitles}
+        fileSubtitleId={fileSubtitleId}
+        onFileSubtitle={onFileSubtitle}
       />
     </div>
   );

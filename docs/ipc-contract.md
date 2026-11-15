@@ -67,7 +67,9 @@ TypeScript bindings are generated from Rust types via `ts-rs` and placed in `app
 | `mpv_set_volume` | `{ token, volume }` | `void` | 5 |
 | `mpv_set_mute` | `{ token, muted }` | `void` | 5 |
 | `mpv_set_audio_track` | `{ token, id }` | `void` | 5 |
-| `mpv_set_subtitle_track` | `{ token, id }` | `void` | 5 |
+| `mpv_set_subtitle_track` | `{ token, id }` | `void` (`"no"` turns file subtitles off; the player keeps one subtitle layer, so Nova captions turn file subtitles off and the reverse) | 5, P3 |
+| `mpv_set_audio_delay` | `{ token, seconds }` | `void` (positive = sound later; clamped to ±10 s; reset to 0 on every load) | P3 |
+| `mpv_set_sub_delay` | `{ token, seconds }` | `void` (positive = subtitles later; clamped to ±10 s; reset to 0 on every load) | P3 |
 | `mpv_set_video_track` | `{ token, id }` | `void` | 5 |
 | `mpv_set_speed` | `{ token, speed }` | `void` | 5 |
 | `mpv_frame_step` | `{ token, forward }` | `void` | 5 |
@@ -337,6 +339,10 @@ type MpvTrack = {
   title: string | null;
   lang: string | null;
   selected: boolean;
+  /// The file's default / forced flags, and the codec ("subrip", "hdmv_pgs_subtitle", ...).
+  default: boolean;
+  forced: boolean;
+  codec: string | null;
 };
 
 type MpvPlayerState = {
@@ -359,6 +365,9 @@ type MpvPlayerState = {
   tracks: MpvTrack[];
   /// Chapter marks from the file's `chapter-list`, sorted by time.
   chapters: { timeSec: number; title: string | null }[];
+  /// Current offsets in seconds (`mpv_set_audio_delay` / `mpv_set_sub_delay`).
+  audioDelaySec: number;
+  subDelaySec: number;
   error: string | null;
 };
 

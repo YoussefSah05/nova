@@ -3538,6 +3538,8 @@ mod stabilization_tests {
             video_height: None,
             tracks: Vec::new(),
             chapters: Vec::new(),
+            audio_delay_sec: 0.0,
+            sub_delay_sec: 0.0,
             error: None,
         }
     }

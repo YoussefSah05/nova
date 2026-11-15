@@ -50,6 +50,10 @@ export interface NativeTrack {
   title: string | null;
   lang: string | null;
   selected: boolean;
+  /// Absent from engines older than these flags.
+  default?: boolean;
+  forced?: boolean;
+  codec?: string | null;
 }
 
 export interface NativeChapter {
@@ -75,6 +79,8 @@ export interface NativePlayerState {
   tracks: NativeTrack[];
   /// Absent from engines older than chapter support.
   chapters?: NativeChapter[];
+  audioDelaySec?: number;
+  subDelaySec?: number;
   error: string | null;
 }
 
@@ -104,7 +110,10 @@ export function sameTracks(a: NativeTrack[], b: NativeTrack[]): boolean {
       t.kind === o.kind &&
       t.title === o.title &&
       t.lang === o.lang &&
-      t.selected === o.selected
+      t.selected === o.selected &&
+      t.default === o.default &&
+      t.forced === o.forced &&
+      t.codec === o.codec
     );
   });
 }

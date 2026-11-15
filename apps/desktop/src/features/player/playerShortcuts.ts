@@ -13,6 +13,8 @@ export type ShortcutId =
   | "captionsMenu"
   | "speed"
   | "speedReset"
+  | "subDelay"
+  | "audioDelay"
   | "cinema"
   | "pip"
   | "frame"
@@ -42,6 +44,13 @@ export const PLAYER_SHORTCUTS: PlayerShortcut[] = [
   { id: "frame", keys: [",", "."], label: "Previous or next frame, while paused", vodOnly: true },
   { id: "speed", keys: ["[", "]"], label: "Slower or faster", vodOnly: true },
   { id: "speedReset", keys: ["\\"], label: "Normal speed", vodOnly: true },
+  { id: "subDelay", keys: ["Z", "X"], label: "Subtitles 0.1 s earlier or later", vodOnly: true },
+  {
+    id: "audioDelay",
+    keys: ["Shift Z", "Shift X"],
+    label: "Audio 0.1 s earlier or later",
+    vodOnly: true,
+  },
   { id: "volume", keys: ["↑", "↓"], label: "Volume up or down" },
   { id: "mute", keys: ["M"], label: "Mute or unmute" },
   { id: "captions", keys: ["C"], label: "Cycle caption mode", vodOnly: true },

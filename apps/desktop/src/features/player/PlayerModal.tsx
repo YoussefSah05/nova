@@ -38,6 +38,8 @@ import { useProfileSettings } from "@/features/settings/useProfileSettings";
 
 import { CaptionOverlay, type CaptionMode, type Cue } from "./CaptionOverlay";
 import { CaptionButton } from "./CaptionPicker";
+import { PlayerSyncMenu } from "./PlayerSyncMenu";
+import { formatDelay, stepDelay, subtitleTrackLabel } from "./subtitleSync";
 import { PlayerCompanion, type CompanionTab } from "./PlayerCompanion";
 import { CaptionStyleButton } from "./CaptionStylePanel";
 import { LiveVariantPicker } from "./LiveVariantPicker";
@@ -280,6 +282,11 @@ export function PlayerModal({
   const [audioMenuOpen, setAudioMenuOpen] = useState(false);
   const [speedMenuOpen, setSpeedMenuOpen] = useState(false);
   const [qualityMenuOpen, setQualityMenuOpen] = useState(false);
+  const [syncMenuOpen, setSyncMenuOpen] = useState(false);
+  const [subTrackId, setSubTrackId] = useState<number | null>(null);
+  /// Offsets in seconds, per item: they reset when the media changes.
+  const [subDelay, setSubDelay] = useState(0);
+  const [audioDelay, setAudioDelay] = useState(0);
   const [liveVariantMenuOpen, setLiveVariantMenuOpen] = useState(false);
   const audioTracks = tracks.filter((t) => t.kind === "audio");
   const videoTracks = tracks.filter((t) => t.kind === "video");
@@ -298,6 +305,7 @@ export function PlayerModal({
     captionStyleOpen ||
     audioMenuOpen ||
     qualityMenuOpen ||
+    syncMenuOpen ||
     liveVariantMenuOpen ||
     speedMenuOpen ||
     helpOpen ||
@@ -566,6 +574,7 @@ export function PlayerModal({
       const nextChapters = state.chapters ?? [];
       setChapters((previous) => (sameChapters(previous, nextChapters) ? previous : nextChapters));
       setAudioTrackId(state.audioTrackId);
+      setSubTrackId(state.subTrackId);
       setVideoTrackId(state.videoTrackId);
       setVideoResolution(
         state.videoWidth && state.videoHeight ? `${state.videoWidth}×${state.videoHeight}` : null
@@ -1377,6 +1386,67 @@ export function PlayerModal({
     [audioTracks, selectAudioTrack, showNotice]
   );
   const openCaptionMenu = useCallback(() => setCaptionMenuOpen(true), []);
+
+  // -- File subtitles and sync ----------------------------------------------
+  const subTracks = useMemo(() => tracks.filter((t) => t.kind === "sub"), [tracks]);
+  const selectSubtitleTrack = useCallback(
+    (id: number | null) => {
+      setSubTrackId(id);
+      // One subtitle layer at a time: a file subtitle replaces Nova captions.
+      if (id !== null) setCaptionMode("off");
+      if (nativeToken)
+        void invoke("mpv_set_subtitle_track", {
+          token: nativeToken,
+          id: id === null ? "no" : String(id),
+        }).catch(() => undefined);
+      const track = id === null ? null : subTracks.find((t) => t.id === id);
+      showNotice(track ? `Subtitles: ${subtitleTrackLabel(track)}` : "File subtitles off");
+    },
+    [nativeToken, showNotice, subTracks]
+  );
+  // ...and Nova captions replace a file subtitle, however they were turned on
+  // (menu, C key, transcript panel, launch options or mpv's own default pick).
+  useEffect(() => {
+    if (captionMode === "off" || subTrackId === null || !nativeToken) return;
+    setSubTrackId(null);
+    void invoke("mpv_set_subtitle_track", { token: nativeToken, id: "no" }).catch(() => undefined);
+  }, [captionMode, nativeToken, subTrackId]);
+
+  useEffect(() => {
+    setSubDelay(0);
+    setAudioDelay(0);
+  }, [mediaKey]);
+  const changeSubDelay = useCallback(
+    (sec: number) => {
+      setSubDelay(sec);
+      if (nativeToken)
+        void invoke("mpv_set_sub_delay", { token: nativeToken, seconds: sec }).catch(
+          () => undefined
+        );
+      showNotice(`Subtitle delay ${formatDelay(sec)}`);
+    },
+    [nativeToken, showNotice]
+  );
+  const changeAudioDelay = useCallback(
+    (sec: number) => {
+      if (!USE_MPV_ENGINE) return;
+      setAudioDelay(sec);
+      if (nativeToken)
+        void invoke("mpv_set_audio_delay", { token: nativeToken, seconds: sec }).catch(
+          () => undefined
+        );
+      showNotice(`Audio delay ${formatDelay(sec)}`);
+    },
+    [nativeToken, showNotice]
+  );
+  const stepSubDelay = useCallback(
+    (dir: -1 | 1) => changeSubDelay(stepDelay(subDelay, dir)),
+    [changeSubDelay, subDelay]
+  );
+  const stepAudioDelay = useCallback(
+    (dir: -1 | 1) => changeAudioDelay(stepDelay(audioDelay, dir)),
+    [audioDelay, changeAudioDelay]
+  );
   const toggleHelp = useCallback(() => setHelpOpen((open) => !open), []);
   const closeHelp = useCallback(() => setHelpOpen(false), []);
 
@@ -1412,6 +1482,8 @@ export function PlayerModal({
     openCaptionMenu,
     stepSpeed,
     resetSpeed,
+    stepSubDelay,
+    stepAudioDelay,
     helpOpen,
     toggleHelp,
     closeHelp,
@@ -1613,6 +1685,7 @@ export function PlayerModal({
             targetLang={translationTarget}
             sourceLang={sourceCaptions.language}
             captionStyle={captionStyleState.style}
+            delaySec={subDelay}
           />
 
           {/* Caption status banner: model-download prompt, preparing, or error.
@@ -1954,7 +2027,22 @@ export function PlayerModal({
                 translationFailed={translatedCaptions.failed}
                 onRetryTranslation={translatedCaptions.retry}
                 isLive={isLive}
+                fileSubtitles={USE_MPV_ENGINE ? subTracks : []}
+                fileSubtitleId={subTrackId}
+                onFileSubtitle={selectSubtitleTrack}
               />
+
+              {!isLive && (
+                <PlayerSyncMenu
+                  open={syncMenuOpen}
+                  onToggle={() => setSyncMenuOpen((v) => !v)}
+                  onClose={() => setSyncMenuOpen(false)}
+                  audioDelay={USE_MPV_ENGINE ? audioDelay : null}
+                  onAudioDelay={changeAudioDelay}
+                  subDelay={subDelay}
+                  onSubDelay={changeSubDelay}
+                />
+              )}
 
               {/* Caption-style ("Aa") controls — only while captions are showing. */}
               {captionMode !== "off" && (
@@ -2076,9 +2164,14 @@ export function PlayerModal({
 /// Captions follow the playhead, so the overlay subscribes to the clock itself.
 function ClockedCaptionOverlay({
   clock,
+  delaySec = 0,
   ...props
-}: Omit<ComponentProps<typeof CaptionOverlay>, "currentTime"> & { clock: PlaybackClock }) {
-  const currentTime = usePlaybackClock(clock, (t) => t.positionSec);
+}: Omit<ComponentProps<typeof CaptionOverlay>, "currentTime"> & {
+  clock: PlaybackClock;
+  /// Subtitle offset: positive shows each caption later.
+  delaySec?: number;
+}) {
+  const currentTime = usePlaybackClock(clock, (t) => t.positionSec) - delaySec;
   return <CaptionOverlay {...props} currentTime={currentTime} />;
 }
 

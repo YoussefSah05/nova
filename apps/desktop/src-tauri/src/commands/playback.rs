@@ -224,6 +224,32 @@ pub async fn mpv_set_subtitle_track(
         .map_err(|e| ApiError::Internal(format!("native player subtitle track failed: {e}")))
 }
 
+/// Audio offset in seconds (positive plays the sound later), ±10 s.
+#[tauri::command]
+pub async fn mpv_set_audio_delay(
+    token: String,
+    seconds: f64,
+    state: State<'_, AppState>,
+) -> Result<(), ApiError> {
+    state
+        .mpv_engine
+        .set_audio_delay(&token, seconds)
+        .map_err(|e| ApiError::Internal(format!("native player audio delay failed: {e}")))
+}
+
+/// Subtitle offset in seconds (positive shows them later), ±10 s.
+#[tauri::command]
+pub async fn mpv_set_sub_delay(
+    token: String,
+    seconds: f64,
+    state: State<'_, AppState>,
+) -> Result<(), ApiError> {
+    state
+        .mpv_engine
+        .set_sub_delay(&token, seconds)
+        .map_err(|e| ApiError::Internal(format!("native player subtitle delay failed: {e}")))
+}
+
 #[tauri::command]
 pub async fn mpv_set_video_track(
     token: String,

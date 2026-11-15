@@ -241,6 +241,8 @@ pub fn run() {
             commands::playback::mpv_set_mute,
             commands::playback::mpv_set_audio_track,
             commands::playback::mpv_set_subtitle_track,
+            commands::playback::mpv_set_audio_delay,
+            commands::playback::mpv_set_sub_delay,
             commands::playback::mpv_set_video_track,
             commands::playback::mpv_set_speed,
             commands::playback::mpv_frame_step,
