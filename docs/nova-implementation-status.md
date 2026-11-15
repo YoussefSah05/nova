@@ -8,6 +8,31 @@
 
 ## Bootstrap reconciliation — 2026-09-28
 
+### Player structure and playback clock (frontend P1) — 2026-11-15
+
+The player re-rendered as a whole on every position report. The Rust side emits a full
+`mpv:state` snapshot for each libmpv wakeup, and `PlayerModal` copied the position and the
+track list into its own state each time. This slice is a refactor with no intended behaviour
+change.
+
+- **Playback clock:** position, duration and buffered end now live in a per-player external
+  store, `playbackClock.ts`, read through `useSyncExternalStore`. Only the seek bar, the live bar,
+  the time label (once per displayed second), the caption overlay and the open companion
+  subscribe. Caption, AirPlay and keyboard code read the latest value when they need it.
+- **Stable tracks:** a state report with the same tracks keeps the previous array, so the audio
+  startup effect and the track menus stop recomputing on each report.
+- **Split:** `PlayerModal.tsx` shrank from 2,760 to about 1,850 lines. The key map moved to
+  `usePlayerKeyboard`, auto-hide to `useControlsAutoHide`, and the control-bar pieces to
+  `PlayerChrome`. The seek and live bars and the time label are in `SeekBar`, the cinema panel in
+  `CinemaPanel`, the loading backdrop and banner in `PlayerStatus`, and the helpers and types in
+  `playerFormat` and `playerTypes`.
+- Tests: the clock (render isolation and granularity), the key map (guards, live rules, frame
+  step and Escape order) and auto-hide timing with fake timers.
+- Not measured here: render counts in React Profiler on a production build, and frame rate on
+  ProMotion. Both need the device.
+- Unchanged and still open: the 2.5 s heartbeat poll, the hls.js fallback path inside the modal,
+  and whether to throttle `time-pos` in Rust (decide after profiling).
+
 ### Production-grade captions (Part A) — 2026-11-15
 
 Measured in `tools/ai-bench` (new `vod` mode; new flags `--dtw`, `--endpoint-vad`, `--beam`) on

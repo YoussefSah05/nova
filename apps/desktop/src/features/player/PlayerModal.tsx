@@ -4,6 +4,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ComponentProps,
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -26,24 +27,11 @@ import {
   Radio,
   SkipBack,
   SkipForward,
-  Volume1,
-  Volume2,
-  VolumeX,
   X,
 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
-import { Slider } from "@/components/ui/slider";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
-import {
-  DropdownMenu,
-  DropdownMenuCheckItem,
-  DropdownMenuContent,
-  DropdownMenuLabel,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import type { ChannelGroup, LiveChannelSummary, LivePlaybackTarget } from "@/types";
-import { fetchChannelsInGroup, type BrowseItem } from "@/features/browse/queries";
+import type { LiveChannelSummary } from "@/types";
 import { useProfileSettings } from "@/features/settings/useProfileSettings";
 
 import { CaptionOverlay, type CaptionMode, type Cue } from "./CaptionOverlay";
@@ -51,7 +39,6 @@ import { CaptionButton } from "./CaptionPicker";
 import { PlayerCompanion, type CompanionTab } from "./PlayerCompanion";
 import { CaptionStyleButton } from "./CaptionStylePanel";
 import { LiveVariantPicker } from "./LiveVariantPicker";
-import { CinemaEpisodeBrowser } from "./CinemaEpisodeBrowser";
 import { episodeToMedia } from "./episodeMedia";
 import { usePlaybackEnded, usePlaybackRecover } from "./usePlaybackEnded";
 import { sourceCaptionNote, useSourceCaptions } from "./useSourceCaptions";
@@ -62,30 +49,36 @@ import { initialCaptionMode, type PlaybackLaunchOptions } from "./playbackLaunch
 import { useCaptionStyle } from "./useCaptionStyle";
 import { useAirPlay } from "./useAirPlay";
 import { AirPlayButton, AirPlayOverlay } from "./AirPlay";
-import { Artwork } from "@/components/Artwork";
-import { ChannelTile as BrandTile } from "@/features/browse/ChannelTile";
 import { useChannelGuide } from "@/features/browse/guide";
-import { GuideLine, GuideSummary } from "@/features/browse/GuideViews";
+import { GuideSummary } from "@/features/browse/GuideViews";
+import { CinemaPanel } from "./CinemaPanel";
+import { ChromeMenu, IconButton, VolumeControl } from "./PlayerChrome";
+import { LoadingBanner, NativePlaybackBackdrop } from "./PlayerStatus";
+import { LiveBar, PlaybackTimeLabel, SeekBar } from "./SeekBar";
+import { createPlaybackClock, usePlaybackClock, type PlaybackClock } from "./playbackClock";
+import { useControlsAutoHide } from "./useControlsAutoHide";
+import { SKIP_SECONDS, usePlayerKeyboard } from "./usePlayerKeyboard";
+import {
+  errorMessage,
+  formatHlsError,
+  loadingCap,
+  loadingTitle,
+  nativeLoadingTitle,
+  nextFallbackRoute,
+  playbackDetail,
+  trackLabel,
+} from "./playerFormat";
+import {
+  sameTracks,
+  type LoadingPhase,
+  type NativePlayerState,
+  type NativeTrack,
+  type PlayMedia,
+  type PlaybackRouteOverride,
+  type ResolvedStream,
+} from "./playerTypes";
 
-export type PlayMediaKind = "live" | "vod" | "episode";
-
-export interface PlayMedia {
-  kind: PlayMediaKind;
-  /// `channels.id` / `vod_items.id` / `series_episodes.id`.
-  id: number;
-  /// Display title in the player overlay.
-  title: string;
-  subtitle?: string | null;
-  posterUrl?: string | null;
-  /// Live context for cinema mode (layer 1 = brand bundle, layer 2 = same type).
-  liveChannelKey?: string;
-  liveVariantKey?: string;
-  channelGroup?: string | null;
-  category?: string | null;
-  region?: string | null;
-  /// Start here (seconds) instead of the saved position: a dialogue moment.
-  startSec?: number | null;
-}
+export type { PlayMedia, PlayMediaKind } from "./playerTypes";
 
 interface PlayerModalProps {
   profileId: string;
@@ -106,76 +99,9 @@ interface ResumeInfo {
   completed: boolean;
 }
 
-interface ResolvedStream {
-  /// URL the player should consume. For `kind === "hls"` it's a master.m3u8
-  /// served by the local proxy; for `kind === "file"` it's a direct-MP4
-  /// passthrough URL with byte-range support.
-  url: string;
-  kind: "hls" | "file";
-  route: PlaybackRoute;
-  /// Session token; passed to `stop_playback` on unmount so the proxy can
-  /// release any ffmpeg remux subprocess.
-  token: string;
-  supportsSeek: boolean;
-  durationSec: number | null;
-  sourceLang: string | null;
-  container: string | null;
-  videoCodec: string | null;
-  audioCodec: string | null;
-  width: number | null;
-  height: number | null;
-  fallbackReason: string | null;
-  captionState: CaptionState;
-}
-
-type NativePlayerPhase = "opening" | "buffering" | "playing" | "paused" | "ended" | "error";
-
-interface NativeTrack {
-  id: number;
-  kind: "audio" | "video" | "sub" | string;
-  title: string | null;
-  lang: string | null;
-  selected: boolean;
-}
-
-interface NativePlayerState {
-  token: string | null;
-  engine: "mpv";
-  phase: NativePlayerPhase;
-  positionSec: number;
-  durationSec: number | null;
-  volume: number;
-  muted: boolean;
-  seekable: boolean;
-  speed: number;
-  audioTrackId: number | null;
-  subTrackId: number | null;
-  videoTrackId: number | null;
-  videoWidth?: number | null;
-  videoHeight?: number | null;
-  tracks: NativeTrack[];
-  error: string | null;
-}
-
-type PlaybackRoute = "hls_passthrough" | "file_passthrough" | "remux_hls" | "transcode_hls";
-type PlaybackRouteOverride = "remux_hls" | "transcode_hls";
-
-type CaptionAssetState = "unavailable" | "pending" | "ready";
-
-interface CaptionState {
-  source: CaptionAssetState;
-  translation: CaptionAssetState;
-}
-
-type LoadingPhase = "resolving" | "connecting" | "manifest" | "buffering" | "ready";
-
 const PROGRESS_INTERVAL_MS = 5_000;
 const COMPLETED_THRESHOLD = 0.95;
-const CONTROLS_HIDE_DELAY_MS = 2_800;
 const DOUBLE_TAP_WINDOW_MS = 280;
-const SKIP_SECONDS = 10;
-const ARROW_SECONDS = 5;
-const VOLUME_STEP = 0.1;
 const BUFFER_TARGET_SECONDS = 8;
 const USE_MPV_ENGINE = true;
 const SPEED_OPTIONS = [0.5, 0.75, 1, 1.25, 1.5, 2];
@@ -247,9 +173,11 @@ export function PlayerModal({
 
   const [playing, setPlaying] = useState(false);
   const [buffering, setBuffering] = useState(true);
-  const [currentTime, setCurrentTime] = useState(0);
-  const [duration, setDuration] = useState(0);
-  const [bufferedEnd, setBufferedEnd] = useState(0);
+  // Position, duration and buffered end change many times a second; they live
+  // in the clock so only the components that show them re-render.
+  const clockRef = useRef<PlaybackClock | null>(null);
+  clockRef.current ??= createPlaybackClock();
+  const clock = clockRef.current;
   const [bufferedAheadSec, setBufferedAheadSec] = useState(0);
   const [volume, setVolume] = useState(1);
   const [muted, setMuted] = useState(false);
@@ -286,8 +214,6 @@ export function PlayerModal({
 
   // -- transient overlay state (skip indicator, controls visibility) ------
   const [skipIndicator, setSkipIndicator] = useState<{ dir: -1 | 1; key: number } | null>(null);
-  const [controlsVisible, setControlsVisible] = useState(true);
-  const hideTimerRef = useRef<number | null>(null);
   const lastTapRef = useRef<{ t: number; x: number } | null>(null);
 
   // -- caption state (Phase 5: inert; Phase 6/7 will populate the cue arrays) --
@@ -299,10 +225,10 @@ export function PlayerModal({
   const [companionTab, setCompanionTab] = useState<CompanionTab | null>(null);
   const companionTriggerRef = useRef<HTMLButtonElement>(null);
   const companionOpen = companionTab !== null;
-  const closeCompanion = () => {
+  const closeCompanion = useCallback(() => {
     setCompanionTab(null);
     companionTriggerRef.current?.focus();
-  };
+  }, []);
   const [captionStyleOpen, setCaptionStyleOpen] = useState(false);
   const captionStyleState = useCaptionStyle(profileId);
 
@@ -317,14 +243,34 @@ export function PlayerModal({
   const [liveVariantMenuOpen, setLiveVariantMenuOpen] = useState(false);
   const audioTracks = tracks.filter((t) => t.kind === "audio");
   const videoTracks = tracks.filter((t) => t.kind === "video");
-  const latestPlaybackRef = useRef({ currentTime: 0, duration: 0, playing: false });
+  const playingRef = useRef(false);
   // Mirror the caption selection into a ref so the watch-progress interval
   // (which captures its closure once) always records the current mode.
   const captionModeRef = useRef<CaptionMode>("off");
 
   useEffect(() => {
-    latestPlaybackRef.current = { currentTime, duration, playing };
-  }, [currentTime, duration, playing]);
+    playingRef.current = playing;
+  }, [playing]);
+
+  // -- Controls visibility (auto-hide while playing) ----------------------
+  const menuOpen =
+    captionMenuOpen ||
+    captionStyleOpen ||
+    audioMenuOpen ||
+    qualityMenuOpen ||
+    liveVariantMenuOpen ||
+    speedMenuOpen ||
+    companionOpen;
+  const isPlayingNow = useCallback(
+    () => (USE_MPV_ENGINE ? playing : !videoRef.current?.paused),
+    [playing]
+  );
+  const { controlsVisible, revealControls } = useControlsAutoHide({
+    playing,
+    menuOpen,
+    containerRef,
+    isPlayingNow,
+  });
 
   const profileSettings = useProfileSettings(profileId);
   const audioStartup = useAudioStartup({
@@ -340,8 +286,7 @@ export function PlayerModal({
   });
 
   const resumeSettled = useCaptionStartup(nativeToken, USE_MPV_ENGINE && ready, (position) => {
-    latestPlaybackRef.current.currentTime = position;
-    setCurrentTime(position);
+    clock.set({ positionSec: position });
   });
 
   // Source-language captions (Phase 6): a streaming session transcribes ~30s
@@ -362,8 +307,8 @@ export function PlayerModal({
     { kind: media.kind, id: media.id },
     captionMode !== "off" &&
       (USE_MPV_ENGINE ? resumeSettled && audioStartup.settled && audioStartup.hasAudio : ready),
-    () => latestPlaybackRef.current.currentTime,
-    () => latestPlaybackRef.current.duration,
+    () => clock.get().positionSec,
+    () => clock.get().durationSec,
     selectedAudioTrack
   );
   const sourceCues: Cue[] = sourceCaptions.cues;
@@ -372,7 +317,7 @@ export function PlayerModal({
     sourceCaptions,
     !isLive && (captionMode === "translation" || captionMode === "dual"),
     translationTarget,
-    () => latestPlaybackRef.current.currentTime
+    () => clock.get().positionSec
   );
 
   useEffect(() => {
@@ -462,11 +407,11 @@ export function PlayerModal({
     mediaId: media.id,
     layoutKey: `${isFullscreen}:${cinema}`,
     controlsVisible,
-    getPosition: () => latestPlaybackRef.current.currentTime,
-    getPlaying: () => latestPlaybackRef.current.playing,
+    getPosition: () => clock.get().positionSec,
+    getPlaying: () => playingRef.current,
     onEngage: () => {
       // Pause the local session so its audio/video stop while the TV plays.
-      if (nativeTokenRef.current && latestPlaybackRef.current.playing) {
+      if (nativeTokenRef.current && playingRef.current) {
         void invoke("mpv_toggle_pause", { token: nativeTokenRef.current }).catch(() => undefined);
       }
     },
@@ -474,7 +419,7 @@ export function PlayerModal({
       const token = nativeTokenRef.current;
       if (!token) return;
       void invoke("mpv_seek_absolute", { token, positionSec }).catch(() => undefined);
-      if (wasPlaying && !latestPlaybackRef.current.playing) {
+      if (wasPlaying && !playingRef.current) {
         void invoke("mpv_toggle_pause", { token }).catch(() => undefined);
       }
     },
@@ -560,59 +505,61 @@ export function PlayerModal({
     };
   }, [nativeEmbedded]);
 
-  const applyNativeState = useCallback((state: NativePlayerState) => {
-    // Only apply state belonging to the current load. Drop stale tokens and
-    // the no-session (token === null) snapshots so a switch never regresses
-    // the UI. The ref tracks the newest token even mid-switch.
-    if (
-      nativeOpeningRef.current ||
-      !nativeTokenRef.current ||
-      state.token !== nativeTokenRef.current
-    )
-      return;
+  const applyNativeState = useCallback(
+    (state: NativePlayerState) => {
+      // Only apply state belonging to the current load. Drop stale tokens and
+      // the no-session (token === null) snapshots so a switch never regresses
+      // the UI. The ref tracks the newest token even mid-switch.
+      if (
+        nativeOpeningRef.current ||
+        !nativeTokenRef.current ||
+        state.token !== nativeTokenRef.current
+      )
+        return;
 
-    setCurrentTime(state.positionSec);
-    setDuration(state.durationSec ?? 0);
-    setVolume(state.volume);
-    setMuted(state.muted);
-    setSpeed(state.speed);
-    setTracks(state.tracks);
-    setAudioTrackId(state.audioTrackId);
-    setVideoTrackId(state.videoTrackId);
-    setVideoResolution(
-      state.videoWidth && state.videoHeight ? `${state.videoWidth}×${state.videoHeight}` : null
-    );
+      clock.set({ positionSec: state.positionSec, durationSec: state.durationSec ?? 0 });
+      setVolume(state.volume);
+      setMuted(state.muted);
+      setSpeed(state.speed);
+      setTracks((previous) => (sameTracks(previous, state.tracks) ? previous : state.tracks));
+      setAudioTrackId(state.audioTrackId);
+      setVideoTrackId(state.videoTrackId);
+      setVideoResolution(
+        state.videoWidth && state.videoHeight ? `${state.videoWidth}×${state.videoHeight}` : null
+      );
 
-    if (state.phase === "error") {
-      setReady(false);
-      setBuffering(false);
-      setPlaying(false);
-      setError(state.error ?? "Native playback failed.");
-      return;
-    }
+      if (state.phase === "error") {
+        setReady(false);
+        setBuffering(false);
+        setPlaying(false);
+        setError(state.error ?? "Native playback failed.");
+        return;
+      }
 
-    setError(null);
-    setPlaying(state.phase === "playing" || state.phase === "buffering");
-    setReady(state.phase === "playing" || state.phase === "paused" || state.phase === "ended");
-    setBuffering(state.phase === "opening" || state.phase === "buffering");
-    // A real frame exists once libmpv reports playing/paused — reveal the
-    // GL surface and keep it revealed for the rest of this load.
-    if (state.phase === "playing" || state.phase === "paused") {
-      setHasPainted(true);
-      setRecoveryNote(null);
-    }
+      setError(null);
+      setPlaying(state.phase === "playing" || state.phase === "buffering");
+      setReady(state.phase === "playing" || state.phase === "paused" || state.phase === "ended");
+      setBuffering(state.phase === "opening" || state.phase === "buffering");
+      // A real frame exists once libmpv reports playing/paused — reveal the
+      // GL surface and keep it revealed for the rest of this load.
+      if (state.phase === "playing" || state.phase === "paused") {
+        setHasPainted(true);
+        setRecoveryNote(null);
+      }
 
-    if (state.phase === "opening") {
-      setLoadingPhase("resolving");
-      setLoadingProgress((p) => Math.max(p, 28));
-    } else if (state.phase === "buffering") {
-      setLoadingPhase("buffering");
-      setLoadingProgress((p) => Math.min(Math.max(p, 68), 88));
-    } else {
-      setLoadingPhase("ready");
-      setLoadingProgress(100);
-    }
-  }, []);
+      if (state.phase === "opening") {
+        setLoadingPhase("resolving");
+        setLoadingProgress((p) => Math.max(p, 28));
+      } else if (state.phase === "buffering") {
+        setLoadingPhase("buffering");
+        setLoadingProgress((p) => Math.min(Math.max(p, 68), 88));
+      } else {
+        setLoadingPhase("ready");
+        setLoadingProgress(100);
+      }
+    },
+    [clock]
+  );
 
   const snapshotNativeState = useCallback(async () => {
     // Fallback for the event stream. A transient failure here (e.g. a poll
@@ -848,7 +795,7 @@ export function PlayerModal({
     const updateBuffered = () => {
       const buf = video.buffered;
       if (buf.length === 0) {
-        setBufferedEnd(0);
+        clock.set({ bufferedEndSec: 0 });
         setBufferedAheadSec(0);
         return;
       }
@@ -860,7 +807,7 @@ export function PlayerModal({
           break;
         }
       }
-      setBufferedEnd(end);
+      clock.set({ bufferedEndSec: end });
       setBufferedAheadSec(Math.max(0, end - video.currentTime));
     };
 
@@ -893,11 +840,11 @@ export function PlayerModal({
       updateBuffered();
     };
     const onTimeUpdate = () => {
-      setCurrentTime(video.currentTime);
+      clock.set({ positionSec: video.currentTime });
       updateBuffered();
     };
     const onDurationChange = () => {
-      setDuration(Number.isFinite(video.duration) ? video.duration : 0);
+      clock.set({ durationSec: Number.isFinite(video.duration) ? video.duration : 0 });
     };
     const onVolumeChange = () => {
       setVolume(video.volume);
@@ -960,7 +907,7 @@ export function PlayerModal({
       video.removeEventListener("enterpictureinpicture", onPipEnter);
       video.removeEventListener("leavepictureinpicture", onPipLeave);
     };
-  }, [requestPlaybackFallback, resolved]);
+  }, [clock, requestPlaybackFallback, resolved]);
 
   // -- Loading progress animation ----------------------------------------
   useEffect(() => {
@@ -1313,199 +1260,39 @@ export function PlayerModal({
     window.setTimeout(() => setSkipIndicator(null), 600);
   }, []);
 
-  // -- Controls visibility (auto-hide while playing) ----------------------
-  const revealControls = useCallback(() => {
-    setControlsVisible(true);
-    if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current);
-    const menuOpen =
-      captionMenuOpen ||
-      captionStyleOpen ||
-      audioMenuOpen ||
-      qualityMenuOpen ||
-      liveVariantMenuOpen ||
-      speedMenuOpen ||
-      companionOpen;
-    const shouldAutoHide = !menuOpen && (USE_MPV_ENGINE ? playing : !videoRef.current?.paused);
-    if (shouldAutoHide) {
-      hideTimerRef.current = window.setTimeout(() => {
-        if (!containerRef.current?.querySelector("[data-controls]:focus-within"))
-          setControlsVisible(false);
-      }, CONTROLS_HIDE_DELAY_MS);
-    }
-  }, [
-    playing,
-    captionMenuOpen,
-    captionStyleOpen,
-    audioMenuOpen,
-    qualityMenuOpen,
-    liveVariantMenuOpen,
-    speedMenuOpen,
-    companionOpen,
-  ]);
-
-  useEffect(() => {
-    if (!playing) {
-      setControlsVisible(true);
-      if (hideTimerRef.current) {
-        window.clearTimeout(hideTimerRef.current);
-        hideTimerRef.current = null;
-      }
-    } else {
-      revealControls();
-    }
-  }, [playing, revealControls]);
-
-  useEffect(() => {
-    return () => {
-      if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current);
-    };
-  }, []);
-
   // -- Keyboard shortcuts -------------------------------------------------
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      // Don't hijack typing in inputs (defensive - none exist in the modal
-      // today but easy to add later).
-      const target = e.target as HTMLElement | null;
-      if (e.defaultPrevented) return;
-      if (e.key === "Escape" && companionOpen) {
-        e.preventDefault();
-        setCompanionTab(null);
-        companionTriggerRef.current?.focus();
-        return;
-      }
-      if (target?.closest("input, textarea, select, [contenteditable=true], [role=menu]")) return;
-      if (
-        target?.closest("button") &&
-        [" ", "Enter", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)
-      )
-        return;
-
-      switch (e.key) {
-        case "Escape":
-          if (cinema) {
-            setCinema(false);
-            return;
-          }
-          void (async () => {
-            const exited = await exitFullscreenIfActive();
-            if (!exited) onClose();
-          })();
-          return;
-        case " ":
-        case "k":
-        case "K":
-          e.preventDefault();
-          togglePlay();
-          revealControls();
-          return;
-        case "ArrowLeft":
-          e.preventDefault();
-          seekBy(-ARROW_SECONDS);
-          flashSkip(-1);
-          revealControls();
-          return;
-        case "ArrowRight":
-          e.preventDefault();
-          seekBy(ARROW_SECONDS);
-          flashSkip(1);
-          revealControls();
-          return;
-        case "j":
-        case "J":
-          seekBy(-SKIP_SECONDS);
-          flashSkip(-1);
-          revealControls();
-          return;
-        case "l":
-        case "L":
-          seekBy(SKIP_SECONDS);
-          flashSkip(1);
-          revealControls();
-          return;
-        case "ArrowUp":
-          e.preventDefault();
-          setVol((USE_MPV_ENGINE ? volume : (videoRef.current?.volume ?? 0)) + VOLUME_STEP);
-          revealControls();
-          return;
-        case "ArrowDown":
-          e.preventDefault();
-          setVol((USE_MPV_ENGINE ? volume : (videoRef.current?.volume ?? 0)) - VOLUME_STEP);
-          revealControls();
-          return;
-        case "m":
-        case "M":
-          toggleMute();
-          revealControls();
-          return;
-        case "f":
-        case "F":
-          toggleFullscreen();
-          return;
-        case "c":
-        case "C": {
-          if (isLive) return;
-          const modes: CaptionMode[] = ["off", "source", "translation", "dual"];
-          setCaptionMode((mode) => modes[(modes.indexOf(mode) + 1) % modes.length]);
-          revealControls();
-          return;
-        }
-        case "t":
-        case "T":
-          setCinema((v) => !v);
-          revealControls();
-          return;
-        case "p":
-        case "P":
-          togglePip();
-          return;
-        case ",":
-          if (USE_MPV_ENGINE && !isLive && !playing) {
-            e.preventDefault();
-            stepFrame(false);
-            revealControls();
-          }
-          return;
-        case ".":
-          if (USE_MPV_ENGINE && !isLive && !playing) {
-            e.preventDefault();
-            stepFrame(true);
-            revealControls();
-          }
-          return;
-        default:
-          // 0-9 -> jump to that decile (VOD only).
-          if (/^[0-9]$/.test(e.key) && !isLive) {
-            const targetDuration = USE_MPV_ENGINE ? duration : videoRef.current?.duration;
-            if (targetDuration && Number.isFinite(targetDuration)) {
-              seekTo((parseInt(e.key, 10) / 10) * targetDuration);
-              revealControls();
-            }
-          }
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [
+  const getVolume = useCallback(
+    () => (USE_MPV_ENGINE ? volume : (videoRef.current?.volume ?? 0)),
+    [volume]
+  );
+  const getDuration = useCallback(
+    () => (USE_MPV_ENGINE ? clock.get().durationSec : videoRef.current?.duration),
+    [clock]
+  );
+  usePlayerKeyboard({
     onClose,
     togglePlay,
     seekBy,
     seekTo,
     setVol,
+    getVolume,
     toggleMute,
     toggleFullscreen,
     exitFullscreenIfActive,
     cinema,
+    setCinema,
     companionOpen,
+    closeCompanion,
     togglePip,
+    frameStep: USE_MPV_ENGINE,
     stepFrame,
     flashSkip,
     revealControls,
+    setCaptionMode,
     isLive,
-    duration,
-    volume,
+    getDuration,
     playing,
-  ]);
+  });
 
   // -- Surface interactions: single tap = play/pause, double tap = skip --
   const onSurfacePointerDown = useCallback(
@@ -1545,30 +1332,23 @@ export function PlayerModal({
   );
 
   // -- Derived display values ---------------------------------------------
-  const progressPct = useMemo(() => {
-    if (isLive || !duration) return 0;
-    return Math.min(100, (currentTime / duration) * 100);
-  }, [currentTime, duration, isLive]);
-
-  const bufferedPct = useMemo(() => {
-    if (isLive || !duration) return 0;
-    return Math.min(100, (bufferedEnd / duration) * 100);
-  }, [bufferedEnd, duration, isLive]);
-
-  const atLiveEdge = useMemo(() => {
-    if (!isLive) return false;
-    if (USE_MPV_ENGINE) return true;
-    const hls = hlsRef.current;
-    if (hls?.liveSyncPosition != null) {
-      return Math.abs(currentTime - hls.liveSyncPosition) < 4;
-    }
-    const v = videoRef.current;
-    if (v && v.seekable.length > 0) {
-      const end = v.seekable.end(v.seekable.length - 1);
-      return Math.abs(currentTime - end) < 4;
-    }
-    return true;
-  }, [currentTime, isLive]);
+  const isAtLiveEdge = useCallback(
+    (positionSec: number) => {
+      if (!isLive) return false;
+      if (USE_MPV_ENGINE) return true;
+      const hls = hlsRef.current;
+      if (hls?.liveSyncPosition != null) {
+        return Math.abs(positionSec - hls.liveSyncPosition) < 4;
+      }
+      const v = videoRef.current;
+      if (v && v.seekable.length > 0) {
+        const end = v.seekable.end(v.seekable.length - 1);
+        return Math.abs(positionSec - end) < 4;
+      }
+      return true;
+    },
+    [isLive]
+  );
 
   const loadingVisible =
     !error && (USE_MPV_ENGINE ? !ready || buffering : !resolved || !ready || buffering);
@@ -1638,13 +1418,13 @@ export function PlayerModal({
           )}
 
           {/* Caption overlay - Phase 6 source captions. */}
-          <CaptionOverlay
+          <ClockedCaptionOverlay
+            clock={clock}
             mode={captionMode}
             sourceCues={sourceCues}
             translatedCues={translatedCaptions.cues}
             targetLang={translationTarget}
             sourceLang={sourceCaptions.language}
-            currentTime={currentTime}
             captionStyle={captionStyleState.style}
           />
 
@@ -1839,19 +1619,9 @@ export function PlayerModal({
             )}
           >
             {isLive ? (
-              <LiveBar
-                atLiveEdge={atLiveEdge}
-                onJumpToLive={seekToLiveEdge}
-                bufferedPct={bufferedPct}
-                progressPct={progressPct}
-              />
+              <LiveBar clock={clock} isAtLiveEdge={isAtLiveEdge} onJumpToLive={seekToLiveEdge} />
             ) : (
-              <Scrubber
-                progressPct={progressPct}
-                bufferedPct={bufferedPct}
-                duration={duration}
-                onSeek={seekTo}
-              />
+              <SeekBar clock={clock} onSeek={seekTo} />
             )}
 
             <div className="mt-2 flex flex-wrap items-center gap-2 text-white">
@@ -1888,11 +1658,7 @@ export function PlayerModal({
                     <span className="font-medium tracking-wide">LIVE</span>
                   </span>
                 ) : (
-                  <>
-                    <span>{formatTime(currentTime)}</span>
-                    <span className="text-white/40"> / </span>
-                    <span className="text-white/65">{formatTime(duration)}</span>
-                  </>
+                  <PlaybackTimeLabel clock={clock} />
                 )}
               </div>
 
@@ -2023,7 +1789,8 @@ export function PlayerModal({
           </div>
         </div>
 
-        <PlayerCompanion
+        <ClockedCompanion
+          clock={clock}
           key={mediaKey}
           tab={companionTab}
           onTab={setCompanionTab}
@@ -2031,7 +1798,6 @@ export function PlayerModal({
           profileId={profileId}
           media={media}
           audioTrackIndex={selectedAudioTrack.index}
-          currentTime={currentTime}
           sourceCues={sourceCues}
           captionNote={sourceCaptionNote(sourceCaptions)}
           onSeek={seekTo}
@@ -2066,695 +1832,27 @@ export function PlayerModal({
 }
 
 // ---------------------------------------------------------------------------
-// Sub-components
+// Clock subscribers
 // ---------------------------------------------------------------------------
 
-function IconButton({
-  children,
-  onClick,
-  label,
-  active = false,
-}: {
-  children: React.ReactNode;
-  onClick: () => void;
-  label: string;
-  active?: boolean;
-}) {
-  return (
-    <TooltipProvider delayDuration={300} disableHoverableContent>
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <button
-            onClick={onClick}
-            aria-label={label}
-            className={cn(
-              "flex h-9 w-9 items-center justify-center rounded-full text-white/85",
-              "transition-all hover:bg-white/15 hover:text-white hover:scale-105 active:scale-95",
-              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              active && "bg-white/15 text-white"
-            )}
-          >
-            {children}
-          </button>
-        </TooltipTrigger>
-        <TooltipContent>{label}</TooltipContent>
-      </Tooltip>
-    </TooltipProvider>
-  );
+/// Captions follow the playhead, so the overlay subscribes to the clock itself.
+function ClockedCaptionOverlay({
+  clock,
+  ...props
+}: Omit<ComponentProps<typeof CaptionOverlay>, "currentTime"> & { clock: PlaybackClock }) {
+  const currentTime = usePlaybackClock(clock, (t) => t.positionSec);
+  return <CaptionOverlay {...props} currentTime={currentTime} />;
 }
 
-// YouTube-style cinema panel below the (shrunk) video. Live shows a channel
-// strip for in-player switching; VOD/episodes show an info card. The panel is
-// opaque so the non-video area never shows the desktop through the transparent
-// window.
-function CinemaPanel({
-  media,
-  isLive,
-  profileId,
-  sourceId,
-  currentMediaId,
-  onSelectMedia,
-}: {
-  media: PlayMedia;
-  isLive: boolean;
-  profileId: string;
-  sourceId: number | null;
-  currentMediaId: number;
-  onSelectMedia: (m: PlayMedia) => void;
-}) {
-  return (
-    <div className="h-56 shrink-0 overflow-hidden border-t border-white/10 bg-card">
-      {isLive ? (
-        <CinemaChannelStrip
-          profileId={profileId}
-          sourceId={sourceId}
-          currentChannelId={currentMediaId}
-          group={media.channelGroup}
-          category={media.category}
-          region={media.region}
-          onSelectChannel={onSelectMedia}
-        />
-      ) : media.kind === "episode" ? (
-        <CinemaEpisodeBrowser
-          profileId={profileId}
-          currentEpisodeId={currentMediaId}
-          fallbackPoster={media.posterUrl}
-          seriesDisplayTitle={media.title}
-          onSelectMedia={onSelectMedia}
-        />
-      ) : (
-        <div className="flex h-full items-center gap-5 px-8">
-          <div className="aspect-[2/3] h-40 shrink-0 overflow-hidden rounded-lg bg-neutral-800">
-            <Artwork
-              src={media.posterUrl}
-              alt=""
-              className="h-full w-full object-cover"
-              loading="lazy"
-            />
-          </div>
-          <div className="min-w-0">
-            <p className="text-lg font-semibold text-white">{media.title}</p>
-            {media.subtitle && <p className="mt-1 text-sm text-white/55">{media.subtitle}</p>}
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
-/// One tile in a cinema row. `channelId` shows what that channel is airing.
-function ChannelTile({
-  title,
-  logoUrl,
-  active,
-  onClick,
-  profileId,
-  channelId,
-}: {
-  title: string;
-  logoUrl: string | null;
-  active: boolean;
-  onClick: () => void;
-  profileId: string;
-  channelId?: number;
-}) {
-  const guide = useChannelGuide(channelId, { profileId, enabled: channelId != null });
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={cn(
-        "flex w-28 flex-shrink-0 flex-col items-center gap-1.5 rounded-lg p-2 text-center transition-colors",
-        "focus:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        active ? "bg-white/15" : "hover:bg-white/10"
-      )}
-    >
-      <div className="aspect-video w-full overflow-hidden rounded-lg shadow-md shadow-black/40">
-        <BrandTile logoUrl={logoUrl} title={title} />
-      </div>
-      <span className="line-clamp-2 text-[11px] font-medium text-white/85">{title}</span>
-      <GuideLine guide={guide} className="w-full text-left" />
-    </button>
-  );
-}
-
-/// Two-layer cinema browser for live: layer 1 = the playing channel's brand
-/// bundle; layer 2 = more channels of the same type (preferring the same region).
-function CinemaChannelStrip({
-  profileId,
-  sourceId,
-  currentChannelId,
-  group,
-  category,
-  region,
-  onSelectChannel,
-}: {
-  profileId: string;
-  sourceId: number | null;
-  currentChannelId: number;
-  group?: string | null;
-  category?: string | null;
-  region?: string | null;
-  onSelectChannel: (m: PlayMedia) => void;
-}) {
-  const [bundle, setBundle] = useState<BrowseItem[]>([]);
-  const [suggestions, setSuggestions] = useState<ChannelGroup[]>([]);
-
-  // Layer 1 — the brand bundle.
-  useEffect(() => {
-    if (sourceId == null || !group) {
-      setBundle([]);
-      return;
-    }
-    let cancelled = false;
-    fetchChannelsInGroup(profileId, sourceId, group)
-      .then((c) => !cancelled && setBundle(c))
-      .catch(() => !cancelled && setBundle([]));
-    return () => {
-      cancelled = true;
-    };
-  }, [profileId, sourceId, group]);
-
-  // Layer 2 — more of the same type, region preferred.
-  useEffect(() => {
-    if (sourceId == null || !category) {
-      setSuggestions([]);
-      return;
-    }
-    let cancelled = false;
-    void (async () => {
-      try {
-        const groups = await invoke<ChannelGroup[]>("list_channel_groups", {
-          profileId,
-          sourceId,
-          limit: 40,
-          offset: 0,
-          filters: { category, region: region ?? null },
-        });
-        if (!cancelled) setSuggestions(groups.filter((g) => g.group !== group));
-      } catch {
-        if (!cancelled) setSuggestions([]);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [profileId, sourceId, category, region, group]);
-
-  const hasBundle = bundle.length > 1;
-  return (
-    <div className="flex h-full flex-col gap-3 overflow-y-auto px-6 py-3">
-      {hasBundle && (
-        <div className="flex flex-col gap-1.5">
-          <p className="text-xs font-semibold uppercase tracking-wide text-white/45">
-            More from this group
-          </p>
-          <div className="-mx-1 flex gap-3 overflow-x-auto px-1 [scrollbar-width:thin]">
-            {bundle.map((c) => (
-              <ChannelTile
-                profileId={profileId}
-                key={c.key}
-                title={c.title}
-                logoUrl={c.posterUrl}
-                channelId={c.id}
-                active={
-                  c.liveChannel?.variants.some((v) => v.channelId === currentChannelId) ??
-                  c.id === currentChannelId
-                }
-                onClick={() => {
-                  const channel = c.liveChannel;
-                  if (!channel) return;
-                  void invoke<LivePlaybackTarget>("resolve_live_channel", {
-                    profileId,
-                    sourceId: channel.sourceId,
-                    channelKey: channel.key,
-                    variantKey: null,
-                  })
-                    .then((target) =>
-                      onSelectChannel({
-                        kind: "live",
-                        id: target.channelId,
-                        title: target.channel.title,
-                        subtitle: target.channel.edition,
-                        posterUrl: target.channel.logoUrl,
-                        channelGroup: target.channel.family,
-                        category: target.channel.category,
-                        region: target.channel.region,
-                        liveChannelKey: target.channel.key,
-                        liveVariantKey: target.variantKey,
-                      })
-                    )
-                    .catch(() => undefined);
-                }}
-              />
-            ))}
-          </div>
-        </div>
-      )}
-      {suggestions.length > 0 && (
-        <div className="flex flex-col gap-1.5">
-          <p className="text-xs font-semibold uppercase tracking-wide text-white/45">
-            {category ? `More ${category}` : "More channels"}
-          </p>
-          <div className="-mx-1 flex gap-3 overflow-x-auto px-1 [scrollbar-width:thin]">
-            {suggestions.map((g) => (
-              <ChannelTile
-                profileId={profileId}
-                key={g.group}
-                title={g.title}
-                logoUrl={g.logoUrl}
-                active={false}
-                onClick={() =>
-                  onSelectChannel({
-                    kind: "live",
-                    id: g.representativeId,
-                    title: g.title,
-                    subtitle: [g.region, g.category].filter(Boolean).join(" / ") || null,
-                    posterUrl: g.logoUrl,
-                    channelGroup: g.group,
-                    category: g.category,
-                    region: g.region,
-                  })
-                }
-              />
-            ))}
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function trackLabel(t: NativeTrack): string {
-  const lang = t.lang ? t.lang.toUpperCase() : null;
-  if (t.title && lang) return `${t.title} (${lang})`;
-  if (t.title) return t.title;
-  if (lang) return lang;
-  return `Track ${t.id}`;
-}
-
-interface ChromeMenuOption {
-  key: string;
-  label: string;
-  detail?: string;
-  active: boolean;
-}
-
-/// Toolbar button + popover used by the audio-track, speed, and quality
-/// menus. Mirrors the click-outside / radio-list pattern of `CaptionButton`.
-function ChromeMenu({
-  icon,
-  label,
-  heading,
-  options,
-  onSelect,
-  open,
-  onToggle,
-  onClose,
-  active = false,
-}: {
-  icon: React.ReactNode;
-  label: string;
-  heading: string;
-  options: ChromeMenuOption[];
-  onSelect: (key: string) => void;
-  open: boolean;
-  onToggle: () => void;
-  onClose: () => void;
-  active?: boolean;
-}) {
-  return (
-    <DropdownMenu open={open} onOpenChange={(o) => (o ? onToggle() : onClose())}>
-      <DropdownMenuTrigger asChild>
-        <button
-          aria-label={label}
-          title={label}
-          className={cn(
-            "flex h-9 w-9 items-center justify-center rounded-full text-white/85",
-            "transition-all hover:bg-white/15 hover:text-white hover:scale-105 active:scale-95",
-            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-            active && "bg-white/15 text-white"
-          )}
-        >
-          {icon}
-        </button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent side="top" align="end" className="max-h-72 w-56 overflow-auto">
-        <DropdownMenuLabel>{heading}</DropdownMenuLabel>
-        {options.map((opt) => (
-          <DropdownMenuCheckItem
-            key={opt.key}
-            checked={opt.active}
-            onSelect={() => onSelect(opt.key)}
-          >
-            {opt.label}
-            {opt.detail ? (
-              <span className="ml-2 text-[11px] text-muted-foreground">{opt.detail}</span>
-            ) : null}
-          </DropdownMenuCheckItem>
-        ))}
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
-}
-
-function NativePlaybackBackdrop({
-  posterUrl,
-  title,
-  playing,
-  buffering,
-  embedded,
-  cover,
-}: {
-  posterUrl?: string | null;
-  title: string;
-  playing: boolean;
-  buffering: boolean;
-  embedded: boolean;
-  cover: boolean;
-}) {
-  if (embedded) {
-    // Until the current load paints its first frame, cover the GL surface with
-    // opaque black so the previous file's last frame can't bleed through on a
-    // switch. Once painted, stay transparent — even across mid-stream
-    // rebuffering — so the last frame remains visible behind the spinner.
-    return (
-      <div
-        className={cn(
-          "pointer-events-none absolute inset-0 transition-colors duration-150",
-          cover ? "bg-black" : "bg-transparent"
-        )}
-      />
-    );
-  }
-
-  return (
-    <div className="absolute inset-0 overflow-hidden bg-black">
-      <Artwork
-        src={posterUrl}
-        alt=""
-        className="absolute inset-0 h-full w-full object-cover opacity-25 blur-xl scale-110"
-      />
-      <div className="absolute inset-0 bg-black/70" />
-      <div className="absolute inset-0 flex items-center justify-center px-6">
-        <div className="max-w-md text-center">
-          <p className="truncate text-lg font-medium text-white">{title}</p>
-          <p className="mt-2 text-sm text-white/60">
-            {buffering ? "Opening stream" : playing ? "Playing" : "Paused"}
-          </p>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function LoadingBanner({
-  percent,
-  title,
-  detail,
-}: {
-  percent: number;
-  title: string;
-  detail: string;
-}) {
-  const radius = 28;
-  const circumference = 2 * Math.PI * radius;
-  const clamped = Math.max(0, Math.min(100, percent));
-  const strokeOffset = circumference - (clamped / 100) * circumference;
-
-  return (
-    <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center px-4">
-      <div
-        className={cn(
-          "flex min-h-24 w-full max-w-sm items-center gap-4 rounded-lg border border-white/10",
-          "bg-black/[0.78] px-5 py-4 text-white shadow-2xl backdrop-blur-xl"
-        )}
-      >
-        <div className="relative flex h-20 w-20 shrink-0 items-center justify-center">
-          <svg className="h-20 w-20 -rotate-90" viewBox="0 0 72 72" aria-hidden="true">
-            <circle
-              cx="36"
-              cy="36"
-              r={radius}
-              fill="none"
-              stroke="rgba(255,255,255,0.16)"
-              strokeWidth="5"
-            />
-            <circle
-              cx="36"
-              cy="36"
-              r={radius}
-              fill="none"
-              stroke="var(--color-accent)"
-              strokeLinecap="round"
-              strokeWidth="5"
-              strokeDasharray={circumference}
-              strokeDashoffset={strokeOffset}
-              className="transition-[stroke-dashoffset] duration-300 ease-out"
-            />
-          </svg>
-          <span className="absolute text-sm font-semibold tabular-nums">
-            {Math.round(clamped)}%
-          </span>
-        </div>
-        <div className="min-w-0">
-          <p className="truncate text-sm font-medium">{title}</p>
-          <p className="mt-1 max-h-10 overflow-hidden text-xs leading-5 text-white/60">{detail}</p>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function Scrubber({
-  progressPct,
-  bufferedPct,
-  duration,
-  onSeek,
-}: {
-  progressPct: number;
-  bufferedPct: number;
-  duration: number;
-  onSeek: (sec: number) => void;
-}) {
-  const [hoverPct, setHoverPct] = useState<number | null>(null);
-  const previewTime = hoverPct != null && duration > 0 ? hoverPct * duration : null;
-
-  return (
-    <div
-      className="group relative py-1.5"
-      onPointerMove={(e) => {
-        const r = e.currentTarget.getBoundingClientRect();
-        setHoverPct(Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)));
-      }}
-      onPointerLeave={() => setHoverPct(null)}
-    >
-      {/* Buffered range, behind the slider's own track. */}
-      <div className="pointer-events-none absolute inset-x-0 top-1/2 h-1 -translate-y-1/2 overflow-hidden rounded-full">
-        <div className="h-full bg-white/25" style={{ width: `${bufferedPct}%` }} />
-      </div>
-      <Slider
-        value={[Math.max(0, Math.min(100, progressPct))]}
-        max={100}
-        step={0.1}
-        onValueChange={(v) => onSeek((v[0] / 100) * duration)}
-        aria-label="Seek"
-      />
-      {previewTime != null && (
-        <div
-          className="pointer-events-none absolute -top-6 -translate-x-1/2 rounded bg-black/85 px-1.5 py-0.5 text-[11px] tabular-nums text-white shadow-md"
-          style={{ left: `${(hoverPct ?? 0) * 100}%` }}
-        >
-          {formatTime(previewTime)}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function LiveBar({
-  atLiveEdge,
-  onJumpToLive,
-  bufferedPct,
-  progressPct,
-}: {
-  atLiveEdge: boolean;
-  onJumpToLive: () => void;
-  bufferedPct: number;
-  progressPct: number;
-}) {
-  return (
-    <div className="flex items-center gap-3">
-      <div className="relative h-1 flex-1 overflow-hidden rounded-full bg-white/15">
-        <div
-          className="absolute inset-y-0 left-0 bg-white/25"
-          style={{ width: `${bufferedPct || 100}%` }}
-        />
-        <div
-          className="absolute inset-y-0 left-0 bg-red-500"
-          style={{ width: `${atLiveEdge ? 100 : progressPct}%` }}
-        />
-      </div>
-      <button
-        onClick={onJumpToLive}
-        disabled={atLiveEdge}
-        className={cn(
-          "flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium uppercase tracking-wide transition-colors",
-          atLiveEdge ? "bg-red-500/15 text-red-400" : "bg-white/10 text-white/85 hover:bg-white/20"
-        )}
-      >
-        <span
-          className={cn("h-1.5 w-1.5 rounded-full", atLiveEdge ? "bg-red-500" : "bg-white/50")}
-        />
-        {atLiveEdge ? "Live" : "Go live"}
-      </button>
-    </div>
-  );
-}
-
-function VolumeControl({
-  volume,
-  muted,
-  onToggleMute,
-  onChange,
-}: {
-  volume: number;
-  muted: boolean;
-  onToggleMute: () => void;
-  onChange: (v: number) => void;
-}) {
-  const displayed = muted ? 0 : volume;
-  const Icon = muted || volume === 0 ? VolumeX : volume < 0.5 ? Volume1 : Volume2;
-
-  return (
-    <div className="group flex items-center">
-      <IconButton onClick={onToggleMute} label={muted ? "Unmute" : "Mute"}>
-        <Icon className="h-5 w-5" />
-      </IconButton>
-      <div className="ml-1 w-0 overflow-hidden transition-[width] duration-200 group-hover:w-24 group-focus-within:w-24">
-        <Slider
-          value={[displayed * 100]}
-          max={100}
-          step={1}
-          onValueChange={(v) => onChange(v[0] / 100)}
-          className="w-24"
-          aria-label="Volume"
-        />
-      </div>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
-function loadingCap(phase: LoadingPhase): number {
-  switch (phase) {
-    case "resolving":
-      return 42;
-    case "connecting":
-      return 58;
-    case "manifest":
-      return 72;
-    case "buffering":
-      return 94;
-    case "ready":
-      return 100;
-  }
-}
-
-function loadingTitle(phase: LoadingPhase, stream: ResolvedStream | null): string {
-  if (!stream) return "Preparing stream";
-  switch (phase) {
-    case "resolving":
-      return "Preparing stream";
-    case "connecting":
-      return "Opening local stream";
-    case "manifest":
-      return "Loading stream manifest";
-    case "buffering":
-      return "Buffering video";
-    case "ready":
-      return "Ready";
-  }
-}
-
-function nativeLoadingTitle(phase: LoadingPhase): string {
-  switch (phase) {
-    case "resolving":
-    case "connecting":
-    case "manifest":
-      return "Opening player";
-    case "buffering":
-      return "Buffering stream";
-    case "ready":
-      return "Ready";
-  }
-}
-
-function playbackDetail(
-  stream: ResolvedStream,
-  bufferedAheadSec: number,
-  isRebuffering: boolean
-): string {
-  if (isRebuffering) {
-    return `${formatSeconds(bufferedAheadSec)} buffered ahead`;
-  }
-  const route = stream.route.replaceAll("_", " ");
-  const codecParts = [stream.videoCodec, stream.audioCodec].filter(Boolean).join(" / ");
-  if (stream.fallbackReason) return `Fallback ${route}: ${stream.fallbackReason}`;
-  if (codecParts) return `${route} - ${codecParts}`;
-  return route;
-}
-
-function nextFallbackRoute(route: PlaybackRoute): PlaybackRouteOverride | null {
-  switch (route) {
-    case "hls_passthrough":
-    case "file_passthrough":
-      return "remux_hls";
-    case "remux_hls":
-      return "transcode_hls";
-    case "transcode_hls":
-      return null;
-  }
-}
-
-function formatSeconds(seconds: number): string {
-  if (!Number.isFinite(seconds) || seconds <= 0) return "0.0s";
-  return `${seconds.toFixed(1)}s`;
-}
-
-function formatTime(seconds: number): string {
-  if (!Number.isFinite(seconds) || seconds < 0) return "0:00";
-  const s = Math.floor(seconds);
-  const h = Math.floor(s / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  const sec = s % 60;
-  const mm = h > 0 ? String(m).padStart(2, "0") : String(m);
-  const ss = String(sec).padStart(2, "0");
-  return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
-}
-
-function formatHlsError(data: ErrorData): string {
-  const parts: string[] = [];
-  if (data.type) parts.push(String(data.type));
-  if (data.details) parts.push(String(data.details));
-  // For network errors include the HTTP status if we have one - the most
-  // common silent failure today is the proxy returning 5xx and us showing
-  // a generic "Stream error".
-  const status = (data as { response?: { code?: number } }).response?.code;
-  if (typeof status === "number") parts.push(`HTTP ${status}`);
-  const reason = (data as { reason?: string }).reason;
-  if (typeof reason === "string" && reason) parts.push(reason);
-  return parts.join(" - ");
-}
-
-function errorMessage(err: unknown): string {
-  if (err instanceof Error) return err.message;
-  if (typeof err === "object" && err !== null && "message" in err) {
-    const m = (err as { message?: unknown }).message;
-    if (typeof m === "string") return m;
-  }
-  return String(err);
+/// The companion reads the playhead only while it is open; closed it renders
+/// nothing but must stay mounted to keep the session's saved moments.
+function ClockedCompanion({
+  clock,
+  ...props
+}: Omit<ComponentProps<typeof PlayerCompanion>, "currentTime"> & { clock: PlaybackClock }) {
+  const currentTime = usePlaybackClock(clock, (t) => t.positionSec, {
+    enabled: props.tab !== null,
+    fallback: 0,
+  });
+  return <PlayerCompanion {...props} currentTime={currentTime} />;
 }

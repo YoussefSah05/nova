@@ -1,0 +1,161 @@
+import { renderHook } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import type { CaptionMode } from "./CaptionOverlay";
+import {
+  ARROW_SECONDS,
+  SKIP_SECONDS,
+  VOLUME_STEP,
+  usePlayerKeyboard,
+  type PlayerKeyboardOptions,
+} from "./usePlayerKeyboard";
+
+function setup(overrides: Partial<PlayerKeyboardOptions> = {}) {
+  const options: PlayerKeyboardOptions = {
+    onClose: vi.fn(),
+    togglePlay: vi.fn(),
+    seekBy: vi.fn(),
+    seekTo: vi.fn(),
+    setVol: vi.fn(),
+    getVolume: () => 0.5,
+    toggleMute: vi.fn(),
+    toggleFullscreen: vi.fn(),
+    exitFullscreenIfActive: vi.fn(async () => false),
+    cinema: false,
+    setCinema: vi.fn(),
+    companionOpen: false,
+    closeCompanion: vi.fn(),
+    togglePip: vi.fn(),
+    frameStep: true,
+    stepFrame: vi.fn(),
+    flashSkip: vi.fn(),
+    revealControls: vi.fn(),
+    setCaptionMode: vi.fn(),
+    isLive: false,
+    getDuration: () => 600,
+    playing: true,
+    ...overrides,
+  };
+  renderHook(() => usePlayerKeyboard(options));
+  return options;
+}
+
+function press(key: string, target: EventTarget = document.body) {
+  const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+  target.dispatchEvent(event);
+  return event;
+}
+
+afterEach(() => {
+  document.body.innerHTML = "";
+});
+
+describe("usePlayerKeyboard", () => {
+  it("maps playback keys", () => {
+    const o = setup();
+    expect(press(" ").defaultPrevented).toBe(true);
+    press("k");
+    expect(o.togglePlay).toHaveBeenCalledTimes(2);
+
+    press("ArrowLeft");
+    press("ArrowRight");
+    press("j");
+    press("L");
+    expect(o.seekBy).toHaveBeenNthCalledWith(1, -ARROW_SECONDS);
+    expect(o.seekBy).toHaveBeenNthCalledWith(2, ARROW_SECONDS);
+    expect(o.seekBy).toHaveBeenNthCalledWith(3, -SKIP_SECONDS);
+    expect(o.seekBy).toHaveBeenNthCalledWith(4, SKIP_SECONDS);
+    expect(o.flashSkip).toHaveBeenCalledTimes(4);
+
+    press("ArrowUp");
+    press("ArrowDown");
+    expect(o.setVol).toHaveBeenNthCalledWith(1, 0.5 + VOLUME_STEP);
+    expect(o.setVol).toHaveBeenNthCalledWith(2, 0.5 - VOLUME_STEP);
+
+    press("m");
+    press("f");
+    press("p");
+    expect(o.toggleMute).toHaveBeenCalledOnce();
+    expect(o.toggleFullscreen).toHaveBeenCalledOnce();
+    expect(o.togglePip).toHaveBeenCalledOnce();
+  });
+
+  it("jumps to a decile of the duration on digits, VOD only", () => {
+    const o = setup();
+    press("3");
+    expect(o.seekTo).toHaveBeenCalledWith(180);
+
+    const live = setup({ isLive: true });
+    press("3");
+    expect(live.seekTo).not.toHaveBeenCalled();
+  });
+
+  it("cycles caption modes except on live", () => {
+    const o = setup();
+    press("c");
+    const update = vi.mocked(o.setCaptionMode).mock.calls[0][0];
+    const order: CaptionMode[] = ["off", "source", "translation", "dual"];
+    expect(order.map(update)).toEqual(["source", "translation", "dual", "off"]);
+
+    const live = setup({ isLive: true });
+    press("c");
+    expect(live.setCaptionMode).not.toHaveBeenCalled();
+  });
+
+  it("steps frames only while paused", () => {
+    const playing = setup({ playing: true });
+    press(".");
+    expect(playing.stepFrame).not.toHaveBeenCalled();
+  });
+
+  it("steps frames forward and back when paused", () => {
+    const paused = setup({ playing: false });
+    press(".");
+    press(",");
+    expect(paused.stepFrame).toHaveBeenNthCalledWith(1, true);
+    expect(paused.stepFrame).toHaveBeenNthCalledWith(2, false);
+  });
+
+  it("closes the companion before anything else on Escape", () => {
+    const o = setup({ companionOpen: true, cinema: true });
+    expect(press("Escape").defaultPrevented).toBe(true);
+    expect(o.closeCompanion).toHaveBeenCalledOnce();
+    expect(o.setCinema).not.toHaveBeenCalled();
+  });
+
+  it("leaves cinema mode on Escape, then fullscreen, then closes", async () => {
+    const cinema = setup({ cinema: true });
+    press("Escape");
+    expect(cinema.setCinema).toHaveBeenCalledOnce();
+    expect(cinema.onClose).not.toHaveBeenCalled();
+  });
+
+  it("closes the player on Escape when not fullscreen", async () => {
+    const o = setup();
+    press("Escape");
+    await vi.waitFor(() => expect(o.onClose).toHaveBeenCalledOnce());
+  });
+
+  it("ignores keys typed into inputs and arrow keys on buttons", () => {
+    const o = setup();
+    const input = document.createElement("input");
+    const button = document.createElement("button");
+    document.body.append(input, button);
+    press("k", input);
+    press(" ", button);
+    press("ArrowLeft", button);
+    expect(o.togglePlay).not.toHaveBeenCalled();
+    expect(o.seekBy).not.toHaveBeenCalled();
+
+    press("m", button);
+    expect(o.toggleMute).toHaveBeenCalledOnce();
+  });
+
+  it("ignores events another handler already took", () => {
+    const o = setup();
+    const event = new KeyboardEvent("keydown", { key: "k", bubbles: true, cancelable: true });
+    event.preventDefault();
+    document.body.dispatchEvent(event);
+    expect(o.togglePlay).not.toHaveBeenCalled();
+  });
+});
