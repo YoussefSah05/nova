@@ -106,6 +106,9 @@ export function usePlayerKeyboard({
         return;
       }
       if (target?.closest("input, textarea, select, [contenteditable=true], [role=menu]")) return;
+      // Cmd/Ctrl/Alt chords belong to the system and the app (Cmd+Z, Cmd+M,
+      // Cmd+C...); no player key uses them.
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (
         target?.closest("button") &&
         [" ", "Enter", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)

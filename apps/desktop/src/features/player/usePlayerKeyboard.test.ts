@@ -286,4 +286,23 @@ describe("usePlayerKeyboard", () => {
     press("x");
     expect(live.stepSubDelay).not.toHaveBeenCalled();
   });
+
+  it("leaves Cmd, Ctrl and Alt chords alone", () => {
+    const o = setup();
+    press("z", document.body, { metaKey: true });
+    press("m", document.body, { metaKey: true });
+    press("c", document.body, { ctrlKey: true });
+    press("k", document.body, { altKey: true });
+    expect(o.stepSubDelay).not.toHaveBeenCalled();
+    expect(o.toggleMute).not.toHaveBeenCalled();
+    expect(o.setCaptionMode).not.toHaveBeenCalled();
+    expect(o.togglePlay).not.toHaveBeenCalled();
+  });
+
+  it("treats Caps Lock Z as the subtitle key", () => {
+    const o = setup();
+    press("Z");
+    expect(o.stepSubDelay).toHaveBeenCalledWith(-1);
+    expect(o.stepAudioDelay).not.toHaveBeenCalled();
+  });
 });

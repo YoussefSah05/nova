@@ -284,6 +284,8 @@ export function PlayerModal({
   const [qualityMenuOpen, setQualityMenuOpen] = useState(false);
   const [syncMenuOpen, setSyncMenuOpen] = useState(false);
   const [subTrackId, setSubTrackId] = useState<number | null>(null);
+  /// A subtitle pick not yet confirmed by an `mpv:state` report.
+  const pendingSubRef = useRef<{ id: number | null; until: number } | null>(null);
   /// Offsets in seconds, per item: they reset when the media changes.
   const [subDelay, setSubDelay] = useState(0);
   const [audioDelay, setAudioDelay] = useState(0);
@@ -574,7 +576,12 @@ export function PlayerModal({
       const nextChapters = state.chapters ?? [];
       setChapters((previous) => (sameChapters(previous, nextChapters) ? previous : nextChapters));
       setAudioTrackId(state.audioTrackId);
-      setSubTrackId(state.subTrackId);
+      // A report sent before mpv applied a pick would undo it for a moment.
+      const pending = pendingSubRef.current;
+      if (!pending || performance.now() > pending.until || state.subTrackId === pending.id) {
+        pendingSubRef.current = null;
+        setSubTrackId(state.subTrackId);
+      }
       setVideoTrackId(state.videoTrackId);
       setVideoResolution(
         state.videoWidth && state.videoHeight ? `${state.videoWidth}×${state.videoHeight}` : null
@@ -1392,6 +1399,7 @@ export function PlayerModal({
   const selectSubtitleTrack = useCallback(
     (id: number | null) => {
       setSubTrackId(id);
+      pendingSubRef.current = { id, until: performance.now() + 1_000 };
       // One subtitle layer at a time: a file subtitle replaces Nova captions.
       if (id !== null) setCaptionMode("off");
       if (nativeToken)
@@ -1409,6 +1417,7 @@ export function PlayerModal({
   useEffect(() => {
     if (captionMode === "off" || subTrackId === null || !nativeToken) return;
     setSubTrackId(null);
+    pendingSubRef.current = { id: null, until: performance.now() + 1_000 };
     void invoke("mpv_set_subtitle_track", { token: nativeToken, id: "no" }).catch(() => undefined);
   }, [captionMode, nativeToken, subTrackId]);
 
@@ -1416,6 +1425,21 @@ export function PlayerModal({
     setSubDelay(0);
     setAudioDelay(0);
   }, [mediaKey]);
+  // The engine zeroes both offsets on every load, including a recovery
+  // reopen of the same item, and a change made while opening had no token
+  // to go to. Each new native session gets the current offsets.
+  const delaysRef = useRef({ subDelay, audioDelay });
+  delaysRef.current = { subDelay, audioDelay };
+  useEffect(() => {
+    if (!nativeToken) return;
+    const { subDelay: sub, audioDelay: audio } = delaysRef.current;
+    if (sub !== 0)
+      void invoke("mpv_set_sub_delay", { token: nativeToken, seconds: sub }).catch(() => undefined);
+    if (audio !== 0)
+      void invoke("mpv_set_audio_delay", { token: nativeToken, seconds: audio }).catch(
+        () => undefined
+      );
+  }, [nativeToken]);
   const changeSubDelay = useCallback(
     (sec: number) => {
       setSubDelay(sec);

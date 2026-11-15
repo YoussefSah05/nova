@@ -584,6 +584,9 @@ impl MpvSession {
         // Keep the current token valid if loadfile rejects the request, so
         // callers can still close/control the existing session after failure.
         let _ = self.set_property("force-media-title", title);
+        // Setting `sid` at runtime also sets the option, so a pick (or "no")
+        // made for one file would carry into the next. Let each file choose.
+        let _ = self.set_property("sid", "auto");
         self.command(&["loadfile", url, "replace"])?;
         // Delays are player-wide in mpv and survive `loadfile`; an offset set
         // for one file must not carry into the next.

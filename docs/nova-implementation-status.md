@@ -25,6 +25,11 @@
   (±10 s).
 - Tests: delay clamping (Rust), delay steps and labels, the menu's file-subtitle section, the
   sync panel, Z/X keys and registry coverage.
+- Review fixes: each new native session (a recovery reopen of the same item, or the open that a
+  change made while loading was waiting for) gets the current offsets again; player keys ignore
+  Cmd/Ctrl/Alt chords (Cmd+Z, Cmd+M and Cmd+C used to reach the player); each load sets
+  `sid=auto`, so a subtitle pick does not carry into the next file; a state report sent before mpv
+  applied a pick no longer flips the menu back for a moment.
 - Not verified: real files with several subtitle tracks, forced-track behaviour and image
   subtitles in the app window; the one-layer rule in `PlayerModal` has no component test.
 
