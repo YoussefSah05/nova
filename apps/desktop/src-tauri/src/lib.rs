@@ -271,6 +271,7 @@ pub fn run() {
             commands::transcription::prewarm_captions,
             commands::transcription::set_caption_playhead,
             commands::transcription::stop_caption_session,
+            commands::series::get_next_episode,
             commands::thumbnails::start_seek_thumbnails,
             commands::thumbnails::stop_seek_thumbnails,
             commands::translation::translate_caption_segments,

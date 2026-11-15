@@ -107,6 +107,7 @@ TypeScript bindings are generated from Rust types via `ts-rs` and placed in `app
 | `stop_caption_session` | `{}` | `void` | 6 |
 | `start_seek_thumbnails` | `{ sessionId, profileId, mediaKind, mediaId, durationSec }` | `void` (streams `player:thumbnail`; replaces any running set; live and items under 60 s are ignored) | P2b |
 | `stop_seek_thumbnails` | `{}` | `void` | P2b |
+| `get_next_episode` | `{ profileId, episodeId }` | `SeriesEpisode \| null` — the episode after this one (same lookup as `playback:ended`), for the up-next card and Shift+N | P4 |
 | `get_caption_style` | `{ profileId }` | `CaptionStyle` (defaults if unsaved) | 6 |
 | `set_caption_style` | `{ profileId, style: CaptionStyle }` | `void` | 6 |
 | `list_player_episodes` | `{ profileId, episodeId }` | `SeriesEpisode[]` (siblings of the episode; `[]` if not an episode) | cleanup |

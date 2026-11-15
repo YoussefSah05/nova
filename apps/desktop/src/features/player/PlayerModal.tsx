@@ -39,6 +39,9 @@ import { useProfileSettings } from "@/features/settings/useProfileSettings";
 import { CaptionOverlay, type CaptionMode, type Cue } from "./CaptionOverlay";
 import { CaptionButton } from "./CaptionPicker";
 import { PlayerSyncMenu } from "./PlayerSyncMenu";
+import { SkipChapterButton, UpNextCard } from "./UpNextCard";
+import { useNextEpisode } from "./useNextEpisode";
+import { useChannelZap } from "./liveChannelMedia";
 import { formatDelay, stepDelay, subtitleTrackLabel } from "./subtitleSync";
 import { PlayerCompanion, type CompanionTab } from "./PlayerCompanion";
 import { CaptionStyleButton } from "./CaptionStylePanel";
@@ -1394,6 +1397,22 @@ export function PlayerModal({
   );
   const openCaptionMenu = useCallback(() => setCaptionMenuOpen(true), []);
 
+  // -- Up next, chapter skips and channel switching -------------------------
+  const nextEpisode = useNextEpisode(profileId, media.kind, media.id);
+  const playNextEpisode = useMemo(
+    () =>
+      nextEpisode
+        ? () => onPlayMediaRef.current?.(episodeToMedia(nextEpisode, media.posterUrl, media.title))
+        : undefined,
+    [media.posterUrl, media.title, nextEpisode]
+  );
+  const { zap: zapChannel } = useChannelZap({
+    profileId,
+    sourceId: sourceId ?? null,
+    media,
+    onPlay: onPlayMedia,
+  });
+
   // -- File subtitles and sync ----------------------------------------------
   const subTracks = useMemo(() => tracks.filter((t) => t.kind === "sub"), [tracks]);
   const selectSubtitleTrack = useCallback(
@@ -1508,6 +1527,8 @@ export function PlayerModal({
     resetSpeed,
     stepSubDelay,
     stepAudioDelay,
+    playNextEpisode,
+    zapChannel,
     helpOpen,
     toggleHelp,
     closeHelp,
@@ -1787,6 +1808,23 @@ export function PlayerModal({
           )}
 
           <PlayerNotice notice={notice.notice} />
+          {!isLive && (
+            <SkipChapterButton
+              clock={clock}
+              chapters={chapters}
+              controlsVisible={controlsVisible}
+              onSkip={seekToNow}
+            />
+          )}
+          {media.kind === "episode" && playNextEpisode && (
+            <UpNextCard
+              clock={clock}
+              chapters={chapters}
+              next={nextEpisode}
+              onPlay={playNextEpisode}
+              resetKey={mediaKey}
+            />
+          )}
           <PlayerShortcutsSheet open={helpOpen} isLive={isLive} onClose={closeHelp} />
 
           {/* Skip indicator (+-10s) */}

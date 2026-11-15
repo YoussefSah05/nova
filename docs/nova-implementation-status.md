@@ -8,6 +8,21 @@
 
 ## Bootstrap reconciliation — 2026-09-28
 
+### Up next, chapter skips and channel switching (player P4) — 2026-11-15
+
+- **Up next** (episodes of 10 min or more): a card with the next episode and "Play now" shows at a
+  "Credits"/"Outro" chapter in the last quarter, else 20/30/40 s before the end by runtime.
+  Dismissed per item. Autoplay at the end is unchanged (coordinator). The next episode comes from
+  the new `get_next_episode`, the coordinator's own lookup.
+- **Skip intro / recap:** a button while the playhead is in a chapter titled Intro/Opening or
+  Recap/Previously; it seeks to the next chapter and hides after 8 s unless the controls show.
+- **Keys:** Shift+N next episode; Page Up / Page Down switch to the next or previous channel of
+  the playing channel's group (live). Channel resolution moved to `liveChannelMedia.ts`, shared
+  with the cinema strip.
+- Tests: timing, credits detection, chapter skips, wrap-around, the card, the skip button, channel
+  switching and the new keys.
+- Not verified in the app window; not yet independently reviewed.
+
 ### File subtitles and sync (player P3) — 2026-11-15
 
 - **Subtitles in the file:** the captions menu lists the file's subtitle tracks (language or

@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 
 import { cn } from "@/lib/utils";
-import type { ChannelGroup, LivePlaybackTarget } from "@/types";
+import type { ChannelGroup } from "@/types";
 import { fetchChannelsInGroup, type BrowseItem } from "@/features/browse/queries";
 import { Artwork } from "@/components/Artwork";
 import { ChannelTile as BrandTile } from "@/features/browse/ChannelTile";
@@ -14,6 +14,7 @@ import { GuideLine } from "@/features/browse/GuideViews";
 
 import { CinemaEpisodeBrowser } from "./CinemaEpisodeBrowser";
 import type { PlayMedia } from "./playerTypes";
+import { isPlayingChannel, resolveLiveChannelMedia } from "./liveChannelMedia";
 
 // YouTube-style cinema panel below the (shrunk) video. Live shows a channel
 // strip for in-player switching; VOD/episodes show an info card. The panel is
@@ -189,33 +190,12 @@ function CinemaChannelStrip({
                 title={c.title}
                 logoUrl={c.posterUrl}
                 channelId={c.id}
-                active={
-                  c.liveChannel?.variants.some((v) => v.channelId === currentChannelId) ??
-                  c.id === currentChannelId
-                }
+                active={isPlayingChannel(c, currentChannelId)}
                 onClick={() => {
                   const channel = c.liveChannel;
                   if (!channel) return;
-                  void invoke<LivePlaybackTarget>("resolve_live_channel", {
-                    profileId,
-                    sourceId: channel.sourceId,
-                    channelKey: channel.key,
-                    variantKey: null,
-                  })
-                    .then((target) =>
-                      onSelectChannel({
-                        kind: "live",
-                        id: target.channelId,
-                        title: target.channel.title,
-                        subtitle: target.channel.edition,
-                        posterUrl: target.channel.logoUrl,
-                        channelGroup: target.channel.family,
-                        category: target.channel.category,
-                        region: target.channel.region,
-                        liveChannelKey: target.channel.key,
-                        liveVariantKey: target.variantKey,
-                      })
-                    )
+                  resolveLiveChannelMedia(profileId, channel)
+                    .then(onSelectChannel)
                     .catch(() => undefined);
                 }}
               />

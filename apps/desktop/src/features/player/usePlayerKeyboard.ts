@@ -40,6 +40,10 @@ export interface PlayerKeyboardOptions {
   /// One 0.1 s step earlier (-1) or later (1).
   stepSubDelay: (dir: -1 | 1) => void;
   stepAudioDelay: (dir: -1 | 1) => void;
+  /// Play the next episode now; absent when there is none.
+  playNextEpisode?: () => void;
+  /// Live: the next (1) or previous (-1) channel of the group.
+  zapChannel: (dir: -1 | 1) => void;
   helpOpen: boolean;
   toggleHelp: () => void;
   closeHelp: () => void;
@@ -74,6 +78,8 @@ export function usePlayerKeyboard({
   resetSpeed,
   stepSubDelay,
   stepAudioDelay,
+  playNextEpisode,
+  zapChannel,
   helpOpen,
   toggleHelp,
   closeHelp,
@@ -175,6 +181,18 @@ export function usePlayerKeyboard({
         case "?":
           e.preventDefault();
           toggleHelp();
+          return;
+        case "N":
+        case "n":
+          if (!e.shiftKey || !playNextEpisode) return;
+          e.preventDefault();
+          playNextEpisode();
+          return;
+        case "PageUp":
+        case "PageDown":
+          if (!isLive) return;
+          e.preventDefault();
+          zapChannel(e.key === "PageUp" ? 1 : -1);
           return;
         case "z":
         case "Z":
@@ -281,6 +299,8 @@ export function usePlayerKeyboard({
     resetSpeed,
     stepSubDelay,
     stepAudioDelay,
+    playNextEpisode,
+    zapChannel,
     helpOpen,
     toggleHelp,
     closeHelp,

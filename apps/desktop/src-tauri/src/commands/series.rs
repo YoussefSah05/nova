@@ -136,6 +136,19 @@ pub async fn list_series_schedule(
         .map_err(Into::into)
 }
 
+/// The episode after `episode_id` in its series, if any: the same lookup
+/// the playback coordinator uses at the end, asked early for the player's
+/// up-next card and next-episode key.
+#[tauri::command]
+pub async fn get_next_episode(
+    profile_id: String,
+    episode_id: i64,
+    state: State<'_, AppState>,
+) -> Result<Option<nova_core::SeriesEpisode>, ApiError> {
+    let pool = require_profile_pool(&profile_id, &state).await?;
+    Ok(crate::playback_coordinator::next_episode(&pool, episode_id).await)
+}
+
 #[cfg(test)]
 mod tests {
     use super::is_date;

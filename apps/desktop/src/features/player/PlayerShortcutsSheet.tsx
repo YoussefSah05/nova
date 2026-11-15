@@ -27,7 +27,7 @@ export function PlayerShortcutsSheet({
   }, [open]);
 
   if (!open) return null;
-  const shortcuts = PLAYER_SHORTCUTS.filter((s) => !(isLive && s.vodOnly));
+  const shortcuts = PLAYER_SHORTCUTS.filter((s) => (isLive ? !s.vodOnly : !s.liveOnly));
 
   return (
     <div

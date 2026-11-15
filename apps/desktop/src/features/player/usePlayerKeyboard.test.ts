@@ -37,6 +37,8 @@ function setup(overrides: Partial<PlayerKeyboardOptions> = {}) {
     resetSpeed: vi.fn(),
     stepSubDelay: vi.fn(),
     stepAudioDelay: vi.fn(),
+    playNextEpisode: vi.fn(),
+    zapChannel: vi.fn(),
     helpOpen: false,
     toggleHelp: vi.fn(),
     closeHelp: vi.fn(),
@@ -238,6 +240,8 @@ describe("usePlayerKeyboard", () => {
       speedReset: ["\\", {}, "resetSpeed"],
       subDelay: ["x", {}, "stepSubDelay"],
       audioDelay: ["X", { shiftKey: true }, "stepAudioDelay"],
+      nextEpisode: ["N", { shiftKey: true }, "playNextEpisode"],
+      zap: ["PageUp", {}, "zapChannel"],
       volume: ["ArrowUp", {}, "setVol"],
       mute: ["m", {}, "toggleMute"],
       captions: ["c", {}, "setCaptionMode"],
@@ -251,7 +255,7 @@ describe("usePlayerKeyboard", () => {
     expect(Object.keys(cases).sort()).toEqual(PLAYER_SHORTCUTS.map((s) => s.id).sort());
     for (const shortcut of PLAYER_SHORTCUTS) {
       const [key, init, option] = cases[shortcut.id];
-      const o = setup({ playing: false });
+      const o = setup({ playing: false, isLive: shortcut.liveOnly === true });
       press(key, document.body, init);
       await vi.waitFor(() => expect(o[option]).toHaveBeenCalled());
       cleanup();
@@ -304,5 +308,29 @@ describe("usePlayerKeyboard", () => {
     press("Z");
     expect(o.stepSubDelay).toHaveBeenCalledWith(-1);
     expect(o.stepAudioDelay).not.toHaveBeenCalled();
+  });
+
+  it("plays the next episode on Shift+N only, and only when there is one", () => {
+    const o = setup();
+    press("n");
+    expect(o.playNextEpisode).not.toHaveBeenCalled();
+    press("N", document.body, { shiftKey: true });
+    expect(o.playNextEpisode).toHaveBeenCalledOnce();
+    cleanup();
+    const none = setup({ playNextEpisode: undefined });
+    expect(press("N", document.body, { shiftKey: true }).defaultPrevented).toBe(false);
+    expect(none.togglePlay).not.toHaveBeenCalled();
+  });
+
+  it("switches channels with Page Up/Down on live only", () => {
+    const live = setup({ isLive: true });
+    press("PageUp");
+    press("PageDown");
+    expect(live.zapChannel).toHaveBeenNthCalledWith(1, 1);
+    expect(live.zapChannel).toHaveBeenNthCalledWith(2, -1);
+    cleanup();
+    const vod = setup();
+    press("PageUp");
+    expect(vod.zapChannel).not.toHaveBeenCalled();
   });
 });

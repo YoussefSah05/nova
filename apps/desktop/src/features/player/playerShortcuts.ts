@@ -14,6 +14,8 @@ export type ShortcutId =
   | "speed"
   | "speedReset"
   | "subDelay"
+  | "nextEpisode"
+  | "zap"
   | "audioDelay"
   | "cinema"
   | "pip"
@@ -29,6 +31,8 @@ export interface PlayerShortcut {
   label: string;
   /// Only while watching a film or an episode, not live TV.
   vodOnly?: boolean;
+  /// Only on live TV.
+  liveOnly?: boolean;
 }
 
 export const PLAYER_SHORTCUTS: PlayerShortcut[] = [
@@ -51,6 +55,8 @@ export const PLAYER_SHORTCUTS: PlayerShortcut[] = [
     label: "Audio 0.1 s earlier or later",
     vodOnly: true,
   },
+  { id: "nextEpisode", keys: ["Shift N"], label: "Next episode", vodOnly: true },
+  { id: "zap", keys: ["Page Up", "Page Down"], label: "Next or previous channel", liveOnly: true },
   { id: "volume", keys: ["↑", "↓"], label: "Volume up or down" },
   { id: "mute", keys: ["M"], label: "Mute or unmute" },
   { id: "captions", keys: ["C"], label: "Cycle caption mode", vodOnly: true },
