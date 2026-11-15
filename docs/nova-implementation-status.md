@@ -8,6 +8,31 @@
 
 ## Bootstrap reconciliation — 2026-09-28
 
+### Chapter marks and seek thumbnails (player P2b) — 2026-11-15
+
+- **Chapters:** the mpv engine now observes `chapter-list` and reports `chapters` (time, title)
+  in `mpv:state`. The seek bar draws a mark at each chapter start and names the hovered chapter.
+  The hls.js fallback path has no chapters.
+- **Thumbnails, only for the item that is playing:** hovering the seek bar shows a 160 px frame.
+  `start_seek_thumbnails` makes one tile per 10 s of runtime (10 to 100) for films and
+  episodes of 60 s or more; live channels get none. Tiles come from keyframes only, each read by
+  a short ffmpeg run (`nova_media::thumbnail`), one at a time, after a 3 s delay so playback
+  starts first. They go out coarse to fine as `player:thumbnail` events, and the bar shows the
+  nearest tile that has loaded. After 3 failures in a row the session stops, with no retry
+  loop, in case the provider refuses a second connection.
+- **Cache:** tiles are kept under the app cache (`seek-thumbs/<stream key>`), so a second viewing
+  sends them without network. The cache is trimmed to 200 MB, least recently used first.
+- **Measured** (local ranged HTTP server, 10 min 720p test file): about 190–225 KB read per tile
+  with `-noaccurate_seek -copyts`, so about 20 MB for a full set. Two ffmpeg traps were found and
+  fixed: an exact seek past the last keyframe exits successfully with no image, and the JPEG
+  encoder rejects limited-range video unless it is converted to full range first.
+- Tests: chapter parsing (Rust), tile layout, order and arguments, extraction from a local clip
+  including past the last keyframe (needs ffmpeg), cache pruning, tile lookup, the hook's
+  start/stop and session filtering, and seek-bar ticks, chapter name and thumbnail.
+- Not verified: a real provider (connection limits, MKV and MPEG-TS seeking, HLS VOD), and
+  how it looks in the app window. `MpvPlayerState` on the frontend is still a handwritten mirror,
+  not ts-rs generated, as before this slice.
+
 ### Player controls and gestures (frontend P2a) — 2026-11-15
 
 Changes to how the player's controls respond, all in the frontend. Thumbnails, chapters, track

@@ -14,6 +14,7 @@ use crate::desktop_jobs::DesktopJobs;
 use crate::model_runtime::ModelRuntimeManager;
 use crate::playback_coordinator::PlaybackCoordinator;
 use crate::resource_policy::PlaybackActivityGuard;
+use crate::thumbnail_session::SeekThumbnailManager;
 
 /// A playback resource held for the page that opened it: its session token,
 /// the page epoch it was opened in, and the guard that keeps background work
@@ -48,6 +49,8 @@ pub struct AppState {
     /// Drives streaming caption transcription for the open player (one active
     /// session at a time).
     pub caption_sessions: Arc<CaptionSessionManager>,
+    /// Seek-bar thumbnails for the item that is playing (one at a time).
+    pub seek_thumbnails: Arc<SeekThumbnailManager>,
     /// Owns lazily loaded AI backends and prevents unload during active use.
     pub model_runtime: Arc<ModelRuntimeManager>,
     /// Playback policy of the native session: resume, progress, completion,
@@ -80,6 +83,7 @@ impl AppState {
             mpv_engine,
             airplay: AirPlayEngine::new(),
             caption_sessions: Arc::new(CaptionSessionManager::new()),
+            seek_thumbnails: Arc::new(SeekThumbnailManager::new()),
             model_runtime: Arc::new(ModelRuntimeManager::new(pool)),
             mpv_activity: Mutex::new(None),
             stream_activity: Mutex::new(HashMap::new()),

@@ -103,6 +103,8 @@ TypeScript bindings are generated from Rust types via `ts-rs` and placed in `app
 | `translate_caption_segments` | `{ profileId, sessionId, transcriptId, segmentIds: number[], targetLang: string }` | `CaptionCue[]` (`segmentId,start,end,text`) | M18 |
 | `set_caption_playhead` | `{ sec: number }` | `void` | 6 |
 | `stop_caption_session` | `{}` | `void` | 6 |
+| `start_seek_thumbnails` | `{ sessionId, profileId, mediaKind, mediaId, durationSec }` | `void` (streams `player:thumbnail`; replaces any running set; live and items under 60 s are ignored) | P2b |
+| `stop_seek_thumbnails` | `{}` | `void` | P2b |
 | `get_caption_style` | `{ profileId }` | `CaptionStyle` (defaults if unsaved) | 6 |
 | `set_caption_style` | `{ profileId, style: CaptionStyle }` | `void` | 6 |
 | `list_player_episodes` | `{ profileId, episodeId }` | `SeriesEpisode[]` (siblings of the episode; `[]` if not an episode) | cleanup |
@@ -278,6 +280,7 @@ Event names use colon namespaces because Tauri rejects dots in event names.
 | `epg:refresh:progress` | `{ sourceId, epgSourceId, stage: 'downloading'\|'parsing'\|'complete'\|'failed', inserted, elapsedMs, error }` (per feed) | 4, M24 |
 | `epg:refresh:done` | `{ sourceId, ok }` — a source's guide refresh job ended, however it ended (cancelled, failed, done); invalidates cached guides | M24 |
 | `mpv:state` | `MpvPlayerState` | 5 |
+| `player:thumbnail` | `SeekThumbnailEvent` `{ sessionId, count, index, timeSec, dataUrl }` — one seek-bar tile (160 px JPEG data URL) of `count` for the playing item; cached tiles first, then coarse to fine, one ffmpeg run at a time; stops after 3 failures in a row | P2b |
 | `playback:ended` | `{ token, nextEpisode: SeriesEpisode \| null, autoplay }` — native media played to its end; next episode and autoplay decided in Rust | M14 |
 | `playback:recover` | `{ token, mediaKind, mediaId, attempt, otherSource, reason: 'failure'\|'wake' }` — `failure`: the native session failed; bounded recovery (same item once, then another source of the title, ≤ 3 attempts) decided in Rust. `wake`: the Mac woke while a live channel played; reconnect it (attempt 0, outside the recovery budget). The player reopens it for its own token | M15, M29 |
 | `airplay:status` | `AirPlayStatus` (poll while a route is reachable / engaged) | 5 |
@@ -354,6 +357,8 @@ type MpvPlayerState = {
   videoTrackId: number | null;
   /// Audio/video/sub tracks reported by libmpv for the current file.
   tracks: MpvTrack[];
+  /// Chapter marks from the file's `chapter-list`, sorted by time.
+  chapters: { timeSec: number; title: string | null }[];
   error: string | null;
 };
 

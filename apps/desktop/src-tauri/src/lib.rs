@@ -20,6 +20,7 @@ pub mod native_player_view;
 pub mod playback_coordinator;
 pub mod resource_policy;
 pub mod state;
+pub mod thumbnail_session;
 
 use std::sync::Arc;
 
@@ -268,6 +269,8 @@ pub fn run() {
             commands::transcription::prewarm_captions,
             commands::transcription::set_caption_playhead,
             commands::transcription::stop_caption_session,
+            commands::thumbnails::start_seek_thumbnails,
+            commands::thumbnails::stop_seek_thumbnails,
             commands::translation::translate_caption_segments,
             commands::translation::download_translation_models,
             commands::translation::download_caption_timing_models,

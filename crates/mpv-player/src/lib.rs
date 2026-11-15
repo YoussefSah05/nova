@@ -78,6 +78,14 @@ pub struct MpvTrack {
     pub selected: bool,
 }
 
+/// One chapter mark from the file's `chapter-list`.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct MpvChapter {
+    pub time_sec: f64,
+    pub title: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MpvPlayerState {
@@ -96,6 +104,7 @@ pub struct MpvPlayerState {
     pub video_width: Option<i64>,
     pub video_height: Option<i64>,
     pub tracks: Vec<MpvTrack>,
+    pub chapters: Vec<MpvChapter>,
     pub error: Option<String>,
 }
 
@@ -297,6 +306,7 @@ impl MpvEngine {
                 video_width: None,
                 video_height: None,
                 tracks: Vec::new(),
+                chapters: Vec::new(),
                 error: None,
             });
         };
@@ -519,6 +529,7 @@ impl MpvSession {
             "sid",
             "vid",
             "track-list",
+            "chapter-list",
         ] {
             session.observe_property(prop)?;
         }
@@ -595,6 +606,7 @@ impl MpvSession {
         let sub_track_id = self.property_track_id("sid");
         let video_track_id = self.property_track_id("vid");
         let tracks = self.track_list();
+        let chapters = self.chapter_list();
 
         let phase = if self.last_error.is_some() {
             MpvPlaybackPhase::Error
@@ -629,6 +641,7 @@ impl MpvSession {
             video_width: self.property_track_id("video-params/w"),
             video_height: self.property_track_id("video-params/h"),
             tracks,
+            chapters,
             error: self.last_error.clone(),
         })
     }
@@ -673,6 +686,22 @@ impl MpvSession {
             });
         }
         tracks
+    }
+
+    /// Chapter marks from `chapter-list`, in file order. Entries without a
+    /// usable time are skipped.
+    fn chapter_list(&self) -> Vec<MpvChapter> {
+        let count = self
+            .property_string("chapter-list/count")
+            .and_then(|v| v.parse::<usize>().ok())
+            .unwrap_or(0);
+        let raw = (0..count).map(|i| {
+            (
+                self.property_f64(&format!("chapter-list/{i}/time")),
+                self.property_string(&format!("chapter-list/{i}/title")),
+            )
+        });
+        chapters_from(raw)
     }
 
     fn drain_events(&mut self) {
@@ -999,6 +1028,22 @@ impl Drop for MpvRenderContext {
     }
 }
 
+/// Keep chapters with a finite, non-negative time, sorted by time. Blank
+/// titles become `None`.
+fn chapters_from(raw: impl Iterator<Item = (Option<f64>, Option<String>)>) -> Vec<MpvChapter> {
+    let mut chapters: Vec<MpvChapter> = raw
+        .filter_map(|(time, title)| {
+            let time_sec = time.filter(|t| t.is_finite() && *t >= 0.0)?;
+            let title = title
+                .map(|t| t.trim().to_string())
+                .filter(|t| !t.is_empty());
+            Some(MpvChapter { time_sec, title })
+        })
+        .collect();
+    chapters.sort_by(|a, b| a.time_sec.total_cmp(&b.time_sec));
+    chapters
+}
+
 // -- Error helper ------------------------------------------------------------
 
 fn mpv_error_to_string(error: c_int) -> String {
@@ -1032,6 +1077,34 @@ mod tests {
         fn detach(&self) {
             self.attached.store(false, Ordering::SeqCst);
         }
+    }
+
+    #[test]
+    fn chapters_drop_unusable_times_and_sort_by_time() {
+        let raw = vec![
+            (Some(600.0), Some("Credits ".to_string())),
+            (None, Some("No time".to_string())),
+            (Some(f64::NAN), None),
+            (Some(0.0), Some("  ".to_string())),
+            (Some(90.5), Some("Opening".to_string())),
+        ];
+        assert_eq!(
+            chapters_from(raw.into_iter()),
+            vec![
+                MpvChapter {
+                    time_sec: 0.0,
+                    title: None
+                },
+                MpvChapter {
+                    time_sec: 90.5,
+                    title: Some("Opening".into())
+                },
+                MpvChapter {
+                    time_sec: 600.0,
+                    title: Some("Credits".into())
+                },
+            ]
+        );
     }
 
     #[test]

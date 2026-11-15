@@ -33,6 +33,7 @@ pub mod profile_settings;
 pub mod search;
 pub mod series;
 pub mod settings;
+pub mod thumbnails;
 pub mod title_art;
 pub mod title_facts;
 pub mod transcription;
@@ -3536,6 +3537,7 @@ mod stabilization_tests {
             video_width: None,
             video_height: None,
             tracks: Vec::new(),
+            chapters: Vec::new(),
             error: None,
         }
     }

@@ -83,6 +83,7 @@ tokenizers = { version = "0.21", default-features = false, features = ["onig"] }
 uuid = { version = "1", features = ["v4"] }
 zip = { version = "2", default-features = false, features = ["deflate"] }
 sha2 = "0.10"
+base64 = "0.22"
 imagesize = "0.13"
 ring = "0.17"
 zeroize = "1"

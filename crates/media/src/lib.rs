@@ -8,7 +8,7 @@
 //!   serves the resulting manifest/segments verbatim.
 //!
 //! Phase 6 adds [`audio::extract_audio_16k_mono`] — 16 kHz mono WAV extraction
-//! for Whisper. Future: VOD thumbnail sprite generation. The binary is bundled
+//! for Whisper. [`thumbnail`] makes seek-bar thumbnails, one keyframe each. The binary is bundled
 //! at install time via
 //! `scripts/bundle-ffmpeg.sh`; for now we resolve `ffmpeg`/`ffprobe` from
 //! `PATH` or standard macOS Homebrew locations (overrideable via
@@ -19,6 +19,7 @@
 pub mod audio;
 pub mod probe;
 pub mod remux;
+pub mod thumbnail;
 
 pub use audio::{extract_audio_16k_mono, extract_audio_window, read_wav_16k_mono, AudioError};
 pub use probe::{
@@ -26,6 +27,9 @@ pub use probe::{
     url_looks_like_transport_stream, PlaybackRoute, ProbeError, StreamProbe, StreamProfile,
 };
 pub use remux::{RemuxError, RemuxSession};
+pub use thumbnail::{
+    coarse_to_fine, extract_thumbnail, tile_count, tile_time, ThumbnailError, TILE_WIDTH,
+};
 
 /// Resolve ffmpeg without requiring a GUI launch to inherit the shell PATH.
 pub fn ffmpeg_bin() -> String {

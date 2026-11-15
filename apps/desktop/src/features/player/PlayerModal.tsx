@@ -60,6 +60,8 @@ import { LiveBar, PlaybackTimeLabel, SeekBar } from "./SeekBar";
 import { createPlaybackClock, usePlaybackClock, type PlaybackClock } from "./playbackClock";
 import { useControlsAutoHide } from "./useControlsAutoHide";
 import { useSeekPreview } from "./useSeekPreview";
+import { useSeekThumbnails } from "./useSeekThumbnails";
+import { nearestTile } from "./seekThumbnails";
 import { PlayerNotice } from "./PlayerNotice";
 import { usePlayerNotice } from "./usePlayerNotice";
 import { PlayerShortcutsSheet } from "./PlayerShortcutsSheet";
@@ -84,8 +86,10 @@ import {
   trackLabel,
 } from "./playerFormat";
 import {
+  sameChapters,
   sameTracks,
   type LoadingPhase,
+  type NativeChapter,
   type NativePlayerState,
   type NativeTrack,
   type PlayMedia,
@@ -270,6 +274,7 @@ export function PlayerModal({
 
   // -- track / speed state (driven by mpv:state) -------------------------
   const [tracks, setTracks] = useState<NativeTrack[]>([]);
+  const [chapters, setChapters] = useState<NativeChapter[]>([]);
   const [audioTrackId, setAudioTrackId] = useState<number | null>(null);
   const [videoTrackId, setVideoTrackId] = useState<number | null>(null);
   const [speed, setSpeed] = useState(1);
@@ -559,6 +564,8 @@ export function PlayerModal({
       setMuted(state.muted);
       setSpeed(state.speed);
       setTracks((previous) => (sameTracks(previous, state.tracks) ? previous : state.tracks));
+      const nextChapters = state.chapters ?? [];
+      setChapters((previous) => (sameChapters(previous, nextChapters) ? previous : nextChapters));
       setAudioTrackId(state.audioTrackId);
       setVideoTrackId(state.videoTrackId);
       setVideoResolution(
@@ -1298,6 +1305,18 @@ export function PlayerModal({
   }, []);
 
   // -- Viewer feedback, keyboard seeking and speed --------------------------
+  const thumbnails = useSeekThumbnails({
+    profileId,
+    mediaKind: media.kind,
+    mediaId: media.id,
+    clock,
+    enabled: ready,
+  });
+  const thumbnailAt = useCallback(
+    (sec: number) => nearestTile(thumbnails, sec, clock.get().durationSec),
+    [clock, thumbnails]
+  );
+
   const notice = usePlayerNotice();
   const showNotice = notice.show;
   const seekPreview = useSeekPreview({ clock, seekTo, enabled: !isLive, resetKey: mediaKey });
@@ -1805,7 +1824,13 @@ export function PlayerModal({
             {isLive ? (
               <LiveBar clock={clock} isAtLiveEdge={isAtLiveEdge} onJumpToLive={seekToLiveEdge} />
             ) : (
-              <SeekBar clock={clock} previewSec={seekPreview.target} onSeek={seekToNow} />
+              <SeekBar
+                clock={clock}
+                previewSec={seekPreview.target}
+                chapters={chapters}
+                thumbnailAt={thumbnailAt}
+                onSeek={seekToNow}
+              />
             )}
 
             <div className="mt-2 flex flex-wrap items-center gap-2 text-white">

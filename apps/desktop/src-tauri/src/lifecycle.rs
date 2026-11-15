@@ -107,6 +107,7 @@ pub async fn release_for_page(state: &AppState, app: Option<&AppHandle>, epoch: 
     // Captions only run for a player: stop them with the old page's player.
     if released {
         state.caption_sessions.stop().await;
+        state.seek_thumbnails.stop().await;
     }
 }
 
@@ -121,6 +122,7 @@ pub async fn release_for_exit(state: &AppState) {
     state.stream_activity.lock().await.clear();
     state.hls_sessions.release_all().await;
     state.caption_sessions.stop().await;
+    state.seek_thumbnails.stop().await;
 }
 
 /// Observe the workspace's sleep and wake notifications for the app's

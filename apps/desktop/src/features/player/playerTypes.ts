@@ -52,6 +52,11 @@ export interface NativeTrack {
   selected: boolean;
 }
 
+export interface NativeChapter {
+  timeSec: number;
+  title: string | null;
+}
+
 export interface NativePlayerState {
   token: string | null;
   engine: "mpv";
@@ -68,6 +73,8 @@ export interface NativePlayerState {
   videoWidth?: number | null;
   videoHeight?: number | null;
   tracks: NativeTrack[];
+  /// Absent from engines older than chapter support.
+  chapters?: NativeChapter[];
   error: string | null;
 }
 
@@ -100,4 +107,21 @@ export function sameTracks(a: NativeTrack[], b: NativeTrack[]): boolean {
       t.selected === o.selected
     );
   });
+}
+
+/// Same chapters in the same order; see `sameTracks` for why.
+export function sameChapters(a: NativeChapter[], b: NativeChapter[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  return a.every((c, i) => c.timeSec === b[i].timeSec && c.title === b[i].title);
+}
+
+/// The chapter a time falls in (the last one starting at or before it).
+export function chapterAt(chapters: NativeChapter[], sec: number): NativeChapter | null {
+  let found: NativeChapter | null = null;
+  for (const c of chapters) {
+    if (c.timeSec <= sec) found = c;
+    else break;
+  }
+  return found;
 }

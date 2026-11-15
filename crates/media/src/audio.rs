@@ -180,7 +180,7 @@ fn window_args(
 
 /// ffmpeg invocation common to both extractors: quiet, reconnecting (IPTV CDNs
 /// flap), with piped stderr for error reporting.
-fn base_ffmpeg(input: &str) -> Command {
+pub(crate) fn base_ffmpeg(input: &str) -> Command {
     let mut cmd = Command::new(ffmpeg_bin());
     cmd.kill_on_drop(true)
         .stdin(std::process::Stdio::null())
