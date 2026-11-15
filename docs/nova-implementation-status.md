@@ -8,6 +8,27 @@
 
 ## Bootstrap reconciliation — 2026-09-28
 
+### In-player guide (player P5) — 2026-11-15
+
+Contract and references: [`implementation/player-p5-guide-overlay.md`](implementation/player-p5-guide-overlay.md).
+
+- **Guide sheet** (`PlayerGuide`): on live TV, **G** or the Guide button opens the Live section's
+  grid over the lower part of the video, which keeps playing. Scopes: the playing channel's
+  category, Favourites, All channels. The playing channel is preselected, scrolled into view and
+  focused. Enter or double click switches to a channel and closes the sheet; choosing the playing
+  channel just closes it.
+- **Switching:** one resolution at a time; a result after the sheet closed or the channel changed
+  is dropped; a failure keeps playback and the sheet open and shows the scoped channel-switch
+  error.
+- **Keys and layout:** Escape closes the sheet before cinema mode, full screen or the player; Page
+  Up/Down are inert while it's open; the control bar hides under it; it and the companion take
+  turns. Pointer, wheel and double-click inside the sheet don't reach the video surface.
+- No new IPC, DTO, migration or setting. The M24 matrix row no longer claims there is no grid
+  guide or no gzip support; both shipped in UI-4.
+- Independent review: four confirmed issues fixed (strict-mode switch guard, reopening on return,
+  focus when the playing channel isn't loaded, a late row reveal) plus two low ones. Typecheck,
+  ESLint, 378 frontend tests and the production build pass. Not yet checked on device.
+
 ### Player focus/layout polish and thumbnail connection policy — 2026-11-15
 
 Contract, evidence and review: [`implementation/player-polish-thumbnail-policy.md`](implementation/player-polish-thumbnail-policy.md).
@@ -556,7 +577,7 @@ the next separate dependencies; existing user work is preserved.
 | M21 Smart discovery / personalization | PARTIAL | TMDB related/collections/trending intersected with the library. | No embedding similarity or history-based personalization. |
 | M22 Frontend canonicalization | PARTIAL | Movies and series address canonical entities (series by `seriesId`: detail, episodes, resume, favourites, art/facts/related). | Live, player, transcripts and episode/live Continue Watching play by row ID; client `seriesGroupKey`/`prettyBrand` grouping remains. |
 | M23 Series / autoplay | PARTIAL | Episode progress owned by the series entity per durable episode key (0037); resume, Up next and series Continue Watching read it; autoplay uses the normal play path. | In-player next episode chosen in React; episodes aren't canonical entities; no cross-source episodes. |
-| M24 Live / EPG boundary | PARTIAL | Programmes owned per feed (0040); feed spooled with a 512 MiB cap, staged batches (0041), one short publish; empty feeds refused; one guide feed per channel. The guide is on screen: live cards, hover preview, bundle channels, the live player and its channel strip; refreshed after every import; Settings shows each source's guide status. | Channels still matched by `tvg_id` (no canonical channel/ChannelMatcher); no gzip feeds; no scheduled refresh; no grid guide view. |
+| M24 Live / EPG boundary | PARTIAL | Programmes owned per feed (0040); feed spooled with a 512 MiB cap, staged batches (0041), one short publish; empty feeds refused; one guide feed per channel. The guide is on screen: live cards, hover preview, bundle channels, the Live section's grid guide (UI-4), the live player with its channel strip and guide sheet (P5); refreshed after every import; gzip feeds inflated while parsing; Settings shows each source's guide status. | Channels still matched by `tvg_id` (no canonical channel/ChannelMatcher); freshness is checked when Live opens, not on a background schedule; the guide reads one 12-hour window. |
 | M25 Security / privacy | PARTIAL | TMDB credential write-only; source and stream URLs never cross IPC; the stream proxy is session-scoped (opaque per-session resource ids, no open relay, no local upstreams incl. DNS); strict CSP; every log line and UI-bound error has URLs reduced to `scheme://host`. | Provider logo/poster URLs still reach the webview (opaque artwork ids not done); CORS `*` on token routes (tokens unguessable); `Debug`-formatted URLs and panics bypass the redactor; private/LAN upstreams allowed. |
 | M26 Migration-chain qualification | PARTIAL | Real schema-42 reopen and known schema-21 conversion qualified, including duplicate-flag promotion; picker offers validated recovery into a separate profile, retaining the original; interruption handling reviewed. | Native recovery/interruption run (checklist ready). Schema-6 lineage bounded as unsupported by decision. See `implementation/m26-profile-qualification.md`. |
 | M27 Scale qualification | PARTIAL | 30k release scale probes; `tools/catalog-scale`. | No 100k/250k app-level measurements. |

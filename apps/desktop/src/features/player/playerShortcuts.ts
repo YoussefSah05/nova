@@ -16,6 +16,7 @@ export type ShortcutId =
   | "subDelay"
   | "nextEpisode"
   | "zap"
+  | "guide"
   | "audioDelay"
   | "cinema"
   | "pip"
@@ -57,6 +58,7 @@ export const PLAYER_SHORTCUTS: PlayerShortcut[] = [
   },
   { id: "nextEpisode", keys: ["Shift N"], label: "Next episode", vodOnly: true },
   { id: "zap", keys: ["Page Up", "Page Down"], label: "Next or previous channel", liveOnly: true },
+  { id: "guide", keys: ["G"], label: "Show or hide the guide", liveOnly: true },
   { id: "volume", keys: ["↑", "↓"], label: "Volume up or down" },
   { id: "mute", keys: ["M"], label: "Mute or unmute" },
   { id: "captions", keys: ["C"], label: "Cycle caption mode", vodOnly: true },
@@ -78,4 +80,5 @@ export const SHORTCUT_HINT = {
   cinema: "T",
   pip: "P",
   help: "?",
+  guide: "G",
 } as const;

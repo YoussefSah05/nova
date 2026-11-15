@@ -47,6 +47,10 @@ export interface PlayerKeyboardOptions {
   helpOpen: boolean;
   toggleHelp: () => void;
   closeHelp: () => void;
+  /// Live: the in-player guide. `toggleGuide` is absent when it can't open.
+  guideOpen?: boolean;
+  toggleGuide?: () => void;
+  closeGuide?: () => void;
   isLive: boolean;
   /// Duration in seconds at the moment a key is pressed (0 or NaN if unknown).
   getDuration: () => number | undefined;
@@ -83,6 +87,9 @@ export function usePlayerKeyboard({
   helpOpen,
   toggleHelp,
   closeHelp,
+  guideOpen = false,
+  toggleGuide,
+  closeGuide,
   isLive,
   getDuration,
   playing,
@@ -104,6 +111,11 @@ export function usePlayerKeyboard({
           e.preventDefault();
           toggleHelp();
         }
+        return;
+      }
+      if (e.key === "Escape" && guideOpen) {
+        e.preventDefault();
+        closeGuide?.();
         return;
       }
       if (e.key === "Escape" && companionOpen) {
@@ -190,9 +202,16 @@ export function usePlayerKeyboard({
           return;
         case "PageUp":
         case "PageDown":
-          if (!isLive || e.repeat) return;
+          // The guide's own rows are the way to change channel while it's open.
+          if (!isLive || e.repeat || guideOpen) return;
           e.preventDefault();
           zapChannel(e.key === "PageUp" ? 1 : -1);
+          return;
+        case "g":
+        case "G":
+          if (!isLive || !toggleGuide || e.shiftKey || e.repeat) return;
+          e.preventDefault();
+          toggleGuide();
           return;
         case "z":
         case "Z":
@@ -304,6 +323,9 @@ export function usePlayerKeyboard({
     helpOpen,
     toggleHelp,
     closeHelp,
+    guideOpen,
+    toggleGuide,
+    closeGuide,
     isLive,
     getDuration,
     playing,

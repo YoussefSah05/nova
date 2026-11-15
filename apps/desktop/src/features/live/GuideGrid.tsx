@@ -32,6 +32,9 @@ export interface GuideGridProps {
   onVisibleRows: (first: number, last: number) => void;
   hasMore: boolean;
   onLoadMore: () => void;
+  /// Scroll the selected row into view and focus it once it is loaded (the
+  /// player's guide opens on the playing channel).
+  revealSelected?: boolean;
 }
 
 export function GuideGrid({
@@ -46,6 +49,7 @@ export function GuideGrid({
   onVisibleRows,
   hasMore,
   onLoadMore,
+  revealSelected = false,
 }: GuideGridProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const virtualizer = useVirtualizer({
@@ -92,6 +96,13 @@ export function GuideGrid({
     },
     [channels, onSelect, virtualizer]
   );
+  // Once only: later selection changes come from the viewer.
+  const revealed = useRef(!revealSelected);
+  useEffect(() => {
+    if (revealed.current || selectedIndex < 0) return;
+    revealed.current = true;
+    move(selectedIndex);
+  }, [selectedIndex, move]);
   const onKeyDown = (e: KeyboardEvent) => {
     const at = Math.max(0, selectedIndex);
     const target =

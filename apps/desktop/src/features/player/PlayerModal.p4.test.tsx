@@ -133,6 +133,8 @@ beforeEach(() => {
         return channel(Number(args.channelId));
       case "epg_channels_now_and_next":
         return [];
+      case "epg_guide":
+        return (args.channelIds as number[]).map((channelId) => ({ channelId, programs: [] }));
       case "resolve_live_channel":
         if (resolveChannelFails) throw new Error("private provider detail");
         return { channel: channel(2), channelId: 2, variantKey: "v2" };
@@ -250,5 +252,45 @@ describe("P4 in the full player with simulated native IPC", () => {
     await waitFor(() =>
       expect(play).toHaveBeenCalledWith(expect.objectContaining({ kind: "live", id: 2 }))
     );
+  });
+
+  it("opens the guide over live playback, closes it with Escape and switches from it", async () => {
+    for (const prop of ["offsetHeight", "offsetWidth"] as const)
+      Object.defineProperty(HTMLElement.prototype, prop, { configurable: true, get: () => 800 });
+    const play = vi.fn();
+    const close = vi.fn();
+    const live: PlayMedia = { kind: "live", id: 1, title: "Lab 1", channelGroup: "lab" };
+    const { rerender } = render(player(live, play, close));
+
+    fireEvent.click(await screen.findByRole("button", { name: "Guide" }));
+    const sheet = await screen.findByRole("dialog", { name: "Guide" });
+    expect(sheet).toBeInTheDocument();
+    await screen.findByRole("button", { name: /^Lab 2/ });
+    fireEvent.keyDown(document.body, { key: "PageUp" });
+    expect(invoke.mock.calls.filter(([cmd]) => cmd === "resolve_live_channel")).toEqual([]);
+
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: "Guide" })).toBeNull();
+    expect(close).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(document.body, { key: "g" });
+    fireEvent.doubleClick(await screen.findByRole("button", { name: /^Lab 2/ }));
+    await waitFor(() =>
+      expect(play).toHaveBeenCalledWith(expect.objectContaining({ kind: "live", id: 2 }))
+    );
+    rerender(player({ ...live, id: 2, title: "Lab 2" }, play, close));
+    expect(screen.queryByRole("dialog", { name: "Guide" })).toBeNull();
+    // Back on the channel the guide was opened from: it stays closed.
+    rerender(player(live, play, close));
+    expect(screen.queryByRole("dialog", { name: "Guide" })).toBeNull();
+    expect(invoke.mock.calls.filter(([cmd]) => cmd === "mpv_close")).toEqual([]);
+  });
+
+  it("offers no guide outside live TV", async () => {
+    render(player(episode));
+    await screen.findByRole("button", { name: "Keyboard shortcuts" });
+    expect(screen.queryByRole("button", { name: "Guide" })).toBeNull();
+    fireEvent.keyDown(document.body, { key: "g" });
+    expect(screen.queryByRole("dialog", { name: "Guide" })).toBeNull();
   });
 });

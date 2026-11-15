@@ -20,6 +20,7 @@ import {
   ScrollText,
   Gauge,
   Keyboard,
+  LayoutList,
   Maximize,
   MonitorCog,
   Minimize,
@@ -69,6 +70,7 @@ import { ThumbnailSeekBar } from "./ThumbnailSeekBar";
 import { ChannelSwitchError, PlayerNotice } from "./PlayerNotice";
 import { usePlayerNotice } from "./usePlayerNotice";
 import { PlayerShortcutsSheet } from "./PlayerShortcutsSheet";
+import { PlayerGuide } from "./PlayerGuide";
 import { SHORTCUT_HINT } from "./playerShortcuts";
 import {
   HOLD_SPEED,
@@ -276,6 +278,25 @@ export function PlayerModal({
   }, []);
   const [captionStyleOpen, setCaptionStyleOpen] = useState(false);
   const captionStyleState = useCaptionStyle(profileId);
+  // The live guide belongs to the channel it was opened on: another channel
+  // (switched from the guide or otherwise) closes it.
+  const [guideFor, setGuideFor] = useState<string | null>(null);
+  const guideOpen = guideFor === mediaKey;
+  const guideAvailable = media.kind === "live" && sourceId != null && !!onPlayMedia;
+  const toggleGuide = useCallback(
+    () => setGuideFor((open) => (open === mediaKey ? null : mediaKey)),
+    [mediaKey]
+  );
+  const closeGuide = useCallback(() => setGuideFor(null), []);
+  // Also forget it, so coming back to that channel doesn't reopen it.
+  useEffect(() => setGuideFor(null), [mediaKey]);
+  // The guide and the companion take turns.
+  useEffect(() => {
+    if (guideOpen) setCompanionTab(null);
+  }, [guideOpen]);
+  useEffect(() => {
+    if (companionOpen) setGuideFor(null);
+  }, [companionOpen]);
 
   // -- track / speed state (driven by mpv:state) -------------------------
   const [tracks, setTracks] = useState<NativeTrack[]>([]);
@@ -315,7 +336,8 @@ export function PlayerModal({
     liveVariantMenuOpen ||
     speedMenuOpen ||
     helpOpen ||
-    companionOpen;
+    companionOpen ||
+    guideOpen;
   const isPlayingNow = useCallback(
     () => (USE_MPV_ENGINE ? playing : !videoRef.current?.paused),
     [playing]
@@ -1540,6 +1562,9 @@ export function PlayerModal({
     helpOpen,
     toggleHelp,
     closeHelp,
+    guideOpen,
+    toggleGuide: guideAvailable ? toggleGuide : undefined,
+    closeGuide,
     isLive,
     getDuration,
     playing,
@@ -1846,6 +1871,16 @@ export function PlayerModal({
               />
             )}
           </PlayerActions>
+          {guideOpen && guideAvailable && sourceId != null && onPlayMedia && (
+            <PlayerGuide
+              profileId={profileId}
+              sourceId={sourceId}
+              media={media}
+              onPlay={onPlayMedia}
+              onError={(message) => setChannelError({ key: mediaKey, message })}
+              onClose={closeGuide}
+            />
+          )}
           <PlayerShortcutsSheet open={helpOpen} isLive={isLive} onClose={closeHelp} />
 
           {/* Skip indicator (+-10s) */}
@@ -1961,7 +1996,8 @@ export function PlayerModal({
               "absolute inset-x-0 bottom-0 z-10 px-6 pt-12 pb-4",
               "bg-gradient-to-t from-black/90 via-black/55 to-transparent",
               "transition-opacity duration-200",
-              controlsVisible ? "opacity-100" : "opacity-0 pointer-events-none"
+              // The guide sheet takes this space while it's open.
+              controlsVisible && !guideOpen ? "opacity-100" : "opacity-0 pointer-events-none"
             )}
           >
             {isLive ? (
@@ -2059,6 +2095,17 @@ export function PlayerModal({
                   onPlay={onPlayMedia}
                   measured={videoResolution}
                 />
+              )}
+
+              {guideAvailable && (
+                <IconButton
+                  onClick={toggleGuide}
+                  label={guideOpen ? "Hide guide" : "Guide"}
+                  shortcut={SHORTCUT_HINT.guide}
+                  active={guideOpen}
+                >
+                  <LayoutList className="h-5 w-5" />
+                </IconButton>
               )}
 
               {videoTracks.length >= 2 && (

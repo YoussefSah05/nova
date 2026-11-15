@@ -42,6 +42,9 @@ function setup(overrides: Partial<PlayerKeyboardOptions> = {}) {
     helpOpen: false,
     toggleHelp: vi.fn(),
     closeHelp: vi.fn(),
+    guideOpen: false,
+    toggleGuide: vi.fn(),
+    closeGuide: vi.fn(),
     isLive: false,
     getDuration: () => 600,
     playing: true,
@@ -242,6 +245,7 @@ describe("usePlayerKeyboard", () => {
       audioDelay: ["X", { shiftKey: true }, "stepAudioDelay"],
       nextEpisode: ["N", { shiftKey: true }, "playNextEpisode"],
       zap: ["PageUp", {}, "zapChannel"],
+      guide: ["g", {}, "toggleGuide"],
       volume: ["ArrowUp", {}, "setVol"],
       mute: ["m", {}, "toggleMute"],
       captions: ["c", {}, "setCaptionMode"],
@@ -260,6 +264,39 @@ describe("usePlayerKeyboard", () => {
       await vi.waitFor(() => expect(o[option]).toHaveBeenCalled());
       cleanup();
     }
+  });
+
+  it("toggles the guide with G on live TV only", () => {
+    const vod = setup();
+    press("g");
+    expect(vod.toggleGuide).not.toHaveBeenCalled();
+    cleanup();
+
+    const unavailable = setup({ isLive: true, toggleGuide: undefined });
+    expect(press("g").defaultPrevented).toBe(false);
+    cleanup();
+
+    const live = setup({ isLive: true });
+    expect(press("G").defaultPrevented).toBe(true);
+    press("g", document.body, { repeat: true });
+    expect(live.toggleGuide).toHaveBeenCalledOnce();
+    expect(unavailable.zapChannel).not.toHaveBeenCalled();
+  });
+
+  it("closes the guide on Escape before the companion, cinema or the player", () => {
+    const o = setup({ isLive: true, guideOpen: true, companionOpen: true, cinema: true });
+    expect(press("Escape").defaultPrevented).toBe(true);
+    expect(o.closeGuide).toHaveBeenCalledOnce();
+    expect(o.closeCompanion).not.toHaveBeenCalled();
+    expect(o.setCinema).not.toHaveBeenCalled();
+    expect(o.onClose).not.toHaveBeenCalled();
+  });
+
+  it("leaves Page Up and Page Down to the guide while it is open", () => {
+    const o = setup({ isLive: true, guideOpen: true });
+    expect(press("PageUp").defaultPrevented).toBe(false);
+    press("PageDown");
+    expect(o.zapChannel).not.toHaveBeenCalled();
   });
 
   it("ignores player keys while the shortcut sheet is open, except ?", () => {
