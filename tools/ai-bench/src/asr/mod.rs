@@ -9,6 +9,7 @@
 pub mod apple;
 pub mod local_agreement;
 pub mod run;
+pub mod vod;
 pub mod whisper;
 
 use std::path::Path;
@@ -88,6 +89,58 @@ pub struct StreamConfig {
     pub max_buffer_sec: f64,
     pub prompt_words: usize,
     pub language: Option<String>,
+    /// End-of-speech commit: a Silero VAD that, once an utterance is
+    /// followed by `silence_sec` of silence, commits it without waiting for
+    /// a second agreeing decode (whisper_streaming's VAD controller).
+    pub endpoint: Option<Endpoint>,
+    /// AlignAtt-style commit (Papi et al. 2023, SimulStreaming): commit a
+    /// word in one pass once the model has aligned the following word at
+    /// least this long before the end of the audio, i.e. the word was heard
+    /// in full and is not being guessed at the buffer edge.
+    pub align_guard_sec: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Endpoint {
+    pub vad: std::path::PathBuf,
+    pub silence_sec: f64,
+}
+
+/// Words may end a little after the VAD's region end (whisper timestamps).
+const ENDPOINT_SLACK_SEC: f64 = 0.3;
+/// The hypothesis must reach the utterance end this closely before it is
+/// trusted to be complete; otherwise whisper has not decoded it all yet.
+const ENDPOINT_REACH_SEC: f64 = 0.8;
+
+/// A buffer with less speech than this is not worth a decode.
+const MIN_DECODE_SPEECH_SEC: f64 = 0.15;
+/// Silence kept at the head of the buffer once nothing is pending.
+const SILENT_KEEP_SEC: f64 = 0.3;
+
+/// Seconds of VAD speech in `[from, to)`.
+fn speech_sec(probs: &[f32], from: f64, to: f64) -> f64 {
+    const FRAME_SEC: f64 = nova_align::vad::FRAME as f64 / SAMPLE_RATE as f64;
+    let frames = ((to / FRAME_SEC) as usize).min(probs.len());
+    let regions =
+        nova_align::vad::speech_regions(&probs[..frames], &nova_align::VadParams::default());
+    nova_align::vad::speech_within(&regions, from, to)
+}
+
+/// The latest utterance in `[.., until)` that is already followed by
+/// `silence_sec` of silence: its end in seconds.
+fn closed_utterance(probs: &[f32], until: f64, silence_sec: f64) -> Option<f64> {
+    const FRAME_SEC: f64 = nova_align::vad::FRAME as f64 / SAMPLE_RATE as f64;
+    let frames = ((until / FRAME_SEC) as usize).min(probs.len());
+    let params = nova_align::VadParams {
+        min_silence_sec: silence_sec,
+        ..Default::default()
+    };
+    let prefix_end = frames as f64 * FRAME_SEC;
+    nova_align::vad::speech_regions(&probs[..frames], &params)
+        .into_iter()
+        .rev()
+        .find(|&(_, e)| prefix_end - e >= silence_sec - 0.05)
+        .map(|(_, e)| e)
 }
 
 /// A committed word with when it was first shown and when it was committed
@@ -117,6 +170,10 @@ pub struct StreamResult {
     pub committed_words: usize,
     /// Committed by the end-of-stream flush, excluded from the lag figures.
     pub flushed_words: usize,
+    /// Committed early by the end-of-speech rule (also in `committed_words`).
+    pub endpoint_commits: usize,
+    /// Steps not decoded because the buffer held no speech.
+    pub skipped_steps: usize,
     /// Committed words (flush excluded), for reference-timed latency.
     #[serde(skip)]
     pub timeline: Vec<TimedWord>,
@@ -164,11 +221,47 @@ pub fn run_stream(
     let mut next_audio = cfg.step_sec.min(total);
     let mut shown: Vec<Word> = Vec::new();
     let mut seen: Vec<Seen> = Vec::new();
+    // Silero is causal (state carried frame to frame), so scoring the whole
+    // programme up front gives the same frames a live run would see; only
+    // the prefix up to each step's audio is consulted. Its cost (~1 ms per
+    // second of audio) is negligible next to the decodes.
+    let vad_probs = match &cfg.endpoint {
+        Some(ep) => Some(
+            nova_align::Vad::load(&ep.vad)
+                .and_then(|v| v.probabilities(pcm))
+                .map_err(|e| anyhow::anyhow!("VAD: {e}"))?,
+        ),
+        None => None,
+    };
+    let mut endpoint_at = f64::NEG_INFINITY;
     loop {
         // Start when this step's audio has arrived and the engine is free; a
         // late start decodes everything that arrived meanwhile.
         let start = clock.max(next_audio);
         let audio_end = start.min(total);
+        // VAD gate: a buffer with no speech is not decoded (whisper writes
+        // text for silence). Pending provisional words wait for speech.
+        if let (Some(_), Some(probs)) = (&cfg.endpoint, vad_probs.as_deref()) {
+            if speech_sec(probs, buffer_start, audio_end) < MIN_DECODE_SPEECH_SEC {
+                if std::env::var_os("NOVA_BENCH_TRACE").is_some() {
+                    eprintln!(
+                        "skip at={audio_end:.2} buf={buffer_start:.2} speech={:.2} shown={}",
+                        speech_sec(probs, buffer_start, audio_end),
+                        shown.len()
+                    );
+                }
+                if shown.is_empty() {
+                    buffer_start = buffer_start.max(audio_end - SILENT_KEEP_SEC);
+                }
+                result.skipped_steps += 1;
+                if audio_end >= total {
+                    break;
+                }
+                clock = start;
+                next_audio = (audio_end + cfg.step_sec).min(total);
+                continue;
+            }
+        }
         let from = (buffer_start * SAMPLE_RATE as f64) as usize;
         let to = (audio_end * SAMPLE_RATE as f64) as usize;
         let began = Instant::now();
@@ -185,7 +278,22 @@ pub fn run_stream(
 
         let mut hypothesis = decode.words;
         local_agreement::truncate_repetition(&mut hypothesis);
-        let out = la.step(hypothesis, buffer_start);
+        if std::env::var_os("NOVA_BENCH_TRACE").is_some() {
+            eprintln!(
+                "step at={audio_end:.2} buf={buffer_start:.2} committed_until={:.2} | {}",
+                la.committed_until(),
+                hypothesis
+                    .iter()
+                    .map(|w| format!("{}[{:.2}-{:.2}]", w.text, w.start, w.end))
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            );
+        }
+        let out = la.step_guarded(
+            hypothesis,
+            buffer_start,
+            cfg.align_guard_sec.map(|g| audio_end - g),
+        );
         let now_shown: Vec<Word> = out
             .committed
             .iter()
@@ -216,6 +324,50 @@ pub fn run_stream(
             });
         }
         shown = out.provisional;
+
+        // End-of-speech commit: an utterance the VAD heard close is final
+        // now, provided this hypothesis actually reached its end.
+        if let (Some(ep), Some(probs)) = (&cfg.endpoint, vad_probs.as_deref()) {
+            if let Some(end) = closed_utterance(probs, audio_end, ep.silence_sec) {
+                let limit = end + ENDPOINT_SLACK_SEC;
+                let reached = shown
+                    .iter()
+                    .take_while(|w| w.end <= limit)
+                    .last()
+                    .map_or(la.committed_until(), |w| w.end)
+                    >= end - ENDPOINT_REACH_SEC;
+                if end > endpoint_at && reached {
+                    endpoint_at = end;
+                    let done = la.commit_through(limit);
+                    for w in &done {
+                        let first = first_seen(&mut seen, w, clock);
+                        result.shown_lag.push(first - w.end);
+                        result.committed_lag.push(clock - w.end);
+                        result.timeline.push(TimedWord {
+                            start: w.start,
+                            end: w.end,
+                            shown_at: first,
+                            committed_at: clock,
+                        });
+                    }
+                    result.endpoint_commits += done.len();
+                    shown.drain(..done.len());
+                    // Nothing left of this utterance: drop its audio so the
+                    // next decode starts on the new one (shorter, faster).
+                    if std::env::var_os("NOVA_BENCH_TRACE").is_some() {
+                        eprintln!(
+                            "endpoint at={audio_end:.2} end={end:.2} committed={} left={} buf={buffer_start:.2} | {}",
+                            done.len(),
+                            shown.len(),
+                            done.iter().map(|w| w.text.trim()).collect::<Vec<_>>().join(" ")
+                        );
+                    }
+                    if shown.first().is_none_or(|w| w.start >= end) {
+                        buffer_start = buffer_start.max(end.min(audio_end));
+                    }
+                }
+            }
+        }
 
         if audio_end >= total {
             break;
@@ -323,6 +475,8 @@ mod tests {
             max_buffer_sec: 15.0,
             prompt_words: 10,
             language: None,
+            endpoint: None,
+            align_guard_sec: None,
         };
         let r = run_stream(&mut Scripted { script }, &pcm, &cfg).unwrap();
         assert_eq!(r.text, "one two three four");

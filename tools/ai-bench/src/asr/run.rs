@@ -11,7 +11,7 @@ use super::{load_audio, score, AsrCandidate, StreamConfig, SAMPLE_RATE};
 use crate::metrics::ErrorRate;
 
 #[derive(Deserialize)]
-struct Utterance {
+pub(crate) struct Utterance {
     id: String,
     audio: String,
     text: String,
@@ -366,6 +366,7 @@ pub struct CandidateReport {
     pub model_path: PathBuf,
     pub dataset: PathBuf,
     pub step_sec: f64,
+    pub endpoint: Option<super::Endpoint>,
     pub peak_rss_mb: f64,
     pub languages: Vec<LanguageReport>,
 }
@@ -416,4 +417,129 @@ mod tests {
         let rate = items.iter().map(|x| x.0).sum::<usize>() as f64 / 400.0;
         assert!(lo <= rate && rate <= hi && lo < hi);
     }
+}
+
+/// One language of the VOD caption path: programmes of consecutive
+/// utterances with pauses of varied length (scene breaks included, where
+/// whisper is prone to inventing text).
+#[derive(Debug, Serialize)]
+pub struct VodReport {
+    pub language: String,
+    pub programmes: usize,
+    pub audio_sec: f64,
+    pub windows: usize,
+    pub quality: Quality,
+    pub rtf: f64,
+    pub cues: super::vod::CueStats,
+    /// Per programme: reference, hypothesis and the cues as shown, for
+    /// diagnosing where words go missing.
+    pub samples: Vec<VodSample>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct VodSample {
+    pub reference: String,
+    pub hypothesis: String,
+    pub windows: usize,
+    /// `start end text` per cue, programme-relative seconds.
+    pub cues: Vec<String>,
+    /// Reference speech spans `(start, end)` from the clip energy bounds.
+    pub speech: Vec<(f64, f64)>,
+}
+
+/// Pauses between utterances, cycled: dialogue, a beat, dialogue, a scene break.
+const VOD_PAUSES_SEC: [f64; 4] = [0.4, 1.5, 0.4, 6.0];
+
+pub fn run_vod_language(
+    decoder: &mut dyn super::BufferDecoder,
+    lang_dir: &Path,
+    programmes: usize,
+    programme_sec: f64,
+    cfg: &super::vod::VodConfig,
+) -> Result<VodReport> {
+    let mut seen = std::collections::HashSet::new();
+    let utterances: Vec<Utterance> = read_manifest(lang_dir)?
+        .into_iter()
+        .filter(|u| seen.insert(crate::text::normalize(&u.text)))
+        .collect();
+    let dir_name = lang_dir
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("?")
+        .to_string();
+    let language = whisper_language(&dir_name);
+    let (mut w, mut c) = (ErrorRate::default(), ErrorRate::default());
+    let (mut audio_sec, mut compute_sec, mut windows, mut done) = (0.0, 0.0, 0usize, 0usize);
+    let (mut all_cues, mut all_lines, mut all_speech) = (Vec::new(), Vec::new(), Vec::new());
+    let mut queue = utterances.iter();
+    let mut offset = 0.0f64;
+    let mut samples = Vec::new();
+    for _ in 0..programmes {
+        let (mut pcm, mut reference, mut speech) = (Vec::new(), Vec::new(), Vec::new());
+        let mut k = 0usize;
+        while (pcm.len() as f64) < programme_sec * SAMPLE_RATE as f64 {
+            let Some(u) = queue.next() else { break };
+            let clip = load_audio(&lang_dir.join(&u.audio))?;
+            let at = pcm.len() as f64 / SAMPLE_RATE as f64;
+            let len = clip.len() as f64 / SAMPLE_RATE as f64;
+            let (on, off) = speech_bounds(&clip).unwrap_or((0.0, len));
+            speech.push((at + on, at + off));
+            pcm.extend(clip);
+            let pause = VOD_PAUSES_SEC[k % VOD_PAUSES_SEC.len()];
+            pcm.extend(std::iter::repeat_n(
+                0.0f32,
+                (pause * SAMPLE_RATE as f64) as usize,
+            ));
+            reference.push(u.text.as_str());
+            k += 1;
+        }
+        if pcm.is_empty() {
+            break;
+        }
+        let r = super::vod::run_vod(decoder, &pcm, &language, cfg)?;
+        let (wu, cu) = score(&reference.join(" "), &r.text);
+        eprintln!(
+            "  [{dir_name}] vod {:.0}s wer {:.3} windows {} cues {}",
+            r.audio_sec,
+            wu.rate(),
+            r.windows,
+            r.cues.len()
+        );
+        w.add(wu);
+        c.add(cu);
+        samples.push(VodSample {
+            reference: reference.join(" "),
+            hypothesis: r.text.clone(),
+            windows: r.windows,
+            cues: r
+                .cues
+                .iter()
+                .map(|c| format!("{:.2} {:.2} {}", c.start_sec, c.end_sec, c.text))
+                .collect(),
+            speech: speech.clone(),
+        });
+        audio_sec += r.audio_sec;
+        compute_sec += r.compute_sec;
+        windows += r.windows;
+        done += 1;
+        // Programmes are scored as one timeline: shift each onto the last.
+        for mut cue in r.cues {
+            cue.start_sec += offset;
+            cue.end_sec += offset;
+            all_cues.push(cue);
+        }
+        all_lines.extend(r.lines);
+        all_speech.extend(speech.iter().map(|&(s, e)| (s + offset, e + offset)));
+        offset += r.audio_sec;
+    }
+    Ok(VodReport {
+        language,
+        programmes: done,
+        audio_sec,
+        windows,
+        quality: Quality::from(w, c),
+        rtf: compute_sec / audio_sec.max(1e-9),
+        cues: super::vod::cue_stats(&all_cues, &all_lines, &all_speech, audio_sec),
+        samples,
+    })
 }

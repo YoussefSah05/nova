@@ -7,7 +7,8 @@ use std::time::Instant;
 
 use anyhow::{anyhow, Context, Result};
 use whisper_rs::{
-    FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters, WhisperState,
+    DtwMode, DtwModelPreset, DtwParameters, FullParams, SamplingStrategy, WhisperContext,
+    WhisperContextParameters, WhisperState,
 };
 
 use super::local_agreement::Word;
@@ -35,6 +36,12 @@ pub struct WhisperTuning {
     pub ctx_floor_sec: f64,
     /// No temperature fallback re-decodes: bounded latency per step.
     pub no_fallback: bool,
+    /// Beam search width (OpenAI and faster-whisper default 5); 0 = greedy.
+    pub beam: i32,
+    /// DTW token timestamps on the turbo alignment heads (the app's worker
+    /// decodes this way); the word start is the token's DTW time.
+    #[serde(default)]
+    pub dtw: bool,
 }
 
 /// Encoder frames per second of audio (1500 frames = 30 s).
@@ -43,7 +50,20 @@ const FRAMES_PER_SEC: f64 = 50.0;
 impl WhisperEngine {
     pub fn load(model: &Path, threads: i32, tuning: WhisperTuning) -> Result<Self> {
         let started = Instant::now();
-        let ctx = WhisperContext::new_with_params(model, WhisperContextParameters::default())
+        let mut params = WhisperContextParameters::default();
+        if tuning.dtw {
+            let name = model.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            if !name.contains("large-v3-turbo") {
+                anyhow::bail!("--dtw: only the large-v3-turbo preset is wired in the bench");
+            }
+            params.flash_attn(false).dtw_parameters(DtwParameters {
+                mode: DtwMode::ModelPreset {
+                    model_preset: DtwModelPreset::LargeV3Turbo,
+                },
+                ..DtwParameters::default()
+            });
+        }
+        let ctx = WhisperContext::new_with_params(model, params)
             .with_context(|| format!("loading {}", model.display()))?;
         let state = ctx.create_state().context("creating whisper state")?;
         let eot = ctx.token_eot();
@@ -66,7 +86,15 @@ impl BufferDecoder for WhisperEngine {
         prompt: &str,
         language: Option<&str>,
     ) -> Result<Decode> {
-        let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
+        let strategy = if self.tuning.beam > 0 {
+            SamplingStrategy::BeamSearch {
+                beam_size: self.tuning.beam,
+                patience: -1.0,
+            }
+        } else {
+            SamplingStrategy::Greedy { best_of: 1 }
+        };
+        let mut params = FullParams::new(strategy);
         params.set_n_threads(self.threads);
         params.set_language(Some(language.unwrap_or("auto")));
         params.set_token_timestamps(true);
@@ -111,10 +139,20 @@ impl BufferDecoder for WhisperEngine {
                     continue;
                 }
                 let data = token.token_data();
-                let (t0, t1) = (
-                    offset_sec + data.t0 as f64 / 100.0,
-                    offset_sec + data.t1 as f64 / 100.0,
-                );
+                // As the app's worker (`token_times`): the DTW time is when
+                // the token is spoken; the end keeps t1 when it is later.
+                let (t0, t1) = if data.t_dtw >= 0 {
+                    let at = data.t_dtw as f64 / 100.0;
+                    (
+                        offset_sec + at,
+                        offset_sec + (data.t1 as f64 / 100.0).max(at),
+                    )
+                } else {
+                    (
+                        offset_sec + data.t0 as f64 / 100.0,
+                        offset_sec + data.t1 as f64 / 100.0,
+                    )
+                };
                 let bytes = token.to_bytes().unwrap_or_default();
                 let starts_word = bytes.first() == Some(&b' ');
                 match &mut current {

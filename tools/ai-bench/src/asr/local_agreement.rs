@@ -116,6 +116,9 @@ pub fn truncate_repetition(words: &mut Vec<Word>) {
     }
 }
 
+/// Jitter of a re-decoded word's end between decodes.
+const STALE_SLACK_SEC: f64 = 0.1;
+
 impl LocalAgreement {
     /// End of the committed text.
     pub fn committed_until(&self) -> f64 {
@@ -157,7 +160,22 @@ impl LocalAgreement {
     }
 
     /// Feed one hypothesis covering the buffer that starts at `buffer_start`.
+    #[cfg(test)]
     pub fn step(&mut self, hypothesis: Vec<Word>, buffer_start: f64) -> StepOutput {
+        self.step_guarded(hypothesis, buffer_start, None)
+    }
+
+    /// [`Self::step`], plus an AlignAtt-style rule: with `heard_before`
+    /// set, a word is also committed in this pass when the word after it
+    /// starts (aligned time) by then. The last word of a hypothesis never
+    /// qualifies, so the buffer edge always waits for agreement or the
+    /// end of speech.
+    pub fn step_guarded(
+        &mut self,
+        hypothesis: Vec<Word>,
+        buffer_start: f64,
+        heard_before: Option<f64>,
+    ) -> StepOutput {
         // Committed words whose audio is still in the buffer are repeated at
         // the head of the hypothesis; strip them by text alignment.
         let tail: Vec<String> = self
@@ -168,13 +186,36 @@ impl LocalAgreement {
             .collect();
         let keys: Vec<String> = hypothesis.iter().map(key).collect();
         let skip = overlap(&tail, &keys);
-        let fresh: Vec<Word> = hypothesis.into_iter().skip(skip).collect();
+        let mut fresh: Vec<Word> = hypothesis.into_iter().skip(skip).collect();
+        // Time guard, only when the text strip found nothing although
+        // committed words are still in the buffer (whisper wrote the overlap
+        // differently): the leading words that end no later than the
+        // committed text, within decode jitter, are that overlap. Without
+        // it they are committed twice, the tail no longer matches anything,
+        // and the whole buffer repeats on every decode. (Applied always, the
+        // guard would drop new words with rough timestamps; see the
+        // "heavy on the main road" test.)
+        if skip == 0 && !tail.is_empty() {
+            let until = self.committed_until();
+            let stale = fresh
+                .iter()
+                .take_while(|w| w.end <= until + STALE_SLACK_SEC)
+                .count();
+            fresh.drain(..stale);
+        }
 
         let agreed = fresh
             .iter()
             .zip(&self.previous)
             .take_while(|(a, b)| key(a) == key(b))
             .count();
+        let heard = heard_before.map_or(0, |t| {
+            fresh
+                .windows(2)
+                .take_while(|pair| pair[1].start <= t)
+                .count()
+        });
+        let agreed = agreed.max(heard);
         let committed: Vec<Word> = fresh[..agreed].to_vec();
         self.committed.extend(committed.iter().cloned());
         let provisional = fresh[agreed..].to_vec();
@@ -183,6 +224,16 @@ impl LocalAgreement {
             committed,
             provisional,
         }
+    }
+
+    /// End of an utterance (the VAD heard it close): commit the provisional
+    /// words that end by `t` without waiting for a second agreeing decode.
+    /// Only a prefix is committed, so word order is kept.
+    pub fn commit_through(&mut self, t: f64) -> Vec<Word> {
+        let n = self.previous.iter().take_while(|w| w.end <= t).count();
+        let done: Vec<Word> = self.previous.drain(..n).collect();
+        self.committed.extend(done.iter().cloned());
+        done
     }
 
     /// End of stream: whatever is still provisional is committed as is.
@@ -375,6 +426,24 @@ mod tests {
         assert_eq!(french.len(), 7, "followed by more speech: not a loop");
     }
 
+    #[test]
+    fn an_utterance_end_commits_the_provisional_prefix_at_once() {
+        let mut la = LocalAgreement::default();
+        let out = la.step(words(&[("hello", 0.0), ("there", 0.5), ("then", 2.0)]), 0.0);
+        assert!(out.committed.is_empty());
+        // Speech closed at 1.0 s: "hello there" (ends 0.9) is final, the
+        // word after the pause is not.
+        assert_eq!(texts(&la.commit_through(1.0)), ["hello", "there"]);
+        assert_eq!(texts(la.committed()), ["hello", "there"]);
+        // The next decode repeats them; they are stripped, not doubled.
+        let next = la.step(
+            words(&[("hello", 0.0), ("there", 0.5), ("then", 2.0), ("go", 2.5)]),
+            0.0,
+        );
+        assert_eq!(texts(&next.committed), ["then"]);
+        assert!(la.commit_through(0.2).is_empty(), "nothing ends that early");
+    }
+
     /// Review: on equal distance the earliest match wins, so new words that
     /// resemble a short committed tail are not skipped.
     #[test]
@@ -391,5 +460,36 @@ mod tests {
             .map(|s| s.to_string())
             .collect();
         assert_eq!(overlap(&tail, &hyp), 2);
+    }
+
+    #[test]
+    fn a_guarded_step_commits_words_already_heard_in_one_pass() {
+        let mut la = LocalAgreement::default();
+        let hyp = words(&[("one", 0.0), ("two", 1.0), ("three", 2.0), ("four", 3.0)]);
+        // The audio ends at 3.6 s with a 1 s guard: "four" (and the word
+        // before the edge, "three") still wait for agreement.
+        let out = la.step_guarded(hyp, 0.0, Some(2.6));
+        let committed: Vec<&str> = out.committed.iter().map(|w| w.text.as_str()).collect();
+        assert_eq!(committed, ["one", "two"]);
+        let provisional: Vec<&str> = out.provisional.iter().map(|w| w.text.as_str()).collect();
+        assert_eq!(provisional, ["three", "four"]);
+        // Without a guard it is plain LocalAgreement: nothing on the first pass.
+        let mut la = LocalAgreement::default();
+        let hyp = words(&[("one", 0.0), ("two", 1.0)]);
+        assert!(la.step_guarded(hyp, 0.0, None).committed.is_empty());
+    }
+    #[test]
+    fn already_committed_words_are_not_committed_again_when_the_text_differs() {
+        let mut la = LocalAgreement::default();
+        la.step(words(&[("un", 0.0), ("deux", 0.5), ("trois", 1.0)]), 0.0);
+        la.step(words(&[("un", 0.0), ("deux", 0.5), ("trois", 1.0)]), 0.0);
+        assert_eq!(la.committed().len(), 3);
+        // The same audio, now written as digits: the text strip cannot
+        // match it, the times show it is old.
+        let hyp = words(&[("1", 0.0), ("2", 0.5), ("3", 1.0), ("quatre", 2.0)]);
+        let out = la.step(hyp, 0.0);
+        let provisional: Vec<&str> = out.provisional.iter().map(|w| w.text.as_str()).collect();
+        assert_eq!(provisional, ["quatre"]);
+        assert_eq!(la.committed().len(), 3);
     }
 }

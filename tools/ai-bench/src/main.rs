@@ -69,7 +69,63 @@ enum Command {
         /// Disable temperature-fallback re-decodes.
         #[arg(long)]
         no_fallback: bool,
+        /// Silero VAD model (`model.onnx`): commit an utterance once it is
+        /// followed by `--endpoint-silence` seconds of silence.
+        #[arg(long)]
+        endpoint_vad: Option<PathBuf>,
+        #[arg(long, default_value_t = 0.5)]
+        endpoint_silence: f64,
+        /// DTW token timestamps (alignment heads), as the app's ASR worker.
+        #[arg(long)]
+        dtw: bool,
+        /// AlignAtt-style commit on DTW times: a word is final in one pass
+        /// once the next word is aligned this many seconds before the end
+        /// of the audio (needs `--dtw`).
+        #[arg(long)]
+        align_guard: Option<f64>,
         /// JSON report path.
+        #[arg(long)]
+        out: PathBuf,
+    },
+    /// VOD captions: the app's windowed caption path over long programmes.
+    /// WER, speed, subtitle-rule figures and cues invented over silence.
+    Vod {
+        #[arg(long)]
+        name: String,
+        #[arg(long)]
+        model: PathBuf,
+        #[arg(long)]
+        data: PathBuf,
+        #[arg(long, value_delimiter = ',')]
+        langs: Vec<String>,
+        #[arg(long, default_value_t = 3)]
+        programmes: usize,
+        #[arg(long, default_value_t = 300.0)]
+        programme_sec: f64,
+        #[arg(long, default_value_t = 4)]
+        threads: i32,
+        #[arg(long)]
+        no_fallback: bool,
+        /// Beam search width; 0 = greedy (the app today).
+        #[arg(long, default_value_t = 0)]
+        beam: i32,
+        /// DTW token timestamps, as the app's ASR worker.
+        #[arg(long)]
+        dtw: bool,
+        /// Silero VAD model, needed by --silence-cut and --speech-advance.
+        #[arg(long)]
+        vad: Option<PathBuf>,
+        /// Cut windows inside a pause.
+        #[arg(long)]
+        silence_cut: bool,
+        /// Advance past a window only when no undecoded speech remains.
+        #[arg(long)]
+        speech_advance: bool,
+        #[arg(long)]
+        repetition_filter: bool,
+        /// Re-cut cues to subtitle rules and wrap at natural boundaries.
+        #[arg(long)]
+        resegment: bool,
         #[arg(long)]
         out: PathBuf,
     },
@@ -139,12 +195,25 @@ fn main() -> Result<()> {
             adaptive_ctx,
             ctx_floor,
             no_fallback,
+            endpoint_vad,
+            endpoint_silence,
+            dtw,
+            align_guard,
             out,
         } => {
+            if align_guard.is_some() && !dtw {
+                anyhow::bail!("--align-guard needs --dtw");
+            }
+            let endpoint = endpoint_vad.map(|vad| asr::Endpoint {
+                vad,
+                silence_sec: endpoint_silence,
+            });
             let tuning = WhisperTuning {
                 adaptive_ctx,
                 ctx_floor_sec: ctx_floor,
                 no_fallback,
+                beam: 0,
+                dtw,
             };
             let opts = RunOptions {
                 offline_limit,
@@ -155,6 +224,8 @@ fn main() -> Result<()> {
                     max_buffer_sec: max_buffer,
                     prompt_words: 24,
                     language: None,
+                    endpoint: endpoint.clone(),
+                    align_guard_sec: align_guard,
                 },
             };
             let mut languages = Vec::new();
@@ -197,9 +268,67 @@ fn main() -> Result<()> {
                 model_path,
                 dataset: data,
                 step_sec: step,
+                endpoint,
                 peak_rss_mb: rss::peak_rss_mb(),
                 languages,
             };
+            std::fs::write(&out, serde_json::to_string_pretty(&report)?)
+                .with_context(|| format!("writing {}", out.display()))?;
+            eprintln!("report: {}", out.display());
+        }
+        Command::Vod {
+            name,
+            model,
+            data,
+            langs,
+            programmes,
+            programme_sec,
+            threads,
+            no_fallback,
+            beam,
+            dtw,
+            vad,
+            silence_cut,
+            speech_advance,
+            repetition_filter,
+            resegment,
+            out,
+        } => {
+            let tuning = WhisperTuning {
+                no_fallback,
+                beam,
+                dtw,
+                ..Default::default()
+            };
+            let cfg = asr::vod::VodConfig {
+                vad,
+                silence_cut,
+                speech_advance,
+                repetition_filter,
+                resegment,
+            };
+            let mut w = WhisperEngine::load(&model, threads, tuning)?;
+            eprintln!("{name}: loaded in {:.2}s", w.load_sec);
+            let mut languages = Vec::new();
+            for lang in &langs {
+                languages.push(asr::run::run_vod_language(
+                    &mut w,
+                    &data.join(lang),
+                    programmes,
+                    programme_sec,
+                    &cfg,
+                )?);
+            }
+            let report = serde_json::json!({
+                "candidate": name,
+                "mode": "vod",
+                "coreml": cfg!(feature = "coreml"),
+                "tuning": tuning,
+                "config": cfg,
+                "model_path": model,
+                "peak_rss_mb": rss::peak_rss_mb(),
+                "languages": languages,
+            });
             std::fs::write(&out, serde_json::to_string_pretty(&report)?)
                 .with_context(|| format!("writing {}", out.display()))?;
             eprintln!("report: {}", out.display());

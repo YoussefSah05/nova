@@ -24,6 +24,9 @@ whisper-rs = { version = "0.16", features = ["metal"] }
 ort = "=2.0.0-rc.9"
 ort-sys = "=2.0.0-rc.9"
 ndarray = "0.16"
+# The app's Silero VAD, so the end-of-speech rule is measured on Nova's code.
+nova-align = { path = "../../crates/align" }
+nova-core = { path = "../../crates/core" }
 # Pure-Rust tokenizers reading tokenizer.json (no sentencepiece/protobuf).
 tokenizers = { version = "0.21", default-features = false, features = ["onig"] }
 
