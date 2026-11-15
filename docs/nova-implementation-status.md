@@ -8,6 +8,42 @@
 
 ## Bootstrap reconciliation — 2026-09-28
 
+### Production-grade captions (Part A) — 2026-11-15
+
+Measured in `tools/ai-bench` (new `vod` mode; new flags `--dtw`, `--endpoint-vad`, `--beam`) on
+FLEURS en/fr/ar. See the [evaluation](evaluations/caption-production-2026-11.md).
+
+- **The VAD went deaf on long audio.** Silero's recurrent state collapsed when it scored minutes
+  of audio in one pass: on a 5-minute programme it heard no speech after about 3.5 minutes, and
+  it under-scored single 27 s windows by more than half. `VadStream` (`nova_align::vad`) now
+  resets the state after about 1 s of non-speech. This affects the caption timing stage and every
+  other VAD consumer.
+- **VOD captions lost whole sentences** when Whisper stopped early in a window, because the rest
+  of the window was marked covered. `nova_align::coverage::speech_aware_advance` stops coverage
+  before VAD speech the transcript does not cover. English VOD WER fell from 0.238 to 0.170
+  with Whisper token times, and from 0.162 to 0.100 with the app's DTW times. French and Arabic
+  were unchanged.
+- **Subtitle form:** `nova_align::cues::resegment` cuts cues to 2 × 42 characters and at most
+  7 s, breaking at sentence, clause and pause boundaries, never after an article or conjunction
+  (en/fr/ar). `break_lines` (VTT) and `breakCaptionLines` (overlay) place the line break the same
+  way. Lines over 42 characters fell from 72–96% to under 0.5%.
+- **Live path (engine level):** `StreamingSession` gains the end-of-speech commit, a VAD gate
+  that skips silent buffers, and a guard against re-committing the overlap.
+  `WhisperStreamingEngine::with_vad` attaches the end-of-speech commit and the gate to sessions.
+  Utterance commit lag p95 went from 8.0 / 8.1 / 11.8 s to 4.3–4.9 / 2.7–2.8 / 2.6 s
+  (en / fr / ar). WER went from 0.084 / 0.094 / 0.190 to 0.095–0.102 / 0.079–0.083 / 0.131.
+  French and Arabic meet the 3.5 s target. English misses it, and loses 13–21% relative WER.
+- Rejected: an AlignAtt-style commit on DTW times (WER collapsed). True AlignAtt needs
+  whisper.cpp to expose cross-attention during decoding.
+- Beam search is not adopted. With DTW, whisper.cpp aborts in its median filter
+  (`filter_width < a->ne[2]`) when a decoding pass advances under 0.16 s. Greedy decodes can in
+  principle reach the same path, and the worker's restart ladder covers it.
+- Follow-ups:
+  - The player has no audio tap yet (ADR 0012), so nothing feeds the live path. When it lands,
+    lease the VAD model for the session and call `with_vad`.
+  - Reading speed (cues over 17 cps) is 39–59% on fast read speech. Production subtitles
+    condense the text; Nova transcribes verbatim.
+
 ### Caption reliability pass — 2026-10-14
 
 Three issues found while recording the demo and during review:
@@ -320,7 +356,7 @@ the next separate dependencies; existing user work is preserved.
 | M14 PlaybackCoordinator / resolver / selector | PARTIAL | `PlaybackCoordinator` (Rust) owns the native session's resume, progress, completion, end, next episode and recovery; `VariantSelector` (`catalog::variants`) ranks a movie's sources. | Media addressed by row ID; series/live have one source each; web fallback path still React-owned; not verified on device. |
 | M15 Recovery / QoE | PARTIAL | Bounded recovery (same item once, then other sources, ≤ 5 per 10 min per title) and per-source health (`variant_health`, 0039). | No decoder fallback; no QoE metrics (startup latency, rebuffering); buffering stalls aren't failures. |
 | M16 Jobs / bounded queues | PARTIAL | Persisted `JobQueue` for import, EPG, enrichment and scheduled refresh: dedup, cancel, startup recovery. Opt-in per-playlist auto-refresh (migration 0043) runs as background work for the active profile, one import per source (2026-10-05, `implementation/m05-m16-governed-work.md`). | No retry/backoff (slice B2 contracted). |
-| M17 Streaming transcription | PARTIAL | VOD caption sessions: segment-aligned windows, Realtime leases, subprocess kill on cancel. Resident streaming engine (2026-10-07, ADR-0011): whisper.cpp in a worker process of Nova's binary, Metal first then Core ML, LocalAgreement-2 sessions over a bounded `PcmQueue`, runtime-owned lifecycle and `prewarm_speech`. VOD captions decode on the worker with VAD + CTC alignment, short first window, prewarm on intent and prepare/adopt from title pages (2026-10-13, ADR 0014). | No playback audio tap (ADR 0012); live captions do not yet use the timing stage. |
+| M17 Streaming transcription | PARTIAL | VOD caption sessions: segment-aligned windows, Realtime leases, subprocess kill on cancel. Resident streaming engine (2026-10-07, ADR-0011): whisper.cpp in a worker process of Nova's binary, Metal first then Core ML, LocalAgreement-2 sessions over a bounded `PcmQueue`, runtime-owned lifecycle and `prewarm_speech`. VOD captions decode on the worker with VAD + CTC alignment, short first window, prewarm on intent and prepare/adopt from title pages (2026-10-13, ADR 0014). VAD state reset, speech-aware VOD coverage, broadcast cue rules; live sessions get an end-of-speech commit, a VAD gate and an overlap guard via `with_vad` (2026-11-15, [evaluation](evaluations/caption-production-2026-11.md)). | No playback audio tap (ADR 0012), so `with_vad` has no caller yet; live captions do not yet use the timing stage; no true AlignAtt (whisper.cpp exposes no per-step cross-attention). |
 | M18 Timed translation | PARTIAL | Evaluated Opus-MT engine on the single ORT; verified runtime leases and manifest direct/English-pivot routing. VOD/episode captions now consume committed IDs in bounded batches, cache with source/model provenance, and expose Translation/Dual modes with en/fr/ar targets (2026-10-09). | Resident/live audio capture is still unwired. Checksum-verified installer added (2026-10-12); all four directions measured on real models. Native end-to-end qualification remains open. Cache provenance reuses the existing backend key, so no 0044 migration is needed. |
 | M19 Embeddings / dialogue search | PARTIAL | Per-title dialogue search seeks playback (`TranscriptPanel` → `seekTo`). | Entity vectors belong to provider rows, not entities; no cross-library dialogue search. |
 | M20 Command-K typed intents | MISSING | `CommandPalette` is search + navigation. | No intent model or validator. |
