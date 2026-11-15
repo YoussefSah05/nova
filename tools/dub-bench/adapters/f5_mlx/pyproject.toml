@@ -1,0 +1,8 @@
+[project]
+name = "dub-bench-f5-mlx"
+version = "0.1.0"
+requires-python = ">=3.12,<3.13"
+dependencies = ["f5-tts-mlx==0.2.6", "numpy", "soundfile", "soxr"]
+
+[tool.uv]
+package = false

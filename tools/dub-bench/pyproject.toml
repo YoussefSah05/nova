@@ -1,0 +1,17 @@
+[project]
+name = "dub-bench"
+version = "0.1.0"
+description = "Voice model bake-off for Nova's dubbing milestone (D0)"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "numpy>=2.0",
+  "soundfile>=0.12",
+  "soxr>=0.5",
+  "jiwer>=3.0",
+  "mlx-whisper>=0.4",
+  "torch>=2.5",
+  "transformers>=4.46",
+]
+
+[tool.uv]
+package = false

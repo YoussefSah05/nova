@@ -8,6 +8,36 @@
 
 ## Bootstrap reconciliation — 2026-09-28
 
+### Dubbing voice bake-off (E0) — parked 2026-11-16
+
+`tools/dub-bench` measured voice-cloning TTS on FLEURS en/fr/ar (40 lines per direction, M3 Pro).
+Contract: [`implementation/dub-d0-bakeoff.md`](implementation/dub-d0-bakeoff.md); research:
+[`research/dubbing-sota-2026-11.md`](research/dubbing-sota-2026-11.md). Implementation goes ahead
+on these picks; the rest is deferred to later experiments (owner decision).
+
+- **Picks:**
+  - **Fast tier:** Qwen3-TTS 0.6B for en/fr. First audio 1.2 s, RTF about 0.5. It needs a
+    runaway guard: 3 of 120 lines generated far past their length.
+  - **Arabic:** Chatterbox. First audio 4–5 s, RTF about 0.9.
+  - **Balanced tier:** Qwen3-TTS 1.7B for en/fr and VoxCPM2 for ar.
+  - **Quality tier:** Fish S2 Pro, in the background only. It runs at RTF about 3 and peaked at
+    22 GB uncapped.
+- **Rejected:**
+  - IndexTTS-2.5: error rate 3–6× that of the others, the lowest speaker similarity, slower than
+    real time.
+  - F5-TTS: English only, error rate 0.12–0.37.
+  - Forcing duration in the TTS: F5 and IndexTTS hit their slot on 62–93% of lines, but their
+    error rate doubled. Lines are fitted at translation time instead.
+- **Memory:** capping the MLX cache at 1 GB cost no speed. It brought peaks down to 5.5–11 GB.
+  Plan against measured peaks, not model size.
+- **Caveat:** the IndexTTS and Fish speeds were measured while builds ran alongside.
+- **Not run:**
+  - diarization ONNX, moved to E4;
+  - NLLB vs Opus-MT;
+  - Kokoro + OpenVoice;
+  - warm load times and OS baseline memory, which E2 measures in the app.
+- Raw reports: `runs/report-queue{1,3,4,5}.json` on the bench volume.
+
 ### Keyboard navigation across rails and grids (M30, slice 1) — 2026-11-15
 
 Contract: [`implementation/keyboard-navigation.md`](implementation/keyboard-navigation.md).
