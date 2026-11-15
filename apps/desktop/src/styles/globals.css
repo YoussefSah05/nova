@@ -302,6 +302,8 @@ html.nova-native-player-active .nova-native-player-shell * {
 .nova-screen {
   overscroll-behavior: contain;
   scroll-behavior: auto;
+  /* A card scrolled into view by keyboard clears the fixed 72px top bar. */
+  scroll-padding-top: 88px;
 }
 
 .nova-screen-hidden {

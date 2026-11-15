@@ -8,6 +8,24 @@
 
 ## Bootstrap reconciliation — 2026-09-28
 
+### Keyboard navigation across rails and grids (M30, slice 1) — 2026-11-15
+
+Contract: [`implementation/keyboard-navigation.md`](implementation/keyboard-navigation.md).
+
+- One window-level handler in the shell (`useSpatialNavigation`) moves focus with the arrow keys
+  between cards marked `data-nav-item`, by position. Left and Right stay in the row and stop at its
+  end; Up and Down go to the nearest row and the closest card in it. It needs no row markup and works
+  with virtualized grids' mounted rows.
+- It acts only on a focused card of the visible screen, without modifiers, when no other handler took
+  the key, and never while the player or a modal dialog is open. The player, Live guide and season
+  tabs keep their own keys.
+- Marked: the main button of poster, show, Home, series and movie-shelf cards. Favourite, watchlist
+  and menu buttons stay Tab stops. No IPC, DTO, migration or dependency.
+- Independent review: nothing blocking. Fixed: a disabled card trapped focus; the hero's Resume button
+  wasn't marked; cards could land under the top bar (screen scroll padding); Up/Down at the first or
+  last row now scroll natively. Typecheck, ESLint, 389 frontend tests and the production build pass.
+  Not yet checked on device.
+
 ### In-player guide (player P5) — 2026-11-15
 
 Contract and references: [`implementation/player-p5-guide-overlay.md`](implementation/player-p5-guide-overlay.md).
@@ -583,7 +601,7 @@ the next separate dependencies; existing user work is preserved.
 | M27 Scale qualification | PARTIAL | 30k release scale probes; `tools/catalog-scale`. | No 100k/250k app-level measurements. |
 | M28 AI failure matrix | PARTIAL | Missing/offline model and cancellation tests exist. | No matrix; see M13 inference-failure case. |
 | M29 macOS lifecycle | PARTIAL | Reload releases the old page's playback (page epochs; in-flight opens undo themselves); quit writes progress and stops remuxes/transcription; sleep pauses, wake reconnects a playing live channel (`lifecycle.rs`). | Not verified on device; AirPlay across sleep unhandled; no window-state/reopen handling beyond the window-state plugin; no display-sleep or App Nap handling. |
-| M30 Accessibility / signing | PARTIAL / MISSING | 46 `aria-label`s over 78 components. | Keyboard handling minimal; no signing, notarization or entitlements. |
+| M30 Accessibility / signing | PARTIAL / MISSING | 46 `aria-label`s over 78 components. Arrow keys move between cards of rails, Home modules, shelves and grids (`lib/spatialNav.ts`); the player, Live guide and season tabs have their own keys. | Tab order still has one stop per card and action (no roving tabindex); no aria audit; no signing, notarization or entitlements. |
 | M31 Final convergence review | NOT STARTED | — | — |
 
 | AI milestone | Status | Note |

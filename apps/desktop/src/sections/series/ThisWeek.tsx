@@ -65,6 +65,7 @@ function AiringShow({ show, onOpen }: { show: SeriesSummary; onOpen: (i: BrowseI
   const code = `${episodeCode(next.season, next.episode)}${next.episode === 1 ? " · premiere" : ""}`;
   return (
     <button
+      data-nav-item
       type="button"
       onClick={() => onOpen(seriesToItem(show))}
       aria-label={`${show.displayTitle}, ${code}`}

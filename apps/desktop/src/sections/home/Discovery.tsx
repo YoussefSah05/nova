@@ -64,6 +64,7 @@ const RankedCard = memo(function RankedCard({ item, rank }: { item: BrowseItem; 
   return (
     <button
       data-card
+      data-nav-item
       type="button"
       onClick={() => activate(item)}
       aria-label={`${item.title}, number ${rank} this week`}

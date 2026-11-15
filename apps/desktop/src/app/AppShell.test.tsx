@@ -465,6 +465,32 @@ describe("AppShell", () => {
     mocks.listen.mockResolvedValue(() => {});
   });
 
+  it("moves between cards of the visible screen with the arrow keys", async () => {
+    setupInvoke(() => [], [reviewMovie]);
+    renderShell();
+    await userEvent.click(await screen.findByRole("button", { name: "Movies" }));
+    const screenEl = (await screen.findByRole("region", { name: /movies/i })).closest(
+      ".nova-screen"
+    )!;
+    const cards = Array.from(screenEl.querySelectorAll<HTMLElement>("[data-nav-item]")).filter(
+      (el) => el.getAttribute("aria-label") === "Review Movie"
+    );
+    expect(cards.length).toBeGreaterThanOrEqual(2);
+    // No layout in the test DOM: place two of the cards one rail apart.
+    const place = (el: HTMLElement, top: number) =>
+      (el.getBoundingClientRect = () =>
+        ({ left: 0, top, right: 144, bottom: top + 216, width: 144, height: 216 }) as DOMRect);
+    place(cards[0], 0);
+    place(cards[1], 300);
+    cards[0].focus();
+    await userEvent.keyboard("{ArrowDown}");
+    expect(cards[1]).toHaveFocus();
+    // The favourite button beside a card is a Tab stop, not an arrow-key target.
+    expect(
+      screen.getAllByRole("button", { name: "Add Review Movie to favourites" })[0]
+    ).not.toHaveAttribute("data-nav-item");
+  });
+
   it("hands focus from the profile menu to Settings and restores it on close", async () => {
     setupInvoke(() => [channel(1)]);
     renderShell();

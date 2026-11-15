@@ -66,6 +66,7 @@ export const CollectionsShelf = memo(function CollectionsShelf({
         {collections.slice(0, 10).map((c) => (
           <li key={c.id}>
             <button
+              data-nav-item
               type="button"
               onClick={() => onPick(c)}
               aria-label={`${c.name}, ${c.count} films`}
@@ -145,6 +146,7 @@ export const DecadesShelf = memo(function DecadesShelf({
           return (
             <li key={d.decade}>
               <button
+                data-nav-item
                 type="button"
                 onClick={() => onPick(d.decade)}
                 aria-pressed={on}
@@ -232,6 +234,7 @@ export const GenresShelf = memo(function GenresShelf({
           return (
             <li key={g.name}>
               <button
+                data-nav-item
                 type="button"
                 onClick={() => onPick(g.name)}
                 aria-pressed={on}

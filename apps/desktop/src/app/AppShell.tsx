@@ -31,6 +31,7 @@ import { ShellProvider } from "./ShellProvider";
 import { useShell } from "./shell";
 import { TopBar } from "./TopBar";
 import { useActivate } from "./useActivate";
+import { useSpatialNavigation } from "@/lib/spatialNav";
 
 export function AppShell({
   profile,
@@ -63,6 +64,7 @@ function Navigation() {
 }
 
 function Frame() {
+  useSpatialNavigation();
   const nav = useNav();
   const { section } = nav.state;
   const [visited, setVisited] = useState<ReadonlySet<SectionId>>(() => new Set([section]));
