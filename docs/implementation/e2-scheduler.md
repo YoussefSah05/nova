@@ -129,3 +129,14 @@ Scripted tests, no real models:
   (`min_due_ahead`, 30 s for translation) whenever the level is not `Normal`.
 - **Backoff:** `nova_engine::retry::Backoff`. The stage's retry rule is unchanged.
 - A mutation check confirmed that the lane test fails when both fake models share the CPU lane.
+
+### Review fixes
+
+- **Realtime and interactive loads may exceed the budget again at Critical.** Forbidding it
+  froze captions: the room they waited for was held by Background work that Critical itself
+  suspends, mid-load or leased. That is the same priority inversion `may_exceed_residency`
+  exists for. Idle models are still unloaded at Critical.
+- **While pressure lasts, idle models are swept every 15 s,** not only when the level changes.
+  This catches models leased when it began, or loaded since.
+- **Deadlines are capped at `MAX_DEFER`,** 120 s after the work queues. Within a class, work
+  due late is overtaken for a bounded time only.

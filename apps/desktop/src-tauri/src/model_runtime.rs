@@ -721,9 +721,11 @@ impl ModelRuntimeManager {
     /// Reserve a model's bytes before a cold load. Evicts the least recently
     /// used idle, unleased models until they fit; never touches a leased one.
     /// Realtime/interactive work may exceed the budget when nothing is
-    /// evictable, unless memory pressure is critical; other work waits
-    /// cancellably for a lease to end. Callers must not hold another lease
-    /// while acquiring (none do).
+    /// evictable, at any memory pressure: the bytes it would wait for are
+    /// often held by work that playback or pressure suspends (priority
+    /// inversion), and frozen captions are worse than a brief overcommit.
+    /// Other work waits cancellably for a lease to end. Callers must not hold
+    /// another lease while acquiring (none do).
     async fn reserve_residency(
         &self,
         id: &ModelId,
@@ -731,8 +733,6 @@ impl ModelRuntimeManager {
         class: WorkClass,
         cancellation: &RuntimeCancellation,
     ) -> Result<ResidencyToken, RuntimeError> {
-        // Easing pressure may let realtime work exceed the budget again.
-        let mut pressure = self.resources.subscribe_memory_pressure();
         loop {
             let notified = self.residency.released.notified();
             tokio::pin!(notified);
@@ -746,15 +746,12 @@ impl ModelRuntimeManager {
             if self.evict_idle(Some(id)).await {
                 continue;
             }
-            if class.may_exceed_residency()
-                && self.resources.memory_pressure() != MemoryPressure::Critical
-            {
+            if class.may_exceed_residency() {
                 return Ok(self.residency.force_reserve(bytes));
             }
             tokio::select! {
                 _ = cancellation.cancelled() => return Err(RuntimeError::Cancelled),
                 _ = notified => {}
-                Ok(()) = pressure.changed() => {}
             }
         }
     }
@@ -1221,7 +1218,9 @@ impl ModelRuntimeManager {
 
     /// Apply the OS memory pressure: admission tightens (see
     /// [`WorkClass::allowed_under`]) and, at warn or worse, every idle,
-    /// unleased resident model is unloaded. Returns how many were.
+    /// unleased resident model is unloaded. Returns how many were. The
+    /// monitor calls it again periodically while pressure lasts, for models
+    /// that were leased (or loaded) when it began.
     pub async fn apply_memory_pressure(&self, pressure: MemoryPressure) -> usize {
         self.resources.set_memory_pressure(pressure);
         if pressure == MemoryPressure::Normal {

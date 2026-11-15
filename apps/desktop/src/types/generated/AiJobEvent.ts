@@ -4,6 +4,4 @@ import type { CaptionCue } from "./CaptionCue";
 /**
  * What a job sends its caller, in order, over the job's channel.
  */
-export type AiJobEvent =
-  | { kind: "translated"; targetLang: string; cues: Array<CaptionCue> }
-  | { kind: "failed"; note: string };
+export type AiJobEvent = { "kind": "translated", targetLang: string, cues: Array<CaptionCue>, } | { "kind": "failed", note: string, };

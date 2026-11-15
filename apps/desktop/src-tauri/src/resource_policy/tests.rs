@@ -956,3 +956,17 @@ async fn a_job_slot_yields_to_memory_pressure() {
     controller.set_memory_pressure(MemoryPressure::Normal);
     assert!(!slot.must_yield());
 }
+
+#[test]
+fn a_deadline_defers_work_for_a_bounded_time_only() {
+    let queued = Instant::now();
+    assert_eq!(effective_due(None, queued), queued);
+    let soon = queued + Duration::from_secs(5);
+    assert_eq!(effective_due(Some(soon), queued), soon);
+    let past = queued - Duration::from_secs(5);
+    assert_eq!(effective_due(Some(past), queued), past);
+    // An hour away still ranks ahead of anything queued two minutes later.
+    let hour = queued + Duration::from_secs(3600);
+    assert_eq!(effective_due(Some(hour), queued), queued + MAX_DEFER);
+    assert!(effective_due(Some(hour), queued) <= effective_due(None, queued + MAX_DEFER));
+}

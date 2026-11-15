@@ -194,8 +194,10 @@ resident model is leased, so `residentBytes` can briefly exceed it.
 second. At `warn`, idle models are unloaded, background and maintenance work
 waits (`suspendedWork`), and the caption translation stage works only 30 s
 ahead instead of 90 s. At `critical`, only realtime, interactive and explicit
-work is admitted, and realtime/interactive work may no longer exceed the byte
-budget. Waiting work resumes when the level eases.
+work is admitted. Realtime/interactive loads may still exceed the byte budget:
+the room they would wait for is often held by work the pressure suspends.
+While the level stays above `normal`, idle models are swept again every 15 s.
+Waiting work resumes when the level eases.
 
 Import progress may report `stage: "queued"` and enrichment progress
 `stage: "queued"` while work waits for resources; enrichment reports

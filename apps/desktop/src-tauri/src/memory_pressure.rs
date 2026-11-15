@@ -7,12 +7,15 @@
 //! platforms report no level and the governor stays at `Normal`.
 
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::model_runtime::ModelRuntimeManager;
 use crate::resource_policy::MemoryPressure;
 
 const POLL: Duration = Duration::from_secs(1);
+/// While pressure lasts, idle models are swept again this often (a model
+/// leased when it began, or loaded since, is idle later).
+const SWEEP: Duration = Duration::from_secs(15);
 
 /// The kernel's level as a [`MemoryPressure`]; unknown values are `Warn`, so
 /// a level the app does not know never reads as all clear.
@@ -57,6 +60,7 @@ pub fn spawn_monitor(runtime: Arc<ModelRuntimeManager>) {
     }
     tauri::async_runtime::spawn(async move {
         let mut current = MemoryPressure::Normal;
+        let mut last_sweep = Instant::now();
         loop {
             if let Some(level) = read_kernel_level() {
                 let pressure = from_kernel_level(level);
@@ -69,6 +73,13 @@ pub fn spawn_monitor(runtime: Arc<ModelRuntimeManager>) {
                         "memory pressure changed"
                     );
                     current = pressure;
+                    last_sweep = Instant::now();
+                } else if pressure != MemoryPressure::Normal && last_sweep.elapsed() >= SWEEP {
+                    let evicted = runtime.apply_memory_pressure(pressure).await;
+                    if evicted > 0 {
+                        tracing::info!(evicted, "memory pressure persists; idle models unloaded");
+                    }
+                    last_sweep = Instant::now();
                 }
             }
             tokio::time::sleep(POLL).await;

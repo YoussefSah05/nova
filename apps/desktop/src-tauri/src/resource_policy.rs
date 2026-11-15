@@ -32,7 +32,7 @@
 //! cannot be preempted.
 
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use tokio::sync::{watch, Notify};
 
@@ -41,6 +41,18 @@ use crate::model_runtime::RuntimeCancellation;
 /// A waiter bypassed this many times by lower-numbered-tier grants is served
 /// before every class except realtime.
 pub const AGING_LIMIT: u32 = 8;
+
+/// A deadline counts as at most this far after the work queued, so work due
+/// late is overtaken by same-class work for a bounded time only (ageing
+/// within a class: after this, everything queued later ranks behind it).
+pub const MAX_DEFER: Duration = Duration::from_secs(120);
+
+/// The deadline a waiter is ordered by: its own, capped at [`MAX_DEFER`]
+/// after `queued`, or `queued` when it has none.
+fn effective_due(due: Option<Instant>, queued: Instant) -> Instant {
+    let cap = queued + MAX_DEFER;
+    due.map_or(queued, |due| due.min(cap))
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum WorkClass {
@@ -417,7 +429,7 @@ impl AdmissionController {
         due: Option<Instant>,
         cancellation: &RuntimeCancellation,
     ) -> Result<AdmissionPermit, ()> {
-        let due = due.unwrap_or_else(Instant::now);
+        let due = effective_due(due, Instant::now());
         let ticket = {
             let mut state = lock(&self.state);
             let ticket = state.next_ticket;

@@ -1446,9 +1446,11 @@ async fn memory_pressure_unloads_idle_models_and_never_a_leased_one() {
 }
 
 #[tokio::test]
-async fn critical_pressure_stops_realtime_work_from_exceeding_the_budget() {
+async fn critical_pressure_never_freezes_realtime_behind_suspended_background_work() {
     let models = TwoModels::new(ONE_MODEL);
     let cancel = RuntimeCancellation::default();
+    // Background work holds the only room and is itself suspended by
+    // critical pressure, so it will not release it.
     let held = models
         .acquire(TwoModels::embed_id(), WorkClass::Background, &cancel)
         .await
@@ -1457,28 +1459,15 @@ async fn critical_pressure_stops_realtime_work_from_exceeding_the_budget() {
         .runtime
         .apply_memory_pressure(MemoryPressure::Critical)
         .await;
-    let waiting = models.spawn_acquire(
-        TwoModels::second_id(),
-        WorkClass::Realtime,
-        RuntimeCancellation::default(),
-    );
-    tokio::time::sleep(Duration::from_millis(100)).await;
-    assert!(
-        !waiting.is_finished(),
-        "no overcommit while the OS is critical"
-    );
-    assert_eq!(models.second.loads.load(Ordering::SeqCst), 0);
-    // Easing to warn lets realtime work exceed the budget again at once.
-    models
-        .runtime
-        .apply_memory_pressure(MemoryPressure::Warn)
-        .await;
-    let lease = tokio::time::timeout(DEADLINE, waiting)
-        .await
-        .expect("easing pressure wakes the residency waiter")
-        .unwrap()
-        .unwrap();
+    let lease = tokio::time::timeout(
+        DEADLINE,
+        models.acquire(TwoModels::second_id(), WorkClass::Realtime, &cancel),
+    )
+    .await
+    .expect("realtime captions must not wait for suspended work")
+    .unwrap();
     assert_eq!(models.runtime.snapshot().await.resident_models, 2);
+    // Lower classes still wait for room.
     drop(lease);
     drop(held);
 }

@@ -25,13 +25,15 @@ Contract and as-built notes: [`implementation/e2-scheduler.md`](implementation/e
   - macOS's level is polled once a second.
   - **Warn:** idle models are unloaded, background and maintenance work waits, and caption
     translation works 30 s ahead instead of 90 s.
-  - **Critical:** only realtime, interactive and explicit work runs, and nothing may go over
-    the budget.
+  - **Critical:** only realtime, interactive and explicit work runs. Realtime loads may still
+    go over budget rather than freeze captions behind suspended work.
+  - While pressure lasts, idle models are swept again every 15 s.
   - `model_runtime_status` adds `memoryPressure`, `residentBytes`, `residentByteBudget` and
     `activeWork`; `residentModelBudget` is removed.
 - **Deadlines inside a class.**
   - The earliest deadline goes first. Translation batches are due when their first line plays.
-  - Work without a deadline is due when it queued, so equal work stays FIFO.
+  - Work without a deadline is due when it queued, so equal work stays FIFO. A deadline counts
+    as at most 120 s away, so work due late waits a bounded time.
   - Class order and ageing are unchanged.
 - **Shared retry with backoff:** `nova_engine::retry::Backoff`, used by the translation stage.
 - **Not done here:**
