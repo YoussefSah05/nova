@@ -86,6 +86,7 @@ const OnAirTile = memo(function OnAirTile({ channel }: { channel: OnAirChannel }
   return (
     <button
       data-card
+      data-nav-item
       type="button"
       onClick={() =>
         playMedia({

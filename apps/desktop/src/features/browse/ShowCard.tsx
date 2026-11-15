@@ -41,6 +41,7 @@ export const ShowCard = memo(function ShowCard({
     >
       <button
         data-card-visual
+        data-nav-item
         type="button"
         onClick={() => onActivate(item)}
         aria-label={[item.title, status, meta].filter(Boolean).join(", ")}

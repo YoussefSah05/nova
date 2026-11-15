@@ -80,6 +80,7 @@ const ContinueCard = memo(function ContinueCard({
   return (
     <div className="group relative flex flex-col overflow-hidden rounded-2xl bg-[#111113] shadow-[inset_0_0_0_1px_rgba(255,255,255,.06)] transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-1">
       <button
+        data-nav-item
         type="button"
         onClick={open}
         disabled={!browseItem}

@@ -128,7 +128,12 @@ function ResumeFrame({
           </div>
         )}
         <div className="mt-1.5 flex gap-3">
-          <Button size="lg" onClick={() => playMedia(continueMedia(item))} className="gap-2.5">
+          <Button
+            data-nav-item
+            size="lg"
+            onClick={() => playMedia(continueMedia(item))}
+            className="gap-2.5"
+          >
             <PlayIcon className="h-4 w-4 fill-current" strokeWidth={1.5} aria-hidden />
             {item.upNext ? "Play next episode" : "Resume"}
           </Button>
@@ -164,6 +169,7 @@ function AlsoInProgress({ items }: { items: ContinueWatchingItem[] }) {
         return (
           <button
             data-card
+            data-nav-item
             key={`${it.mediaKind}-${it.mediaId}`}
             type="button"
             onClick={() => playMedia(continueMedia(it))}

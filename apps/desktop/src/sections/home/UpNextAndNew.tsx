@@ -54,6 +54,7 @@ const EpisodeCard = memo(function EpisodeCard({ item }: { item: ContinueWatching
   return (
     <button
       data-card
+      data-nav-item
       type="button"
       onClick={() => playMedia(continueMedia(item))}
       className="flex items-center gap-4 rounded-[14px] bg-[#111113] p-2.5 text-left shadow-[inset_0_0_0_1px_rgba(255,255,255,.06)] transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -98,6 +99,7 @@ function NewInLibrary({ items }: { items: BrowseItem[] }) {
       <div className="grid grid-cols-2 gap-5">
         <button
           data-card
+          data-nav-item
           type="button"
           onClick={() => activate(feature)}
           aria-label={feature.title}
@@ -129,6 +131,7 @@ function NewInLibrary({ items }: { items: BrowseItem[] }) {
             <li key={it.key}>
               <button
                 data-card
+                data-nav-item
                 type="button"
                 onClick={() => activate(it)}
                 className="flex w-full items-center gap-3.5 rounded-[10px] p-2 text-left transition-colors hover:bg-white/[0.05] focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"

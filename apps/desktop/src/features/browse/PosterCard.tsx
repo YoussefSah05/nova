@@ -84,6 +84,7 @@ export const PosterCard = memo(function PosterCard({
       </AnimatePresence>
       <button
         data-card-visual
+        data-nav-item
         type="button"
         onClick={() => {
           preview.close();
