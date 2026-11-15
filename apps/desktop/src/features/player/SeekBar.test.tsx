@@ -63,6 +63,24 @@ describe("SeekBar", () => {
     expect(screen.getByText("8:20")).toBeInTheDocument();
   });
 
+  it("draws duplicate chapter times without key clashes", () => {
+    const clock = createPlaybackClock({ positionSec: 0, durationSec: 1_000 });
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { container } = render(
+      <SeekBar
+        clock={clock}
+        onSeek={() => {}}
+        chapters={[
+          { timeSec: 300, title: "A" },
+          { timeSec: 300, title: "B" },
+        ]}
+      />
+    );
+    expect(container.querySelectorAll("[data-chapter-tick]")).toHaveLength(2);
+    expect(error).not.toHaveBeenCalled();
+    error.mockRestore();
+  });
+
   it("shows the thumbnail for the hovered time", () => {
     const clock = createPlaybackClock({ positionSec: 0, durationSec: 1_000 });
     const thumbnailAt = vi.fn(() => "data:image/jpeg;base64,AA==");

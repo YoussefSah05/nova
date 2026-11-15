@@ -25,9 +25,9 @@ afterEach(cleanup);
 function setup(kind: "vod" | "live" = "vod", durationSec = 0) {
   const clock = createPlaybackClock({ durationSec });
   const hook = renderHook(
-    ({ mediaId }: { mediaId: number }) =>
-      useSeekThumbnails({ profileId: "p", mediaKind: kind, mediaId, clock, enabled: true }),
-    { initialProps: { mediaId: 7 } }
+    ({ mediaId, enabled }: { mediaId: number; enabled: boolean }) =>
+      useSeekThumbnails({ profileId: "p", mediaKind: kind, mediaId, clock, enabled }),
+    { initialProps: { mediaId: 7, enabled: true } }
   );
   return { clock, hook };
 }
@@ -65,10 +65,37 @@ describe("useSeekThumbnails", () => {
         payload: { sessionId: first, count: 10, index: 0, dataUrl: "a" },
       })
     );
-    hook.rerender({ mediaId: 8 });
+    hook.rerender({ mediaId: 8, enabled: true });
     expect(hook.result.current.count).toBe(0);
     await waitFor(() => expect(invoke).toHaveBeenCalledWith("stop_seek_thumbnails", undefined));
     expect(unlisten).toHaveBeenCalled();
+  });
+
+  it("keeps the set through a rebuffer", async () => {
+    const { hook } = setup("vod", 5_400);
+    await waitFor(() => expect(startCall()).toBeDefined());
+    const first = (startCall()![1] as { sessionId: string }).sessionId;
+    act(() =>
+      handlers.get("player:thumbnail")!({
+        payload: { sessionId: first, count: 10, index: 2, dataUrl: "c" },
+      })
+    );
+    // The player leaves "ready" while buffering, then comes back.
+    hook.rerender({ mediaId: 7, enabled: false });
+    hook.rerender({ mediaId: 7, enabled: true });
+    await Promise.resolve();
+    expect(hook.result.current.images[2]).toBe("c");
+    expect(invoke.mock.calls.map(([c]) => c)).toEqual(["start_seek_thumbnails"]);
+  });
+
+  it("waits for the player before starting", async () => {
+    const { hook } = setup("vod", 5_400);
+    hook.rerender({ mediaId: 9, enabled: false });
+    await Promise.resolve();
+    const starts = () => invoke.mock.calls.filter(([c]) => c === "start_seek_thumbnails");
+    const before = starts().length;
+    hook.rerender({ mediaId: 9, enabled: true });
+    await waitFor(() => expect(starts().length).toBe(before + 1));
   });
 
   it("does nothing for live channels", async () => {

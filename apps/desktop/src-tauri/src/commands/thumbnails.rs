@@ -21,6 +21,7 @@ pub async fn start_seek_thumbnails(
     state: State<'_, AppState>,
     app: AppHandle,
 ) -> Result<(), ApiError> {
+    let epoch = state.page_epoch();
     let pool = require_profile_pool(&profile_id, &state).await?;
     let cache_root = app
         .path()
@@ -39,6 +40,7 @@ pub async fn start_seek_thumbnails(
                 duration_sec,
                 cache_root,
             },
+            || state.page_epoch() == epoch,
         )
         .await;
     Ok(())

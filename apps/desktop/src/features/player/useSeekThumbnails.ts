@@ -29,8 +29,15 @@ export function useSeekThumbnails({
   enabled: boolean;
 }): ThumbnailTiles {
   const [tiles, setTiles] = useState<ThumbnailTiles>(NO_TILES);
-  const ready = usePlaybackClock(clock, (t) => t.durationSec >= MIN_THUMBNAIL_DURATION_SEC);
-  const active = enabled && mediaKind !== "live" && ready;
+  const hasDuration = usePlaybackClock(clock, (t) => t.durationSec >= MIN_THUMBNAIL_DURATION_SEC);
+  // Latched per item: a rebuffer (the player leaving "ready" for a moment)
+  // must not stop the set, drop its tiles and start it again.
+  const mediaKey = `${profileId}:${mediaKind}:${mediaId}`;
+  const [startedFor, setStartedFor] = useState<string | null>(null);
+  if (enabled && hasDuration && mediaKind !== "live" && startedFor !== mediaKey) {
+    setStartedFor(mediaKey);
+  }
+  const active = startedFor === mediaKey;
 
   useEffect(() => {
     setTiles(NO_TILES);

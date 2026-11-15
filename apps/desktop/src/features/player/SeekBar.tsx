@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 import { Slider } from "@/components/ui/slider";
 
 import { usePlaybackClock, type PlaybackClock, type PlaybackTime } from "./playbackClock";
-import { formatTime } from "./playerFormat";
+import { cardCentre, formatTime } from "./playerFormat";
 import { chapterAt, type NativeChapter } from "./playerTypes";
 
 const progressPct = (t: PlaybackTime) =>
@@ -18,8 +18,11 @@ const bufferedPct = (t: PlaybackTime) =>
 const duration = (t: PlaybackTime) => t.durationSec;
 const wholeSeconds = (t: PlaybackTime) => Math.floor(t.positionSec);
 
-/// Width of the hover card; it is kept inside the bar.
+/// Width of the thumbnail in the hover card.
 const PREVIEW_WIDTH = 160;
+/// Widest the card's label can be (`max-w-[200px]`), and a time-only label.
+const LABEL_MAX_WIDTH = 200;
+const TIME_LABEL_WIDTH = 48;
 
 /// VOD seek bar: buffered range, chapter ticks, the slider and a hover card
 /// with the thumbnail, time and chapter.
@@ -52,11 +55,9 @@ export function SeekBar({
     durationSec > 0 ? chapters.filter((c) => c.timeSec > 1 && c.timeSec < durationSec) : [];
   const thumbnail = hoverTime != null ? (thumbnailAt?.(hoverTime) ?? null) : null;
   const chapter = hoverTime != null ? chapterAt(chapters, hoverTime) : null;
-  const cardWidth = thumbnail ? PREVIEW_WIDTH : 0;
-  const cardLeft =
-    hover != null
-      ? Math.min(Math.max(hover.pct * hover.width, cardWidth / 2), hover.width - cardWidth / 2)
-      : 0;
+  const cardWidth =
+    thumbnail || chapter?.title ? Math.max(PREVIEW_WIDTH, LABEL_MAX_WIDTH) : TIME_LABEL_WIDTH;
+  const cardLeft = hover != null ? cardCentre(hover.pct * hover.width, hover.width, cardWidth) : 0;
 
   return (
     <div
@@ -83,9 +84,9 @@ export function SeekBar({
         aria-label="Seek"
       />
       {/* Chapter starts: small gaps cut into the track. */}
-      {ticks.map((c) => (
+      {ticks.map((c, i) => (
         <span
-          key={c.timeSec}
+          key={i}
           data-chapter-tick
           aria-hidden
           className="pointer-events-none absolute top-1/2 h-1.5 w-0.5 -translate-x-1/2 -translate-y-1/2 bg-black/70"
@@ -95,7 +96,7 @@ export function SeekBar({
       {hoverTime != null && (
         <div
           className="pointer-events-none absolute bottom-full mb-1 flex -translate-x-1/2 flex-col items-center gap-1"
-          style={{ left: thumbnail ? cardLeft : `${(hover?.pct ?? 0) * 100}%` }}
+          style={{ left: cardLeft }}
         >
           {thumbnail && (
             <img

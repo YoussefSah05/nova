@@ -29,6 +29,14 @@
 - Tests: chapter parsing (Rust), tile layout, order and arguments, extraction from a local clip
   including past the last keyframe (needs ffmpeg), cache pruning, tile lookup, the hook's
   start/stop and session filtering, and seek-bar ticks, chapter name and thumbnail.
+- Review fixes: a rebuffer no longer stops and restarts the set (it is started once per item);
+  tiles live in `ThumbnailSeekBar`, so a tile re-renders only the bar; a tile whose directory
+  was pruned counts as one failure instead of ending the session; a page reload during a start
+  gets no session; the hover card stays inside the bar for long chapter titles and narrow bars;
+  duplicate chapter times no longer clash.
+- **Open risk, needs a decision:** the account's connection limit is not known to the app. On a
+  panel that drops the oldest connection when a second one opens, thumbnails (like caption
+  audio extraction, which already opens its own connection) could interrupt playback.
 - Not verified: a real provider (connection limits, MKV and MPEG-TS seeking, HLS VOD), and
   how it looks in the app window. `MpvPlayerState` on the frontend is still a handwritten mirror,
   not ts-rs generated, as before this slice.

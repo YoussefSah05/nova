@@ -107,8 +107,9 @@ pub async fn release_for_page(state: &AppState, app: Option<&AppHandle>, epoch: 
     // Captions only run for a player: stop them with the old page's player.
     if released {
         state.caption_sessions.stop().await;
-        state.seek_thumbnails.stop().await;
     }
+    // Thumbnails only serve the old page's player; stopping is cheap.
+    state.seek_thumbnails.stop().await;
 }
 
 /// The app is quitting: write the native session's progress and stop what

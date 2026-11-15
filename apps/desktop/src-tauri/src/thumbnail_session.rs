@@ -75,13 +75,21 @@ impl SeekThumbnailManager {
         Self::default()
     }
 
-    pub async fn start(&self, app: AppHandle, target: ThumbnailTarget) {
+    /// `still_current` is checked under the lock: a page that reloaded while
+    /// the start was resolving its profile gets no session, since its stop
+    /// may already have run.
+    pub async fn start(
+        &self,
+        app: AppHandle,
+        target: ThumbnailTarget,
+        still_current: impl FnOnce() -> bool,
+    ) {
         let mut active = self.active.lock().await;
         if let Some(previous) = active.take() {
             // Aborting drops the running ffmpeg child, which kills it.
             previous.abort();
         }
-        if !wants_thumbnails(&target.media_kind, target.duration_sec) {
+        if !still_current() || !wants_thumbnails(&target.media_kind, target.duration_sec) {
             return;
         }
         *active = Some(tauri::async_runtime::spawn(async move {
@@ -148,12 +156,18 @@ async fn run(app: &AppHandle, target: ThumbnailTarget) -> Result<(), String> {
         let path = tile_path(&dir, count, index);
         let partial = path.with_extension("part.jpg");
         let at = tile_time(target.duration_sec, count, index);
-        match extract_thumbnail(&resolved.upstream_url, at, &partial, TILE_DEADLINE).await {
+        // A prune from an earlier session may have removed the directory.
+        let _ = tokio::fs::create_dir_all(&dir).await;
+        let made = match extract_thumbnail(&resolved.upstream_url, at, &partial, TILE_DEADLINE).await
+        {
+            Ok(()) => tokio::fs::rename(&partial, &path)
+                .await
+                .map_err(|e| e.to_string()),
+            Err(error) => Err(error.to_string()),
+        };
+        match made {
             Ok(()) => {
                 failures = 0;
-                tokio::fs::rename(&partial, &path)
-                    .await
-                    .map_err(|e| e.to_string())?;
                 if let Ok(bytes) = tokio::fs::read(&path).await {
                     emit(index, &bytes);
                 }

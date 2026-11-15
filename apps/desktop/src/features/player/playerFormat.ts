@@ -127,3 +127,11 @@ export function trackLabel(t: NativeTrack): string {
   if (lang) return lang;
   return `Track ${t.id}`;
 }
+
+/// Centre of the hover card in px, kept inside a bar `width` wide. A bar
+/// narrower than the card centres it.
+export function cardCentre(pointerX: number, width: number, cardWidth: number): number {
+  const half = cardWidth / 2;
+  if (width <= cardWidth) return width / 2;
+  return Math.min(Math.max(pointerX, half), width - half);
+}

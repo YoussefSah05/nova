@@ -56,12 +56,11 @@ import { GuideSummary } from "@/features/browse/GuideViews";
 import { CinemaPanel } from "./CinemaPanel";
 import { ChromeMenu, IconButton, VolumeControl } from "./PlayerChrome";
 import { LoadingBanner, NativePlaybackBackdrop } from "./PlayerStatus";
-import { LiveBar, PlaybackTimeLabel, SeekBar } from "./SeekBar";
+import { LiveBar, PlaybackTimeLabel } from "./SeekBar";
 import { createPlaybackClock, usePlaybackClock, type PlaybackClock } from "./playbackClock";
 import { useControlsAutoHide } from "./useControlsAutoHide";
 import { useSeekPreview } from "./useSeekPreview";
-import { useSeekThumbnails } from "./useSeekThumbnails";
-import { nearestTile } from "./seekThumbnails";
+import { ThumbnailSeekBar } from "./ThumbnailSeekBar";
 import { PlayerNotice } from "./PlayerNotice";
 import { usePlayerNotice } from "./usePlayerNotice";
 import { PlayerShortcutsSheet } from "./PlayerShortcutsSheet";
@@ -1305,18 +1304,6 @@ export function PlayerModal({
   }, []);
 
   // -- Viewer feedback, keyboard seeking and speed --------------------------
-  const thumbnails = useSeekThumbnails({
-    profileId,
-    mediaKind: media.kind,
-    mediaId: media.id,
-    clock,
-    enabled: ready,
-  });
-  const thumbnailAt = useCallback(
-    (sec: number) => nearestTile(thumbnails, sec, clock.get().durationSec),
-    [clock, thumbnails]
-  );
-
   const notice = usePlayerNotice();
   const showNotice = notice.show;
   const seekPreview = useSeekPreview({ clock, seekTo, enabled: !isLive, resetKey: mediaKey });
@@ -1824,11 +1811,14 @@ export function PlayerModal({
             {isLive ? (
               <LiveBar clock={clock} isAtLiveEdge={isAtLiveEdge} onJumpToLive={seekToLiveEdge} />
             ) : (
-              <SeekBar
+              <ThumbnailSeekBar
+                profileId={profileId}
+                mediaKind={media.kind}
+                mediaId={media.id}
+                ready={ready}
                 clock={clock}
                 previewSec={seekPreview.target}
                 chapters={chapters}
-                thumbnailAt={thumbnailAt}
                 onSeek={seekToNow}
               />
             )}
