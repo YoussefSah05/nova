@@ -8,7 +8,7 @@
 
 ## Bootstrap reconciliation — 2026-09-28
 
-### Captions on the TV over AirPlay (part 1) — 2026-11-16
+### Captions on the TV over AirPlay (parts 1–2) — 2026-11-16
 
 Details: [`implementation/airplay-captions.md`](implementation/airplay-captions.md).
 
@@ -19,7 +19,13 @@ Details: [`implementation/airplay-captions.md`](implementation/airplay-captions.
   captions button.
 - Verified on the Samsung TV: the captions button shows and hides captions, and the subtitle
   segments were served at once.
-- **Next:** translated captions on the TV (part 2) and live channels (part 3).
+- **Part 2:** the TV also gets English, French and Arabic tracks, translated on demand with
+  cache first. The TV remote screen's captions menu picks the track, the text colour and Box or
+  No box.
+- **TV test:** the Samsung applies a `STYLE` block's colours and bold/italic, but not size or
+  position.
+- **Stopping:** Stop AirPlay and quitting Nova now release the TV.
+- **Next:** live channels (part 3), then dubbing through an audio rendition.
 
 ### AirPlay to the TV (LAN route, seekable films, live HEVC) — 2026-11-16
 
