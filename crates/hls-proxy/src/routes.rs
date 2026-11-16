@@ -144,10 +144,13 @@ pub(crate) async fn stream_master(
         }
         // A captioned live channel: listed behind its newest segment while
         // held back, and never shrinking; its subtitle list follows it.
-        let live = crate::captions::LivePlaylist::parse(&playlist);
-        let listed = live.held_count(session.hold_sec, session.listed);
-        session.listed = listed;
-        return (headers, live.render(listed)).into_response();
+        let mut live = crate::captions::LivePlaylist::parse(&playlist);
+        live.anchor(&mut session.live_starts);
+        let Some(through) = live.held_through(session.hold_sec, session.listed) else {
+            return (headers, playlist).into_response();
+        };
+        session.listed = Some(through);
+        return (headers, live.render(through)).into_response();
     }
 
     match route {
@@ -348,7 +351,7 @@ pub(crate) async fn stream_subtitle_playlist(
     playlist_response(match media {
         CaptionMedia::Vod(vod) => crate::captions::subtitle_playlist(vod.duration_sec(), id),
         // The segments the TV's video list shows, no more.
-        CaptionMedia::Live { playlist, listed } => playlist.subtitles(listed, id),
+        CaptionMedia::Live { playlist, listed } => playlist.subtitles(listed.unwrap_or(0), id),
     })
 }
 
@@ -424,11 +427,11 @@ fn playlist_response(body: String) -> Response {
 /// What a captioned session's subtitles follow.
 enum CaptionMedia {
     Vod(Arc<nova_media::VodHls>),
-    /// The live remux playlist, and how many of its segments the receiver
-    /// has been listed.
+    /// The live remux playlist (on the stream's timeline), and the last of
+    /// its segments listed to the receiver.
     Live {
         playlist: crate::captions::LivePlaylist,
-        listed: usize,
+        listed: Option<u32>,
     },
 }
 
@@ -448,10 +451,12 @@ async fn captions_of(
         return Some((CaptionMedia::Vod(Arc::clone(vod)), tracks));
     }
     let path = session.remux.as_ref()?.dir().join("master.m3u8");
-    let listed = session.listed;
-    drop(session);
+    let mut session = session;
+    // A local file: read under the lock, so the times anchor as the master's.
     let text = tokio::fs::read_to_string(path).await.ok()?;
-    let playlist = crate::captions::LivePlaylist::parse(&remux_playlist(&text));
+    let mut playlist = crate::captions::LivePlaylist::parse(&remux_playlist(&text));
+    playlist.anchor(&mut session.live_starts);
+    let listed = session.listed;
     Some((CaptionMedia::Live { playlist, listed }, tracks))
 }
 

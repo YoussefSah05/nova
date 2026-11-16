@@ -39,6 +39,7 @@ use tokio::sync::oneshot;
 
 pub use captions::{
     CaptionFuture, CaptionSource, CaptionTrack, CaptionWindow, Cue, CueStyle, LivePlaylist,
+    LiveStarts,
 };
 pub use cast::{CastError, CastLink};
 pub use manifest::{inject_subtitles, rewrite_manifest, SubtitleTrack};
@@ -956,8 +957,9 @@ mod tests {
             "#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:0\n#EXTINF:1.0,\nlocal/seg_00000.m4s\n\
              #EXTINF:1.0,\nlocal/seg_00001.m4s\n#EXTINF:1.0,\nlocal/seg_00002.m4s\n",
         );
-        // Held 1 s behind from the start: the newest segment isn't listed.
-        assert_eq!(live.held_count(1.0, 0), 2);
+        // Held 1 s behind, and the TV listed through segment 0: the newest
+        // segment isn't listed.
+        assert_eq!(live.held_through(1.0, Some(0)), Some(1));
     }
 
     #[tokio::test]

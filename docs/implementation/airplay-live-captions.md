@@ -27,9 +27,14 @@ second provider connection, which IPTV accounts often refuse.
 **One provider connection.**
 - A live channel sent over AirPlay always goes through the local remux (`RemuxHls`, video
   copied, about 7% of a core). It already does for HEVC.
-- The same ffmpeg process gets a second output: the first audio stream as 16 kHz mono WAV
-  chunks, with a CSV list of each chunk's start and end (`-f segment -segment_list`).
-- The chunks share the HLS output's timeline.
+- A second ffmpeg (the audio tap) reads the remux's own local playlist, never the provider,
+  and writes its audio as 16 kHz mono WAV chunks with a CSV list (`-f segment
+  -segment_list`). It hears exactly the audio the TV plays, and a tap that fails (a channel
+  without sound) fails alone.
+- `-copyts` keeps the chunks on the output's media timeline. Measured: the CSV start of the
+  first chunk is early, the end is exact, so a chunk starts at its end minus its length.
+- With a tap the remux keeps a sliding window of 60 segments (older ones deleted), as a live
+  channel runs for as long as someone watches.
 
 **Live transcriber (`apps/desktop/src-tauri/src/live_captions.rs`).**
 - **Loop:** it follows the chunk list. While captions are on, it decodes each chunk with the
@@ -45,6 +50,12 @@ second provider connection, which IPTV accounts often refuse.
   one subtitle segment per video segment.
 - **Subtitle segment *N*:** it covers video segment *N*'s span. It waits up to 4 s for that
   span to be transcribed, then serves what there is.
+- **Segment times** stay on the stream's timeline as the window slides: each segment's
+  start is remembered by its number.
+- **First listing:** a receiver always gets at least the first 3 segments, never an empty
+  playlist.
+- **End of stream:** when the remux ends, everything is listed with `#EXT-X-ENDLIST`;
+  discontinuities are kept on both the video and subtitle lists.
 - **Hold-back:** once captions are turned on, the media playlist (and so the subtitle one)
   lists only segments that ended at least `LIVE_HOLD_SEC` before the newest. The TV pauses once
   while the delay builds, then plays that far behind live with captions in step. The hold
@@ -59,7 +70,8 @@ second provider connection, which IPTV accounts often refuse.
 - translated live captions (the translation cache is keyed by stored transcript lines; live
   cues aren't stored);
 - live captions on the Mac's own player;
-- storing live transcripts.
+- storing live transcripts;
+- re-detecting the language: the first chunk with speech sets it for the channel.
 
 **Measured on the device, then tuned:**
 - decode time per chunk, which sets the hold-back;

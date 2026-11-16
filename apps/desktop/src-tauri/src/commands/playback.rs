@@ -764,6 +764,7 @@ pub async fn airplay_engage(
     let link = match proxy.open_cast_first_peer(&info.token).await {
         Ok(link) => link,
         Err(e) => {
+            end_live_captions(&state).await;
             state.hls_sessions.release(&info.token).await;
             return Err(ApiError::Internal(format!(
                 "Couldn't share the stream on the home network: {e}"
@@ -774,6 +775,7 @@ pub async fn airplay_engage(
     if state.page_epoch() != epoch {
         // Asked for by a page that reloaded meanwhile.
         proxy.close_casts_of(&info.token).await;
+        end_live_captions(&state).await;
         state.hls_sessions.release(&info.token).await;
         return Err(ApiError::Internal("the page reloaded".into()));
     }

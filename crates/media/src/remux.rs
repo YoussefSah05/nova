@@ -40,6 +40,8 @@ pub enum RemuxError {
 /// in a `DashMap` keyed by `(media_kind, media_id)` for the player's lifetime.
 pub struct RemuxSession {
     child: Child,
+    /// The audio tap (see [`Self::start`]), killed with the session.
+    tap: Option<Child>,
     dir: TempDir,
 }
 
@@ -48,10 +50,14 @@ impl RemuxSession {
     /// `class`. Returns once `master.m3u8` exists on disk (i.e. the player
     /// can fetch the manifest immediately).
     ///
-    /// With `audio_tap`, the same process also writes the first audio
-    /// stream as 16 kHz mono WAV chunks under [`ASR_DIR`], listed in
-    /// [`CHUNK_LIST`] as each one closes (see [`read_chunk_list`]), on the
-    /// HLS output's timeline: captions from the one upstream connection.
+    /// With `audio_tap`, a second ffmpeg reads the remux's own output and
+    /// writes its audio as 16 kHz mono WAV chunks under [`ASR_DIR`], listed
+    /// in [`CHUNK_LIST`] as each one closes (see [`read_chunk_list`]), on
+    /// the output's media timeline. Captions so hear exactly what a receiver
+    /// plays, from the one upstream connection; a tap that fails (a channel
+    /// without sound) fails alone. The playlist then keeps a window of
+    /// [`TAP_WINDOW`] segments, older ones deleted, as the stream runs for
+    /// as long as someone watches.
     pub async fn start(
         upstream_url: &str,
         route: PlaybackRoute,
@@ -132,7 +138,7 @@ impl RemuxSession {
             "-hls_time",
             "1",
             "-hls_list_size",
-            "0",
+            if audio_tap { TAP_WINDOW } else { "0" },
             "-hls_segment_type",
             "fmp4",
             "-hls_flags",
@@ -144,34 +150,19 @@ impl RemuxSession {
         .arg(dir_path.join("seg_%05d.m4s"))
         .arg(&master_path);
 
-        if audio_tap {
-            let asr = dir_path.join(ASR_DIR);
-            let chunk = CHUNK_SEC.to_string();
-            cmd.args([
-                "-map",
-                "0:a:0?",
-                "-vn",
-                "-ac",
-                "1",
-                "-ar",
-                "16000",
-                "-c:a",
-                "pcm_s16le",
-                "-f",
-                "segment",
-                "-segment_time",
-                &chunk,
-                "-segment_list_type",
-                "csv",
-                "-segment_list",
-            ])
-            .arg(asr.join(CHUNK_LIST))
-            .arg(asr.join("chunk_%05d.wav"));
-        }
-
         let child = spawn_remux(cmd)?;
-        let mut session = Self { child, dir };
+        let mut session = Self {
+            child,
+            tap: None,
+            dir,
+        };
         session.await_ready(&master_path, startup_timeout).await?;
+        if audio_tap {
+            session.tap = start_tap(&dir_path)
+                .await
+                .map_err(|e| tracing::warn!(error = %e, "remux: audio tap failed to start"))
+                .ok();
+        }
         Ok(session)
     }
 
@@ -211,6 +202,54 @@ impl RemuxSession {
         dir.is_dir().then_some(dir)
     }
 }
+
+/// Start the audio tap on the remux output in `dir`: its playlist names
+/// segments under `local/` (the proxy's path), so `local` points back at
+/// the folder. `-copyts` keeps the output's media timeline (measured: the
+/// first chunk's audio starts at the HLS audio's first timestamp).
+async fn start_tap(dir: &std::path::Path) -> Result<Child, std::io::Error> {
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(".", dir.join("local"))?;
+    let asr = dir.join(ASR_DIR);
+    let mut cmd = Command::new(ffmpeg_bin());
+    cmd.kill_on_drop(true)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .args([
+            "-hide_banner",
+            "-loglevel",
+            "warning",
+            "-copyts",
+            "-live_start_index",
+            "0",
+            "-i",
+        ])
+        .arg(dir.join("master.m3u8"))
+        .args([
+            "-map",
+            "0:a:0",
+            "-vn",
+            "-ac",
+            "1",
+            "-ar",
+            "16000",
+            "-c:a",
+            "pcm_s16le",
+            "-f",
+            "segment",
+            "-segment_time",
+            &CHUNK_SEC.to_string(),
+            "-segment_list_type",
+            "csv",
+            "-segment_list",
+        ])
+        .arg(asr.join(CHUNK_LIST))
+        .arg(asr.join("chunk_%05d.wav"));
+    spawn_remux(cmd)
+}
+
+/// Segments a tapped remux keeps listed (and on disk): a minute.
+pub const TAP_WINDOW: &str = "60";
 
 /// The audio tap's folder inside the remux directory.
 pub const ASR_DIR: &str = "asr";
@@ -366,6 +405,7 @@ mod tests {
         };
         assert!(chunks.len() >= 2, "{chunks:?}");
         // Gapless, about a chunk long each; a chunk's audio ends at its end.
+        // (`session` lives on: the tap reads its output.)
         assert!((chunks[1].start_sec - chunks[0].end_sec).abs() < 0.01);
         let wav_sec = |bytes: u64| (bytes - 44) as f64 / 32_000.0;
         let second = fs::metadata(asr.join(&chunks[1].file)).await.unwrap();
@@ -394,6 +434,41 @@ mod tests {
             let _ = socket.write_all(&body).await;
         });
         url
+    }
+
+    /// A channel without sound still remuxes: only the tap has nothing.
+    #[tokio::test]
+    async fn a_silent_channel_remuxes_with_a_tap() {
+        if Command::new(ffmpeg_bin())
+            .arg("-version")
+            .output()
+            .await
+            .is_err()
+        {
+            eprintln!("ffmpeg not available on PATH; skipping");
+            return;
+        }
+        let src = tempfile::tempdir().unwrap();
+        let input = src.path().join("in.ts");
+        let made = Command::new(ffmpeg_bin())
+            .args(["-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i"])
+            .arg("testsrc=size=320x240:rate=25:duration=4")
+            .args(["-c:v", "libx264", "-preset", "ultrafast", "-g", "25"])
+            .arg(&input)
+            .status()
+            .await
+            .unwrap();
+        assert!(made.success());
+        let url = serve_once(std::fs::read(&input).unwrap()).await;
+        let session = RemuxSession::start(
+            &url,
+            PlaybackRoute::RemuxHls,
+            Duration::from_secs(20),
+            Some("h264"),
+            true,
+        )
+        .await;
+        assert!(session.is_ok(), "{:?}", session.err());
     }
 
     #[tokio::test]

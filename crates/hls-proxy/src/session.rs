@@ -85,9 +85,12 @@ pub(crate) struct Session {
     /// A captioned live channel is listed this far behind its newest segment
     /// (0: not held back).
     pub hold_sec: f64,
-    /// Segments of the live playlist already listed to the receiver: the
-    /// list never shrinks below it.
-    pub listed: usize,
+    /// The last live segment listed to the receiver: the list never goes
+    /// back before it.
+    pub listed: Option<u32>,
+    /// Live segment start times on the stream's timeline, kept as the
+    /// remux's window slides.
+    pub live_starts: crate::captions::LiveStarts,
     /// Upstream URLs this session's manifests named, by opaque id.
     pub resources: crate::resources::ResourceTable,
 }
@@ -248,7 +251,8 @@ impl SessionRegistry {
             vod: None,
             captions: Vec::new(),
             hold_sec: 0.0,
-            listed: 0,
+            listed: None,
+            live_starts: Default::default(),
             resources: crate::resources::ResourceTable::new(),
         }));
         self.sessions.lock().await.insert(token.clone(), session);
@@ -337,7 +341,8 @@ impl SessionRegistry {
             vod: Some(Arc::new(vod)),
             captions: Vec::new(),
             hold_sec: 0.0,
-            listed: 0,
+            listed: None,
+            live_starts: Default::default(),
             resources: crate::resources::ResourceTable::new(),
         }));
         self.sessions.lock().await.insert(token, session);
@@ -378,7 +383,7 @@ impl SessionRegistry {
     }
 
     /// Hold a captioned live channel `hold_sec` behind its newest segment
-    /// (see [`crate::captions::LivePlaylist::held_count`]).
+    /// (see [`crate::captions::LivePlaylist::held_through`]).
     pub async fn set_hold(&self, token: &str, hold_sec: f64) -> bool {
         let Some(session) = self.get(token).await else {
             return false;

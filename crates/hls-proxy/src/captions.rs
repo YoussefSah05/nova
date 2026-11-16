@@ -188,69 +188,101 @@ pub async fn segment_cues(
 
 // -- Live channels ----------------------------------------------------------
 //
-// A live channel on the TV is the local remux's growing fMP4 playlist. Its
-// subtitle rendition mirrors that playlist segment for segment. The TV asks
-// for subtitle segment N as soon as video segment N is listed and never
-// again, so while captions are on the playlist is held back behind the live
-// edge, long enough for N's speech to be transcribed by then.
+// A live channel on the TV is the local remux's playlist: a sliding window
+// of fMP4 segments. Its subtitle rendition mirrors that playlist segment for
+// segment. The TV asks for subtitle segment N as soon as video segment N is
+// listed and never again, so while captions are on the playlist is held back
+// behind the live edge, long enough for N's speech to be transcribed by then.
 
 /// Longest wait for a live subtitle segment: the hold-back should already
 /// have covered the transcription, and a live picture can't wait long.
 pub const LIVE_SEGMENT_WAIT: Duration = Duration::from_secs(4);
-/// A live subtitle segment also carries cues this close outside its span:
-/// segment times count from the playlist's start, not from the stream's
-/// first timestamp (about a second later). A cue in two segments is shown
-/// once.
+/// A live subtitle segment also carries cues this close outside its span
+/// (segment times are kept from the playlist, about a second from the
+/// stream's own). A cue in two segments is shown once.
 const LIVE_SPAN_MARGIN: f64 = 1.5;
+/// Segments listed to a receiver from the start, before any hold applies:
+/// a playlist with none may fail the item rather than be polled again.
+const LIVE_FIRST_LISTED: usize = 3;
+/// Segment start times remembered behind the window.
+const KEPT_STARTS: usize = 600;
+
+/// Tags the playlist carries once, before its segments.
+const HEADER_TAGS: [&str; 7] = [
+    "#EXTM3U",
+    "#EXT-X-VERSION",
+    "#EXT-X-TARGETDURATION",
+    "#EXT-X-MEDIA-SEQUENCE",
+    "#EXT-X-DISCONTINUITY-SEQUENCE",
+    "#EXT-X-INDEPENDENT-SEGMENTS",
+    "#EXT-X-PLAYLIST-TYPE",
+];
 
 /// One segment of the live remux playlist.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LiveSegment {
-    /// The number in its file name (`seg_00012.m4s` is 12).
+    /// The number in its file name (`seg_00012.m4s` is 12): its media
+    /// sequence number.
     pub index: u32,
     pub duration: f64,
-    /// Seconds from the playlist's first segment.
+    /// Seconds from the stream's first segment (see [`LivePlaylist::anchor`]).
     pub start: f64,
-    /// Its `#EXTINF` line and URI line, as listed.
-    lines: [String; 2],
+    /// Its lines as listed: tags (a discontinuity, an init segment),
+    /// `#EXTINF`, URI.
+    lines: Vec<String>,
 }
 
-/// The live remux playlist: its header lines and segments.
+/// The live remux playlist: its header and segments, and whether the stream
+/// has ended.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct LivePlaylist {
     header: Vec<String>,
     pub segments: Vec<LiveSegment>,
+    pub ended: bool,
 }
 
+/// Segment start times seen so far, by index: the window slides, the times
+/// stay.
+pub type LiveStarts = std::collections::BTreeMap<u32, f64>;
+
 impl LivePlaylist {
+    /// The playlist, segment times counted from its first listed segment
+    /// until [`Self::anchor`]ed.
     pub fn parse(text: &str) -> Self {
         let mut playlist = Self::default();
         let mut start = 0.0;
-        let mut pending: Option<(f64, String)> = None;
-        for line in text.lines() {
-            let line = line.trim_end();
-            if let Some(rest) = line.strip_prefix("#EXTINF:") {
-                let duration = rest
-                    .split(',')
-                    .next()
-                    .and_then(|d| d.trim().parse::<f64>().ok())
-                    .unwrap_or(0.0);
-                pending = Some((duration, line.to_string()));
-            } else if line.is_empty() {
-                continue;
+        let mut tags: Vec<String> = Vec::new();
+        for line in text.lines().map(str::trim_end).filter(|l| !l.is_empty()) {
+            if line == "#EXT-X-ENDLIST" {
+                playlist.ended = true;
             } else if line.starts_with('#') {
-                if pending.is_none() && playlist.segments.is_empty() {
+                let header = playlist.segments.is_empty()
+                    && tags.is_empty()
+                    && (HEADER_TAGS
+                        .iter()
+                        .any(|t| line == *t || line.starts_with(&format!("{t}:")))
+                        || (line.starts_with("#EXT-X-MAP:")));
+                if header {
                     playlist.header.push(line.to_string());
+                } else {
+                    tags.push(line.to_string());
                 }
-            } else if let Some((duration, extinf)) = pending.take() {
-                let Some(index) = segment_index(line) else {
+            } else {
+                let duration = tags
+                    .iter()
+                    .find_map(|t| t.strip_prefix("#EXTINF:"))
+                    .and_then(|d| d.split(',').next()?.trim().parse::<f64>().ok());
+                let lines = std::mem::take(&mut tags);
+                let (Some(duration), Some(index)) = (duration, segment_index(line)) else {
                     continue;
                 };
+                let mut lines = lines;
+                lines.push(line.to_string());
                 playlist.segments.push(LiveSegment {
                     index,
                     duration,
                     start,
-                    lines: [extinf, line.to_string()],
+                    lines,
                 });
                 start += duration;
             }
@@ -258,34 +290,78 @@ impl LivePlaylist {
         playlist
     }
 
-    /// How many segments to list with the TV `hold_sec` behind the newest,
-    /// never fewer than `listed` (what the TV has already seen: the list
-    /// pauses rather than shrinks).
-    pub fn held_count(&self, hold_sec: f64, listed: usize) -> usize {
-        let end = self.segments.last().map_or(0.0, |s| s.start + s.duration);
+    /// Put the segment times on the stream's timeline: from a segment whose
+    /// start was seen in an earlier read (the window slides), else from the
+    /// first segment (a new stream's list starts at its beginning). Records
+    /// this read's starts in `known`.
+    pub fn anchor(&mut self, known: &mut LiveStarts) {
+        let offset = self
+            .segments
+            .iter()
+            .find_map(|s| known.get(&s.index).map(|k| k - s.start))
+            .unwrap_or(0.0);
+        for segment in &mut self.segments {
+            segment.start += offset;
+            known.insert(segment.index, segment.start);
+        }
+        while known.len() > KEPT_STARTS {
+            known.pop_first();
+        }
+    }
+
+    /// The last segment to list with the TV `hold_sec` behind the newest:
+    /// never before `listed` (what the TV has seen: the list pauses, it
+    /// doesn't shrink), at least the first few for a new receiver, and
+    /// everything once the stream has ended.
+    pub fn held_through(&self, hold_sec: f64, listed: Option<u32>) -> Option<u32> {
+        let last = self.segments.last()?;
+        if self.ended {
+            return Some(last.index);
+        }
+        let edge = last.start + last.duration;
         let held = self
             .segments
             .iter()
-            .take_while(|s| s.start + s.duration <= end - hold_sec + 1e-6)
-            .count();
-        held.max(listed).min(self.segments.len())
+            .take_while(|s| s.start + s.duration <= edge - hold_sec + 1e-6)
+            .last()
+            .map(|s| s.index);
+        let first = self
+            .segments
+            .get(LIVE_FIRST_LISTED.min(self.segments.len()) - 1)
+            .map(|s| s.index);
+        let floor = listed.or(first);
+        Some(held.max(floor).unwrap_or(last.index).min(last.index))
     }
 
-    /// The playlist with its first `count` segments.
-    pub fn render(&self, count: usize) -> String {
+    fn listed(&self, through: u32) -> impl Iterator<Item = &LiveSegment> {
+        self.segments.iter().filter(move |s| s.index <= through)
+    }
+
+    fn end_tag(&self, through: u32) -> &'static str {
+        let all = self.segments.last().is_none_or(|s| s.index <= through);
+        if self.ended && all {
+            "#EXT-X-ENDLIST\n"
+        } else {
+            ""
+        }
+    }
+
+    /// The playlist through segment `through`.
+    pub fn render(&self, through: u32) -> String {
         let mut out = self.header.join("\n");
         out.push('\n');
-        for segment in self.segments.iter().take(count) {
-            out.push_str(&segment.lines[0]);
-            out.push('\n');
-            out.push_str(&segment.lines[1]);
-            out.push('\n');
+        for segment in self.listed(through) {
+            for line in &segment.lines {
+                out.push_str(line);
+                out.push('\n');
+            }
         }
+        out.push_str(self.end_tag(through));
         out
     }
 
-    /// A subtitle rendition's playlist for the first `count` segments.
-    pub fn subtitles(&self, count: usize, track_id: &str) -> String {
+    /// A subtitle rendition's playlist through segment `through`.
+    pub fn subtitles(&self, through: u32, track_id: &str) -> String {
         let target = self
             .segments
             .iter()
@@ -293,21 +369,21 @@ impl LivePlaylist {
             .max()
             .unwrap_or(1)
             .max(1);
-        let sequence = self
-            .header
-            .iter()
-            .find_map(|l| l.strip_prefix("#EXT-X-MEDIA-SEQUENCE:"))
-            .unwrap_or("0");
+        let sequence = self.segments.first().map_or(0, |s| s.index);
         let mut out = format!(
             "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:{target}\n#EXT-X-MEDIA-SEQUENCE:{sequence}\n"
         );
-        for segment in self.segments.iter().take(count) {
+        for segment in self.listed(through) {
+            if segment.lines.iter().any(|l| l == "#EXT-X-DISCONTINUITY") {
+                out.push_str("#EXT-X-DISCONTINUITY\n");
+            }
             let _ = write!(
                 out,
                 "#EXTINF:{:.3},\n{track_id}/{}.vtt\n",
                 segment.duration, segment.index
             );
         }
+        out.push_str(self.end_tag(through));
         out
     }
 
@@ -484,10 +560,11 @@ mod tests {
         );
     }
 
-    const LIVE: &str = "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:1\n\
+    const LIVE: &str = "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:2\n\
         #EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-INDEPENDENT-SEGMENTS\n#EXT-X-MAP:URI=\"local/init.mp4\"\n\
         #EXTINF:1.000000,\nlocal/seg_00000.m4s\n#EXTINF:1.000000,\nlocal/seg_00001.m4s\n\
-        #EXTINF:2.000000,\nlocal/seg_00002.m4s\n#EXTINF:1.000000,\nlocal/seg_00003.m4s\n";
+        #EXTINF:2.000000,\nlocal/seg_00002.m4s\n#EXTINF:1.000000,\nlocal/seg_00003.m4s\n\
+        #EXTINF:1.000000,\nlocal/seg_00004.m4s\n";
 
     #[test]
     fn the_live_playlist_reads_its_segments_and_times() {
@@ -499,7 +576,13 @@ mod tests {
             .collect();
         assert_eq!(
             times,
-            [(0, 0.0, 1.0), (1, 1.0, 1.0), (2, 2.0, 2.0), (3, 4.0, 1.0)]
+            [
+                (0, 0.0, 1.0),
+                (1, 1.0, 1.0),
+                (2, 2.0, 2.0),
+                (3, 4.0, 1.0),
+                (4, 5.0, 1.0)
+            ]
         );
         // Rendered whole, it is what the remux wrote.
         assert_eq!(live.render(4), LIVE);
@@ -510,20 +593,61 @@ mod tests {
     #[test]
     fn the_hold_back_pauses_the_list_and_never_shrinks_it() {
         let live = LivePlaylist::parse(LIVE);
-        // The newest segment ends at 5 s: 2 s behind lists those ending by 3.
-        assert_eq!(live.held_count(2.0, 0), 2);
-        // The TV has seen all four: they stay listed while the delay builds.
-        assert_eq!(live.held_count(2.0, 4), 4);
-        assert_eq!(live.held_count(0.0, 0), 4);
-        assert!(!live.render(2).contains("seg_00002"));
-        assert!(live.render(2).contains("#EXT-X-MAP:URI=\"local/init.mp4\""));
+        // The newest segment ends at 6 s: 2 s behind lists those ending by 4.
+        assert_eq!(live.held_through(2.0, Some(0)), Some(2));
+        // The TV has seen segment 4: it stays listed while the delay builds.
+        assert_eq!(live.held_through(2.0, Some(4)), Some(4));
+        assert_eq!(live.held_through(0.0, None), Some(4));
+        // A new receiver gets the first few at least, never an empty list.
+        assert_eq!(live.held_through(60.0, None), Some(2));
+        assert!(!live.render(1).contains("seg_00002"));
+        assert!(live.render(1).contains("#EXT-X-MAP:URI=\"local/init.mp4\""));
+    }
+
+    #[test]
+    fn segment_times_stay_on_the_stream_as_the_window_slides() {
+        let mut known = LiveStarts::new();
+        let mut first = LivePlaylist::parse(LIVE);
+        first.anchor(&mut known);
+        // Later: segments 0-2 deleted, 5 added.
+        let mut later = LivePlaylist::parse(
+            "#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:3\n#EXTINF:1.0,\nlocal/seg_00003.m4s\n\
+             #EXTINF:1.0,\nlocal/seg_00004.m4s\n#EXTINF:1.0,\nlocal/seg_00005.m4s\n",
+        );
+        later.anchor(&mut known);
+        let starts: Vec<_> = later.segments.iter().map(|s| (s.index, s.start)).collect();
+        assert_eq!(starts, [(3, 4.0), (4, 5.0), (5, 6.0)]);
+        assert_eq!(later.span(5), Some((4.5, 8.5)));
+    }
+
+    #[test]
+    fn an_ended_stream_lists_everything_and_says_so() {
+        let ended = LivePlaylist::parse(&format!(
+            "{LIVE}#EXT-X-DISCONTINUITY\n#EXTINF:1.0,\nlocal/seg_00005.m4s\n#EXT-X-ENDLIST\n"
+        ));
+        assert!(ended.ended);
+        assert_eq!(ended.held_through(10.0, Some(1)), Some(5));
+        let video = ended.render(5);
+        assert!(
+            video.ends_with(
+                "#EXT-X-DISCONTINUITY\n#EXTINF:1.0,\nlocal/seg_00005.m4s\n#EXT-X-ENDLIST\n"
+            ),
+            "{video}"
+        );
+        let subs = ended.subtitles(5, "source");
+        assert!(
+            subs.ends_with("#EXT-X-DISCONTINUITY\n#EXTINF:1.000,\nsource/5.vtt\n#EXT-X-ENDLIST\n"),
+            "{subs}"
+        );
+        // Held short of the end: not ended yet for the receiver.
+        assert!(!ended.render(3).contains("ENDLIST"));
     }
 
     #[test]
     fn a_live_subtitle_playlist_mirrors_the_listed_segments() {
         let live = LivePlaylist::parse(LIVE);
         assert_eq!(
-            live.subtitles(3, "source"),
+            live.subtitles(2, "source"),
             "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:0\n\
              #EXTINF:1.000,\nsource/0.vtt\n#EXTINF:1.000,\nsource/1.vtt\n#EXTINF:2.000,\nsource/2.vtt\n"
         );

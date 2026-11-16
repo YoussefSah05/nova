@@ -3,10 +3,8 @@
 /**
  * The answer to `ai_title_job_submit`.
  */
-export type AiTitleJobAccepted = {
-  jobId: number;
-  /**
-   * The same request was already queued or running: this is that job.
-   */
-  existing: boolean;
-};
+export type AiTitleJobAccepted = { jobId: number, 
+/**
+ * The same request was already queued or running: this is that job.
+ */
+existing: boolean, };
