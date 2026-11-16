@@ -358,6 +358,8 @@ pub fn run() {
             // playback resource (ffmpeg remuxes, caption transcription).
             if let RunEvent::Exit = event {
                 let state = app.state::<state::AppState>();
+                // The TV first: it would play on from its buffer.
+                state.airplay.release_for_exit(app);
                 tauri::async_runtime::block_on(lifecycle::release_for_exit(&state));
             }
         });

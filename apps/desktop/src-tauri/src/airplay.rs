@@ -298,6 +298,7 @@ mod imp {
             // A new item gets the caption choice applied again (its address
             // may be the last one's).
             self.captions.borrow_mut().applied = None;
+            self.allow_external();
             // SAFETY: standard AVFoundation calls on the main thread; all
             // arguments outlive the calls.
             unsafe {
@@ -393,12 +394,29 @@ mod imp {
             self.publish(engine, app);
         }
 
+        /// Stop the TV: no item, and the external playback session ended,
+        /// so the TV leaves Nova's picture rather than holding it (it plays
+        /// on from its own buffer while the session lasts). External playback
+        /// is allowed again when the AirPlay list opens or a title loads.
         fn clear(&self) {
             // SAFETY: main-thread AVPlayer teardown.
             unsafe {
                 let player = self.player();
                 player.pause();
                 player.replaceCurrentItemWithPlayerItem(None);
+                player.setAllowsExternalPlayback(false);
+            }
+            tracing::info!("airplay: TV released");
+        }
+
+        /// Let the player use the chosen AirPlay route again.
+        fn allow_external(&self) {
+            // SAFETY: main-thread AVPlayer setter.
+            unsafe {
+                let player = self.player();
+                if !player.allowsExternalPlayback() {
+                    player.setAllowsExternalPlayback(true);
+                }
             }
         }
 
@@ -463,6 +481,7 @@ mod imp {
         /// window-relative). False when the picker's button wasn't found; the
         /// picker is then left visible over `rect` to be clicked directly.
         fn open_picker(&self, rect: VideoRect) -> bool {
+            self.allow_external();
             let picker = self.picker();
             let view: &NSView = picker;
             let host = self.host_view();
@@ -1085,6 +1104,19 @@ mod imp {
         with_main(engine, app, |inner| inner.clear());
     }
 
+    /// Stop the TV while the app quits. On the main thread (the app's exit
+    /// event) it runs at once: a queued call would never run.
+    pub fn release_for_exit(engine: &Arc<AirPlayEngine>, app: &AppHandle) {
+        if MainThreadMarker::new().is_none() {
+            return disengage(engine, app);
+        }
+        if let Ok(guard) = engine.inner.lock() {
+            if let Some(inner) = guard.as_ref() {
+                inner.clear();
+            }
+        }
+    }
+
     /// Seek, then publish the target at once.
     pub fn seek_absolute(engine: &Arc<AirPlayEngine>, app: &AppHandle, position_sec: f64) {
         let (engine2, app2) = (engine.clone(), app.clone());
@@ -1159,6 +1191,12 @@ impl AirPlayEngine {
     pub fn disengage(self: &Arc<Self>, _app: &tauri::AppHandle) {
         #[cfg(target_os = "macos")]
         imp::disengage(self, _app);
+    }
+
+    /// Stop the TV as the app quits (call from the exit event).
+    pub fn release_for_exit(self: &Arc<Self>, _app: &tauri::AppHandle) {
+        #[cfg(target_os = "macos")]
+        imp::release_for_exit(self, _app);
     }
 
     pub fn seek_absolute(self: &Arc<Self>, _app: &tauri::AppHandle, _position_sec: f64) {
