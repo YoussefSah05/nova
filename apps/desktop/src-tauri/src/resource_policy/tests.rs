@@ -453,6 +453,61 @@ async fn low_resource_budget_admits_one_job_and_cancelled_waiters_leave_no_state
 }
 
 #[tokio::test]
+async fn a_slot_yielding_to_peers_gives_way_to_an_equal_job_but_not_a_lower_one() {
+    let controller = Arc::new(AdmissionController::new(ResourceBudget::LOW_RESOURCE));
+    let cancel = RuntimeCancellation::default();
+    let mut slot = controller
+        .acquire_job_slot(WorkClass::Explicit, &cancel)
+        .await
+        .unwrap()
+        .yielding_to_peers();
+
+    let lower_controller = Arc::clone(&controller);
+    let lower = tokio::spawn(async move {
+        lower_controller
+            .acquire_job_slot(WorkClass::Metadata, &RuntimeCancellation::default())
+            .await
+    });
+    until(&controller, |s| s.queued_jobs == 1).await;
+    assert!(!slot.must_yield(), "a lower class still waits");
+
+    let (peer_started, peer_running) = tokio::sync::oneshot::channel();
+    let (finish_peer, peer_finish) = tokio::sync::oneshot::channel::<()>();
+    let peer_controller = Arc::clone(&controller);
+    let peer = tokio::spawn(async move {
+        let slot = peer_controller
+            .acquire_job_slot(WorkClass::Explicit, &RuntimeCancellation::default())
+            .await
+            .unwrap();
+        peer_started.send(()).unwrap();
+        peer_finish.await.unwrap();
+        drop(slot);
+    });
+    until(&controller, |s| s.queued_jobs == 2).await;
+    assert!(slot.must_yield(), "an equal class takes the slot");
+    let resumed = tokio::spawn(async move {
+        slot.checkpoint(&RuntimeCancellation::default())
+            .await
+            .map(|_| slot)
+    });
+    tokio::time::timeout(DEADLINE, peer_running)
+        .await
+        .unwrap()
+        .unwrap();
+    finish_peer.send(()).unwrap();
+    peer.await.unwrap();
+    // The long job gets its slot back before the lower class.
+    let slot = tokio::time::timeout(DEADLINE, resumed)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert!(!lower.is_finished());
+    drop(slot);
+    drop(lower.await.unwrap().unwrap());
+}
+
+#[tokio::test]
 async fn checkpoint_yields_only_to_higher_priority_or_playback() {
     let controller = Arc::new(AdmissionController::new(ResourceBudget::LOW_RESOURCE));
     let cancel = RuntimeCancellation::default();

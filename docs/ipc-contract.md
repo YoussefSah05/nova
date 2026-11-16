@@ -104,6 +104,9 @@ TypeScript bindings are generated from Rust types via `ts-rs` and placed in `app
 | `download_caption_timing_models` | `{}` | `void` (streams `model:download:progress`; installs the pinned forced aligner and VAD the same way) | ADR 0014 |
 | `ai_job_submit` | `{ profileId, sessionId, services: AiService[], targetLang?: string, output: Channel<AiJobEvent> }` | `AiJobAccepted` (`jobId`) | E1 |
 | `ai_job_cancel` | `{ jobId }` | `void` | E1 |
+| `ai_title_job_submit` | `{ profileId, mediaKind: 'vod'\|'episode', mediaId, audioTrackIndex?, trackLang?, services: AiService[], targetLang? }` | `AiTitleJobAccepted` (`jobId`, `existing`: the same request was already queued or running) | E3 |
+| `ai_title_job_cancel` | `{ profileId, jobId }` | `boolean`: `false` when the job had already finished | E3 |
+| `ai_title_jobs_list` | `{ profileId }` | `AiTitleJob[]`, the 50 most recent, newest first | E3 |
 | `set_caption_playhead` | `{ sec: number }` | `void` | 6 |
 | `stop_caption_session` | `{}` | `void` | 6 |
 | `start_seek_thumbnails` | `{ sessionId, profileId, mediaKind, mediaId, durationSec }` | `void` (streams `player:thumbnail`; replaces any running set; live and items under 60 s are ignored) | P2b |
@@ -293,6 +296,7 @@ Event names use colon namespaces because Tauri rejects dots in event names.
 | `artwork:channel-logos` | `{ stage: 'downloading'\|'matching'\|'complete'\|'failed', sourceId?, matched, candidates, done, error? }` | artwork v1 |
 | `transcription:cues` | `{ sessionId, mediaKind, mediaId, transcriptId, language, cues: [{segmentId,start,end,text}] }` (committed, incremental, absolute times) | 6/M18 |
 | `transcription:status` | Generated `CaptionStatusEvent`: `{ sessionId, mediaKind, mediaId, state: 'preparing'\|'streaming'\|'complete'\|'failed', phase: string\|null, coveredSec: number\|null, error: string\|null }`; phase reports preparation/extraction/model waiting/recognition, null clears active work | 6 / Model controls |
+| `ai:title:progress` | Generated `AiTitleJob`: `{ jobId, profileId, mediaKind, mediaId, audioTrack, services, targetLang, state: 'queued'\|'running'\|'waiting'\|'done'\|'failed'\|'cancelled', stage: 'transcribe'\|'translate'\|null, coveredSec, durationSec, translatedLines, totalLines, error }`; sent on every state or stage change and at most every 2 s while running | E3 |
 | `model:download:progress` | `{ artifact: 'weights'\|'coreml'\|<translation model id>, downloadedBytes, totalBytes? }` (translation totals span all models being installed) | 6, M18 |
 | `translation:progress` | `{ job_id: number, pct: number }` | 7 |
 | `translation:complete` | `{ job_id: number, transcript_id: number, target_lang: string }` | 7 |
@@ -642,6 +646,33 @@ invalid tags fall back to `en-US`.
   a title match.
 - It replaces `semantic_search_catalog` in the browse search and the Command
   palette. `semantic_search_catalog` still exists but is unused by the UI.
+
+## Whole-title AI jobs (E3, 2026-11-16)
+
+Contract: `docs/implementation/e3-whole-title-jobs.md`.
+
+- `ai_title_job_submit` queues a background job that transcribes a whole movie or
+  episode and, with `translate`, translates every line into `targetLang` (en, fr or ar;
+  `translate` implies `transcribe`). Live channels are `InvalidInput`. An identical
+  request (same title, track, services and target, regardless of order or region
+  subtag) returns the queued or running job with `existing: true`.
+- Jobs are rows of the profile's `jobs` table (kind `ai_title`) and run one at a time
+  per profile. A job the app quit in the middle of is requeued the next time the
+  profile opens. It resumes from what is stored: the transcript's covered windows and
+  the translation cache. A complete transcript is reused without running the model.
+- The player always has priority. Opening the player (or a title page's prepared
+  captions) on the title a job is transcribing stops that job's current window. The job
+  waits until the player closes, then carries on from the stored coverage, so no line is
+  stored twice. Model work runs at `explicit` priority, after the player's `realtime`
+  work on each lane. The job's slot is released between windows to any waiting job
+  of the same or higher class (an import never waits for a whole film).
+- The job never downloads a model. Without the speech model it fails with
+  "Download the speech model first".
+- `ai_title_job_cancel` removes a queued job, or stops a running one at its next window
+  or batch; it is listed as `cancelled`. What it produced stays cached.
+- `ai_title_jobs_list` reports stored jobs with their state; running jobs carry live
+  progress (`stage`, `coveredSec`, `durationSec`, `translatedLines`, `totalLines`). A
+  job left `running` by a quit is listed as `queued`.
 
 ## Detail audio languages
 

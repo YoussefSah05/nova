@@ -8,6 +8,45 @@
 
 ## Bootstrap reconciliation — 2026-09-28
 
+### Whole-title AI jobs (E3a: backend and API) — 2026-11-16
+
+Contract and as-built notes: [`implementation/e3-whole-title-jobs.md`](implementation/e3-whole-title-jobs.md).
+
+- **Background jobs for a whole movie or episode.**
+  - `ai_title_job_submit` transcribes the whole title and can translate every line.
+  - It shares the transcript and translation caches with the player: watching a prepared
+    title shows its captions and translations at once.
+  - Live channels are not covered.
+- **Durable, resumable.**
+  - A job is a `jobs` row (kind `ai_title`) on the profile's governed queue. No new table:
+    the existing rows already hold lifecycle, error and recovery after a crash.
+  - A job left running by a quit is requeued when the profile next opens and resumes from
+    the stored coverage and translation cache.
+  - Identical requests coalesce.
+- **The caption session loop, in title mode.** No second ASR pipeline:
+  - no playhead, so it fills gaps to the end;
+  - no player events;
+  - `explicit` model priority;
+  - never downloads a model;
+  - releases its job slot between windows.
+- **One writer per transcript** (`ai_engine::transcript_writer`).
+  - The player pre-empts a title job of the same title and holds the transcript while it
+    plays. The job then resumes from the stored coverage, so no line is stored twice.
+  - Before this, the only guarantee was "one caption session at a time".
+- **Whole-title translation** through `translate_lines` at `explicit` priority, in
+  batches of 8, with checkpoints, backoff and a bounded failure count.
+- **Job slots can yield to peers** (`JobSlot::yielding_to_peers`). An import no longer
+  waits for a film to be transcribed on the one-slot (low-resource) budget.
+- **API:** `ai_title_job_submit`, `ai_title_job_cancel` and `ai_title_jobs_list`; the
+  `ai:title:progress` event.
+- **Validation:**
+  - `cargo test --workspace` (914 passed); 22 new tests;
+  - clippy, `tsc`, ESLint and Vitest (419) pass.
+- **Not done here:**
+  - the UI entry (E3b);
+  - the manual 90-minute run with quit and resume in the app;
+  - the `waiting` state for pre-empted runs.
+
 ### AI scheduler (E2) — 2026-11-16
 
 Contract and as-built notes: [`implementation/e2-scheduler.md`](implementation/e2-scheduler.md).

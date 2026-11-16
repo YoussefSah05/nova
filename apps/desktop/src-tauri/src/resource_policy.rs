@@ -419,6 +419,7 @@ impl AdmissionController {
             controller: Arc::clone(self),
             class,
             permit: Some(permit),
+            yields_to_peers: false,
         })
     }
 
@@ -484,16 +485,18 @@ impl AdmissionController {
         }
     }
 
-    fn job_slot_must_yield(&self, class: WorkClass) -> bool {
+    fn job_slot_must_yield(&self, class: WorkClass, yields_to_peers: bool) -> bool {
         let state = lock(&self.state);
         if !admissible(state.playback_sessions, state.pressure, class) {
             return true;
         }
         let full = state.active_in(Lane::Job) >= state.budget.capacity(Lane::Job);
-        full && state
-            .waiters
-            .iter()
-            .any(|w| w.lane == Lane::Job && state.eligible(w) && w.class.rank() > class.rank())
+        full && state.waiters.iter().any(|w| {
+            w.lane == Lane::Job
+                && state.eligible(w)
+                && (w.class.rank() > class.rank()
+                    || (yields_to_peers && w.class.rank() == class.rank()))
+        })
     }
 
     pub fn snapshot(&self) -> AdmissionSnapshot {
@@ -524,6 +527,7 @@ pub struct JobSlot {
     controller: Arc<AdmissionController>,
     class: WorkClass,
     permit: Option<AdmissionPermit>,
+    yields_to_peers: bool,
 }
 
 impl JobSlot {
@@ -531,11 +535,22 @@ impl JobSlot {
         self.class
     }
 
+    /// Also give the slot up at checkpoints to waiting jobs of the *same*
+    /// class. For jobs that run for an hour (a whole title): with one job
+    /// slot, an import must not wait for a whole film to be transcribed.
+    pub fn yielding_to_peers(mut self) -> Self {
+        self.yields_to_peers = true;
+        self
+    }
+
     /// Whether the next [`checkpoint`](Self::checkpoint) will release the slot:
     /// playback suspends this class, or higher-priority work is waiting while
     /// every slot is busy.
     pub fn must_yield(&self) -> bool {
-        self.permit.is_none() || self.controller.job_slot_must_yield(self.class)
+        self.permit.is_none()
+            || self
+                .controller
+                .job_slot_must_yield(self.class, self.yields_to_peers)
     }
 
     /// Cooperative preemption point. Call only between bounded units while no

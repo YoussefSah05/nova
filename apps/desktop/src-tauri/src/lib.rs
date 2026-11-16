@@ -282,6 +282,9 @@ pub fn run() {
             commands::thumbnails::stop_seek_thumbnails,
             commands::ai_jobs::ai_job_submit,
             commands::ai_jobs::ai_job_cancel,
+            commands::ai_jobs::ai_title_job_submit,
+            commands::ai_jobs::ai_title_job_cancel,
+            commands::ai_jobs::ai_title_jobs_list,
             commands::translation::download_translation_models,
             commands::translation::download_caption_timing_models,
             // Phase 8 — Search (transcript companion panel + dialogue FTS)

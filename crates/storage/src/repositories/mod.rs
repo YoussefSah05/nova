@@ -43,7 +43,7 @@ pub use external_matches::{
     ExternalMatch, ExternalMatchRepository, ExternalMatchWrite, MatchMethod, MatchPriority,
     MatchedMetadata, MovieMatchWork, TMDB_MOVIE,
 };
-pub use jobs::{Job, JobRepository};
+pub use jobs::{Job, JobRecord, JobRepository};
 pub use library_history::{LibraryHistoryItem, LibraryHistoryRepository};
 pub use models::{
     ExternalLibraryRecord, ExternalRegisteredModel, ModelRepository, RegisteredModel,

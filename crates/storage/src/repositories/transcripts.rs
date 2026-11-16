@@ -391,6 +391,17 @@ impl<'a> TranscriptRepository<'a> {
         Ok(())
     }
 
+    /// Whether the whole title is transcribed (its coverage reached the end).
+    pub async fn is_complete(&self, transcript_id: i64) -> Result<bool, StorageError> {
+        let complete = sqlx::query_scalar!(
+            r#"SELECT complete as "complete!: bool" FROM transcripts WHERE id = ?"#,
+            transcript_id
+        )
+        .fetch_optional(self.pool)
+        .await?;
+        Ok(complete.unwrap_or(false))
+    }
+
     /// The cached transcript for a specific audio track, if any. Resolves by the
     /// stable `content_key` first (survives a media re-import) and falls back to
     /// `(media_kind, media_id)` for rows written before content keys existed.

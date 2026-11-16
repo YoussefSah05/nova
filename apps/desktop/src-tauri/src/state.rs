@@ -8,6 +8,7 @@ use std::{
 };
 use tokio::sync::{Mutex, RwLock};
 
+use crate::ai_engine::transcript_writer::TranscriptWriters;
 use crate::ai_engine::AiJobs;
 use crate::airplay::AirPlayEngine;
 use crate::caption_session::CaptionSessionManager;
@@ -54,6 +55,8 @@ pub struct AppState {
     pub seek_thumbnails: Arc<SeekThumbnailManager>,
     /// Service-level AI jobs built on the caption session (translation).
     pub ai_jobs: AiJobs,
+    /// One writer per transcript, shared by player sessions and title jobs.
+    pub transcript_writers: Arc<TranscriptWriters>,
     /// Owns lazily loaded AI backends and prevents unload during active use.
     pub model_runtime: Arc<ModelRuntimeManager>,
     /// Playback policy of the native session: resume, progress, completion,
@@ -88,6 +91,7 @@ impl AppState {
             caption_sessions: Arc::new(CaptionSessionManager::new()),
             seek_thumbnails: Arc::new(SeekThumbnailManager::new()),
             ai_jobs: AiJobs::new(),
+            transcript_writers: Arc::new(TranscriptWriters::new()),
             model_runtime: Arc::new(ModelRuntimeManager::new(pool)),
             mpv_activity: Mutex::new(None),
             stream_activity: Mutex::new(HashMap::new()),
@@ -137,11 +141,16 @@ impl AppState {
         if let Some(existing) = jobs.get(profile_id) {
             return Arc::clone(existing);
         }
+        let app_data = tauri::Manager::path(&app)
+            .app_data_dir()
+            .unwrap_or_default();
         let worker = Arc::new(DesktopJobs::new(
             profile_id,
             pool,
             app,
             Arc::clone(&self.model_runtime),
+            Arc::clone(&self.transcript_writers),
+            app_data,
         ));
         // First creation in this process: no worker for this profile has run
         // yet, so any `running` row was interrupted by a previous process.

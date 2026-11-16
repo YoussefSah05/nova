@@ -15,6 +15,7 @@
 //! Cues render through the React `CaptionOverlay`, not mpv's native renderer.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use nova_transcribe::{default_model, ensure_model, ModelDownloadProgress};
 use serde::Serialize;
@@ -178,6 +179,8 @@ async fn start_ctx(
         runtime: state.model_runtime.clone(),
         transcripts_dir: transcripts_dir(app)?,
         ident: SessionIdent::default(),
+        writers: Arc::clone(&state.transcript_writers),
+        title: None,
     })
 }
 

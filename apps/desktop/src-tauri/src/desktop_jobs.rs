@@ -17,6 +17,8 @@ use nova_storage::{Job, SourceRepository};
 use sqlx::SqlitePool;
 use tauri::{AppHandle, Emitter};
 
+use crate::ai_engine::title_job::{self, AiTitleJob, AppTitleWork, TitleJobHandler, TitleLive};
+use crate::ai_engine::transcript_writer::TranscriptWriters;
 use crate::commands::{enrich, epg, run_source_import, ImportMode};
 use crate::model_runtime::{ModelRuntimeManager, RuntimeCancellation};
 use crate::resource_policy::{AdmissionController, JobSlot, WorkClass};
@@ -205,6 +207,10 @@ pub struct DesktopJobs {
     epg: Arc<JobQueue>,
     enrichment: Arc<JobQueue>,
     control: Arc<JobControl>,
+    /// Whole-title AI jobs (transcribe, translate) and their live progress.
+    titles: Arc<JobQueue>,
+    title_live: Arc<TitleLive>,
+    profile_id: String,
 }
 
 impl DesktopJobs {
@@ -213,8 +219,32 @@ impl DesktopJobs {
         pool: Arc<SqlitePool>,
         app: AppHandle,
         runtime: Arc<ModelRuntimeManager>,
+        writers: Arc<TranscriptWriters>,
+        app_data: std::path::PathBuf,
     ) -> Self {
         let admission = runtime.resource_admission();
+        let title_live = Arc::new(TitleLive::default());
+        let title_events = app.clone();
+        let titles = Arc::new(JobQueue::new(
+            Arc::clone(&pool),
+            title_job::KIND,
+            Arc::new(TitleJobHandler {
+                profile_id: profile_id.to_string(),
+                admission: Arc::clone(&admission),
+                live: Arc::clone(&title_live),
+                work: Arc::new(AppTitleWork {
+                    app: app.clone(),
+                    profile_id: profile_id.to_string(),
+                    pool: Arc::clone(&pool),
+                    runtime: Arc::clone(&runtime),
+                    writers,
+                    app_data,
+                }),
+                emit: Arc::new(move |job: &AiTitleJob| {
+                    let _ = title_events.emit("ai:title:progress", job);
+                }),
+            }),
+        ));
         let control = Arc::new(JobControl::default());
         let epg = Arc::new(JobQueue::new(
             Arc::clone(&pool),
@@ -274,14 +304,40 @@ impl DesktopJobs {
             epg,
             enrichment,
             control,
+            titles,
+            title_live,
+            profile_id: profile_id.to_string(),
         }
+    }
+
+    /// Queue a whole-title job, or return the one already queued or running
+    /// for the same request. Returns its id and whether it already existed.
+    pub async fn submit_title(
+        &self,
+        request: title_job::TitleRequest,
+    ) -> Result<(i64, bool), String> {
+        title_job::submit(&self.pool, &self.titles, request).await
+    }
+
+    pub async fn cancel_title(&self, job_id: i64) -> Result<bool, String> {
+        title_job::cancel(&self.pool, &self.title_live, job_id).await
+    }
+
+    pub async fn list_titles(&self) -> Result<Vec<AiTitleJob>, String> {
+        title_job::list(&self.pool, &self.title_live, &self.profile_id).await
     }
 
     /// Requeue work an interrupted process left `running`. Called once when
     /// the profile's workers are created, before any queue is kicked. Append
     /// imports stay idempotent through the source's commit stamp.
     pub async fn recover_interrupted(&self) {
-        for queue in [&self.imports, &self.scheduled, &self.epg, &self.enrichment] {
+        for queue in [
+            &self.imports,
+            &self.scheduled,
+            &self.epg,
+            &self.enrichment,
+            &self.titles,
+        ] {
             if let Err(error) = queue.recover_interrupted().await {
                 tracing::warn!(%error, "could not requeue interrupted jobs");
             }
@@ -293,6 +349,7 @@ impl DesktopJobs {
         self.scheduled.kick();
         self.epg.kick();
         self.enrichment.kick();
+        self.titles.kick();
     }
 
     /// Queue an automatic refresh for every playlist that is due one. Called

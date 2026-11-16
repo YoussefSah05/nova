@@ -17,9 +17,74 @@ pub struct Job {
     pub created_at: i64,
 }
 
+/// A job row with its outcome, for listing a kind's recent jobs.
+#[derive(Debug, Clone)]
+pub struct JobRecord {
+    pub id: i64,
+    pub payload: String,
+    pub state: String,
+    pub last_error: Option<String>,
+    pub created_at: i64,
+    pub finished_at: Option<i64>,
+}
+
 impl<'a> JobRepository<'a> {
     pub fn new(pool: &'a SqlitePool) -> Self {
         Self { pool }
+    }
+
+    /// The oldest queued or running job of `kind` for `payload`.
+    pub async fn active_id(&self, kind: &str, payload: &str) -> Result<Option<i64>, StorageError> {
+        Ok(sqlx::query_scalar!(
+            r#"SELECT id as "id!: i64" FROM jobs
+               WHERE state IN ('queued', 'running') AND kind = ? AND payload = ?
+               ORDER BY id ASC LIMIT 1"#,
+            kind,
+            payload,
+        )
+        .fetch_optional(self.pool)
+        .await?)
+    }
+
+    /// The `limit` most recent jobs of `kind`, newest first.
+    pub async fn list_recent(
+        &self,
+        kind: &str,
+        limit: i64,
+    ) -> Result<Vec<JobRecord>, StorageError> {
+        let rows = sqlx::query!(
+            r#"SELECT id as "id!: i64", payload, state, last_error,
+                      created_at as "created_at!: i64", finished_at
+               FROM jobs WHERE kind = ?
+               ORDER BY id DESC LIMIT ?"#,
+            kind,
+            limit,
+        )
+        .fetch_all(self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|r| JobRecord {
+                id: r.id,
+                payload: r.payload,
+                state: r.state,
+                last_error: r.last_error,
+                created_at: r.created_at,
+                finished_at: r.finished_at,
+            })
+            .collect())
+    }
+
+    /// Remove job `id` of `kind` if it has not started. Returns rows removed.
+    pub async fn delete_queued_id(&self, kind: &str, id: i64) -> Result<u64, StorageError> {
+        let result = sqlx::query!(
+            "DELETE FROM jobs WHERE state = 'queued' AND kind = ? AND id = ?",
+            kind,
+            id,
+        )
+        .execute(self.pool)
+        .await?;
+        Ok(result.rows_affected())
     }
 
     pub async fn enqueue(
