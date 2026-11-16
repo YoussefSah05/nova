@@ -461,3 +461,33 @@ Not established from documentation:
   (`cast link claimed by its receiver`), so the TV now fetches the stream from the Mac.
 
 [AVRoutePickerView]: https://developer.apple.com/documentation/avkit/avroutepickerview
+
+## AirPlay hand-off timing — 2026-11-16
+
+- **Problem found on a device:** the TV switched to AirPlay, but the film never played.
+- **Why:**
+  - Nova handed back to the Mac if `externalPlaybackActive` hadn't come within 6 s of the picker
+    closing.
+  - The Mac's AVPlayer reads the start of the title first (byte-range requests from the Mac's own
+    address), and the Apple TV takes over afterwards.
+  - On the Apple TV this took 6.04 s and 6.2 s. The timer won, so the link closed 2 ms after the
+    TV started streaming.
+  - Apple's documentation doesn't describe this hand-off; the timings come from the logs.
+- **Fix:**
+  - The engine reports `playingLocally`: the item is ready and playing, but not on an external
+    route. That only happens when no device took the title (the picker was dismissed or the Mac
+    picked), so two polls of it in a row (about 1.6 s) hand back to the Mac.
+  - The timeout is now a 20 s backstop.
+  - An AirPlay failure is shown next to the button with AVFoundation's own reason (the item
+    error, its failure reason and code), and the Mac plays again. Before, the TV sat on an empty
+    AirPlay screen.
+- **Diagnostics kept:**
+  - The engine logs each change of the route, playback state, wait reason, item status, error
+    and the last error-log entry, with URLs redacted.
+  - The cast listener logs every request: the peer, what was asked (`master.m3u8`, `r/<id>`,
+    `file`) and the status, never the token.
+- **On the device, after the fix:**
+  - The Apple TV claimed the link 6.2 s in, and the engine reported `external=true`.
+  - The TV fetched the film three times (206) over 36 s, until playback was stopped.
+- **Tests:** frontend 434 (3 new: a slow TV takeover is kept, a dismissed picker hands back,
+  failures are shown), desktop 257, proxy 32.

@@ -45,6 +45,9 @@ pub struct AirPlayStatus {
     pub engaged: bool,
     /// An item is loaded in the AVPlayer (engage attempted / in progress).
     pub active: bool,
+    /// The item plays on this Mac, not on a device: no AirPlay route took it
+    /// (the picker was dismissed, or the Mac itself was picked).
+    pub playing_locally: bool,
     pub position_sec: f64,
     pub duration_sec: Option<f64>,
     pub paused: bool,
@@ -230,6 +233,48 @@ mod imp {
             hide_picker(self.picker());
         }
 
+        /// What AVFoundation says about the route and item, for the log:
+        /// route, playback state and why it waits, item status, its error
+        /// and the last error-log entry. No URLs (they carry link tokens).
+        fn diagnose(&self) -> String {
+            // SAFETY: main-thread reads; the dynamic selectors are public
+            // AVPlayer/AVPlayerItem API.
+            unsafe {
+                let player = self.player();
+                let tcs = match player.timeControlStatus() {
+                    AVPlayerTimeControlStatus::Paused => "paused",
+                    AVPlayerTimeControlStatus::Playing => "playing",
+                    _ => "waiting",
+                };
+                let waiting: Option<Retained<NSString>> = msg_send![player, reasonForWaitingToPlay];
+                let mut note = format!(
+                    "external={} player={tcs}",
+                    player.isExternalPlaybackActive()
+                );
+                if let Some(reason) = waiting {
+                    note.push_str(&format!(" waiting_for={reason}"));
+                }
+                match player.currentItem() {
+                    None => note.push_str(" item=none"),
+                    Some(item) => {
+                        let status = match item.status() {
+                            AVPlayerItemStatus::ReadyToPlay => "ready",
+                            AVPlayerItemStatus::Failed => "failed",
+                            _ => "unknown",
+                        };
+                        note.push_str(&format!(" item={status}"));
+                        if let Some(error) = item_error(&item) {
+                            note.push_str(&format!(" error=\"{error}\""));
+                        }
+                        if let Some(entry) = last_error_log(&item) {
+                            note.push_str(&format!(" last_log_error=\"{entry}\""));
+                        }
+                    }
+                }
+                nova_core::redact_urls(&note)
+            }
+        }
+
         fn snapshot(&self) -> AirPlayStatus {
             // SAFETY: main-thread reads of AVPlayer/AVPlayerItem state.
             unsafe {
@@ -243,13 +288,24 @@ mod imp {
                 let tcs = player.timeControlStatus();
                 let paused = tcs == AVPlayerTimeControlStatus::Paused;
 
+                let playing_locally = !engaged
+                    && tcs == AVPlayerTimeControlStatus::Playing
+                    && item
+                        .as_deref()
+                        .is_some_and(|item| item.status() == AVPlayerItemStatus::ReadyToPlay);
+
                 let position_sec = finite_seconds(player.currentTime().seconds());
                 let (duration_sec, error) = match item.as_deref() {
                     Some(item) => {
                         let dur = finite_seconds(item.duration().seconds());
                         let dur = if dur > 0.0 { Some(dur) } else { None };
                         let err = if item.status() == AVPlayerItemStatus::Failed {
-                            Some("AirPlay item failed to load".to_string())
+                            Some(match item_error(item) {
+                                Some(reason) => {
+                                    format!("AirPlay couldn't play this title: {reason}")
+                                }
+                                None => "AirPlay couldn't play this title".to_string(),
+                            })
                         } else {
                             None
                         };
@@ -262,6 +318,7 @@ mod imp {
                     available,
                     engaged,
                     active,
+                    playing_locally,
                     position_sec,
                     duration_sec,
                     paused,
@@ -284,6 +341,40 @@ mod imp {
     /// Convert a CSS-pixel rect (window-relative, y-down from the top-left) into
     /// an NSView frame in the host view's coordinate space. When the host view
     /// is flipped (WKWebView is), CSS y maps directly; otherwise invert.
+    /// The item's error, with the underlying reason when there is one.
+    unsafe fn item_error(item: &AVPlayerItem) -> Option<String> {
+        let error: Option<Retained<AnyObject>> = msg_send![item, error];
+        let error = error?;
+        let description: Retained<NSString> = msg_send![&*error, localizedDescription];
+        let mut text = description.to_string();
+        let reason: Option<Retained<NSString>> = msg_send![&*error, localizedFailureReason];
+        if let Some(reason) = reason {
+            text.push_str(&format!(" ({reason})"));
+        }
+        let code: isize = msg_send![&*error, code];
+        text.push_str(&format!(" [code {code}]"));
+        Some(text)
+    }
+
+    /// The last entry of the item's error log: HTTP status, domain, comment.
+    unsafe fn last_error_log(item: &AVPlayerItem) -> Option<String> {
+        let log: Option<Retained<AnyObject>> = msg_send![item, errorLog];
+        let log = log?;
+        let events: Retained<AnyObject> = msg_send![&*log, events];
+        let count: usize = msg_send![&*events, count];
+        if count == 0 {
+            return None;
+        }
+        let last: Retained<AnyObject> = msg_send![&*events, lastObject];
+        let status: isize = msg_send![&*last, errorStatusCode];
+        let domain: Retained<NSString> = msg_send![&*last, errorDomain];
+        let comment: Option<Retained<NSString>> = msg_send![&*last, errorComment];
+        Some(match comment {
+            Some(comment) => format!("{domain} {status}: {comment}"),
+            None => format!("{domain} {status}"),
+        })
+    }
+
     fn hide_picker(picker: &AVRoutePickerView) {
         picker.setHidden(true);
         let view: &NSView = picker;
@@ -463,11 +554,14 @@ mod imp {
     /// Emit `airplay:status` periodically. Stays quiet while nothing is
     /// reachable and nothing is loaded, so an idle app doesn't spam events.
     fn spawn_status_loop(engine: Arc<AirPlayEngine>, app: AppHandle) {
+        // The last state logged, so the log shows each change once.
+        let logged = Arc::new(std::sync::Mutex::new(String::new()));
         tauri::async_runtime::spawn(async move {
             loop {
                 tokio::time::sleep(Duration::from_millis(800)).await;
                 let engine = engine.clone();
                 let app2 = app.clone();
+                let logged = logged.clone();
                 let res = app.run_on_main_thread(move || {
                     let Ok(guard) = engine.inner.lock() else {
                         return;
@@ -476,6 +570,15 @@ mod imp {
                         return;
                     };
                     let status = inner.snapshot();
+                    if status.active || status.engaged {
+                        let note = inner.diagnose();
+                        if let Ok(mut last) = logged.lock() {
+                            if *last != note {
+                                tracing::info!("airplay: {note}");
+                                *last = note;
+                            }
+                        }
+                    }
                     // Skip emitting when fully idle (no route, nothing loaded)
                     // to avoid a steady event drip on the home screen.
                     if !status.available && !status.active {

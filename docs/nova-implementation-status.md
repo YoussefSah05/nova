@@ -20,8 +20,10 @@ Details: [`implementation/casting.md`](implementation/casting.md).
   - a new title stays on the same Apple TV.
 - **Removed:** the loopback AirPlay URL and the unused `airplay_status` and
   `airplay_set_volume` commands.
-- **Not verified on a device yet.**
-- **Open:** AirPlay progress writing and error display.
+- **Verified on an Apple TV (2026-11-16):** a film streamed from the LAN link.
+  - The first hand-off fix replaced a 6 s cutoff that ended the cast just as the TV took over.
+  - Errors now show next to the AirPlay button.
+- **Open:** writing watch progress during AirPlay.
 
 ### Google Cast in the player (casting C2b) — 2026-11-16
 

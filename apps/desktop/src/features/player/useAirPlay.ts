@@ -32,6 +32,7 @@ export interface AirPlayStatus {
   available: boolean;
   engaged: boolean;
   active: boolean;
+  playingLocally: boolean;
   positionSec: number;
   durationSec: number | null;
   paused: boolean;
@@ -57,9 +58,14 @@ interface UseAirPlayArgs {
 
 type EngageState = "idle" | "attempting" | "engaged";
 
-/// Time we wait for `status.engaged` after the picker closes before assuming
-/// the user cancelled (or selected a non-AirPlay route) and reverting to mpv.
-const ENGAGE_TIMEOUT_MS = 6_000;
+/// The longest wait for `status.engaged` after the picker closes. The Mac
+/// reads the start of the title before the TV takes over, which took 6 s on
+/// an Apple TV, so this is only a backstop: a dismissed picker shows up
+/// sooner as the (muted) AVPlayer playing on the Mac.
+export const ENGAGE_TIMEOUT_MS = 20_000;
+/// Polls (≈0.8 s apart) of the title playing on the Mac before deciding no
+/// AirPlay device took it.
+const LOCAL_POLLS_TO_GIVE_UP = 2;
 /// How long the native picker stays clickable when it couldn't be opened
 /// from code.
 export const PICKER_FALLBACK_MS = 8_000;
@@ -78,6 +84,7 @@ export function useAirPlay({
   const [engaged, setEngaged] = useState(false);
   const [status, setStatus] = useState<AirPlayStatus | null>(null);
   const [pickerFallback, setPickerFallback] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   // Mutable handoff state kept in refs so the event subscription stays stable.
   const engageRef = useRef<EngageState>("idle");
@@ -86,6 +93,7 @@ export function useAirPlay({
   const prevEngagedRef = useRef(false);
   const resumeRef = useRef<{ position: number; wasPlaying: boolean } | null>(null);
   const attemptTimerRef = useRef<number | null>(null);
+  const localPollsRef = useRef(0);
 
   // Latest prop callbacks, so handlers don't need them in their dep arrays.
   const cbRef = useRef({ getPosition, getPlaying, onEngage, onDisengage });
@@ -134,6 +142,23 @@ export function useAirPlay({
 
       const wasEngaged = prevEngagedRef.current;
       prevEngagedRef.current = s.engaged;
+
+      if (engageRef.current !== "idle" && s.error) {
+        // AVFoundation couldn't play the title (on the Mac or the TV):
+        // say so and play locally again.
+        setError(s.error);
+        void handBackToMpv(s.positionSec);
+        return;
+      }
+
+      // Playing on the Mac while attempting: no device took the title.
+      localPollsRef.current =
+        engageRef.current === "attempting" && s.playingLocally ? localPollsRef.current + 1 : 0;
+      if (localPollsRef.current >= LOCAL_POLLS_TO_GIVE_UP) {
+        localPollsRef.current = 0;
+        void handBackToMpv(0);
+        return;
+      }
 
       if (engageRef.current === "attempting" && s.engaged) {
         // External route activated — complete the handoff (mpv is already
@@ -190,6 +215,7 @@ export function useAirPlay({
 
   const handlePickerClosed = useCallback(async () => {
     if (!enabled || engageRef.current !== "idle") return;
+    setError(null);
     const position = cbRef.current.getPosition();
     resumeRef.current = { position, wasPlaying: cbRef.current.getPlaying() };
     // The Mac stops before AirPlay loads the title: one decoder, one
@@ -278,5 +304,7 @@ export function useAirPlay({
     void handBackToMpv(status?.positionSec ?? 0);
   }, [handBackToMpv, status]);
 
-  return { available, engaged, status, openPicker, stop };
+  const clearError = useCallback(() => setError(null), []);
+
+  return { available, engaged, status, error, clearError, openPicker, stop };
 }

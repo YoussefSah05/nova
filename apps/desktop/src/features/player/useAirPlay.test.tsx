@@ -17,6 +17,7 @@ function status(overrides: Partial<AirPlayStatus> = {}): AirPlayStatus {
     available: true,
     engaged: false,
     active: true,
+    playingLocally: false,
     positionSec: 0,
     durationSec: null,
     paused: false,
@@ -109,12 +110,66 @@ describe("AirPlay lifetime", () => {
       positionSec: 120,
     });
     await act(async () => {
-      vi.advanceTimersByTime(6_000);
+      vi.advanceTimersByTime(20_000);
     });
     expect(onDisengage).toHaveBeenCalledWith(120, true);
     expect(invoke).toHaveBeenCalledWith("airplay_disengage", {
       proxyToken: "air-fixture-session",
     });
+  });
+
+  it("waits for a TV that takes a few seconds to take over", async () => {
+    vi.useFakeTimers();
+    const { result, onDisengage } = setup();
+    await act(async () => {});
+    await act(async () => {
+      emit("airplay:picker-closed");
+    });
+    // The Mac reads the start of the title meanwhile (not playing yet).
+    await act(async () => {
+      vi.advanceTimersByTime(6_500);
+      emit("airplay:status", status({ engaged: true, positionSec: 0 }));
+    });
+    expect(result.current.engaged).toBe(true);
+    expect(onDisengage).not.toHaveBeenCalled();
+    expect(invoke).not.toHaveBeenCalledWith("airplay_disengage", expect.anything());
+  });
+
+  it("plays on the Mac again soon after the picker is dismissed", async () => {
+    const { result, onDisengage } = setup();
+    await act(async () => {});
+    await act(async () => {
+      emit("airplay:picker-closed");
+    });
+    await act(async () => {
+      emit("airplay:status", status({ playingLocally: true, positionSec: 121 }));
+    });
+    expect(onDisengage).not.toHaveBeenCalled();
+    await act(async () => {
+      emit("airplay:status", status({ playingLocally: true, positionSec: 122 }));
+    });
+    expect(onDisengage).toHaveBeenCalledWith(120, true);
+    expect(result.current.engaged).toBe(false);
+  });
+
+  it("says why AirPlay failed and plays on the Mac again", async () => {
+    const { result, onDisengage } = setup();
+    await act(async () => {});
+    await act(async () => {
+      emit("airplay:picker-closed");
+    });
+    await act(async () => {
+      emit(
+        "airplay:status",
+        status({
+          engaged: true,
+          error: "AirPlay couldn't play this title: Cannot Open [code -11829]",
+        })
+      );
+    });
+    expect(result.current.error).toContain("Cannot Open");
+    expect(onDisengage).toHaveBeenCalledWith(120, true);
+    expect(result.current.engaged).toBe(false);
   });
 
   it("keeps the Apple TV when the title changes", async () => {

@@ -2178,7 +2178,12 @@ export function PlayerModal({
             </div>
             {USE_MPV_ENGINE && !airplay.engaged && <CastButton cast={cast} />}
             {USE_MPV_ENGINE && cast.phase === "idle" && (
-              <AirPlayButton engaged={airplay.engaged} onOpen={airplay.openPicker} />
+              <AirPlayButton
+                engaged={airplay.engaged}
+                onOpen={airplay.openPicker}
+                error={airplay.error}
+                onClearError={airplay.clearError}
+              />
             )}
             <button
               ref={companionTriggerRef}
