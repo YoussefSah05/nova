@@ -1,0 +1,97 @@
+# Casting — research and proposed slices
+
+Status: research done 2026-11-16; slices proposed, not started. Plan context:
+[`frontend-plan-2026-11.md`](frontend-plan-2026-11.md) item 2. The stance there holds: **send the
+stream to the receiver**, which decodes the original; macOS screen mirroring is only a fallback
+Nova can point to.
+
+## What exists
+
+- **AirPlay** (`src-tauri/src/airplay.rs`, `useAirPlay.ts`): a second, AVFoundation engine takes
+  over while an AirPlay route is picked. `AVRoutePickerView` sits over the top-right device slot
+  (redesign R2). The Apple TV pulls the proxy URL through AVFoundation.
+- **HLS proxy** (`crates/hls-proxy`):
+  - Every route is scoped to a session token, and nothing a session's manifests didn't name is
+    fetched.
+  - Responses carry `Access-Control-Allow-Origin: *`.
+  - It binds **127.0.0.1 only**.
+- **Remux** (`crates/media/src/remux.rs`): ffmpeg writes fragmented-MP4 HLS. Video is copied, or
+  transcoded to H.264 on the `TranscodeHls` route; audio is always stereo AAC 192 kbit/s.
+- **Caption routes** `/captions/{token}/…` exist as stubs.
+
+## References
+
+| Source | Findings |
+| --- | --- |
+| [Cast supported media](https://developers.google.com/cast/docs/media) | Containers include MP2T and MP4; HLS is supported. Video depends on the device: older Chromecasts take H.264 High up to 4.1 or 4.2 only; Chromecast with Google TV adds HEVC and VP9; Google TV Streamer adds AV1. "HEVC is not supported on Transport Stream containers." Audio: AAC, MP3, Opus and others; AC-3 and E-AC-3 only as passthrough. Captions: WebVTT, TTML, CEA-608/708. **"With adaptive bitrate streaming protocols, you must implement CORS"**, and subtitle files need CORS too. |
+| Cast reference: [`MediaInformation`](https://developers.google.com/cast/docs/reference/caf_receiver/cast.framework.messages.MediaInformation), [`chrome.cast.media`](https://developers.google.com/cast/docs/reference/web_sender/chrome.cast.media) | The Default Media Receiver's app ID is `CC1AD845`. HLS segment formats are given in the LOAD message (`hlsSegmentFormat`, e.g. `fmp4`/`ts_aac`; `hlsVideoSegmentFormat` `fmp4`/`mpeg2_ts`); there is a `LIVE` stream type. |
+| [Cast sender design checklist](https://developers.google.com/cast/docs/design_checklist/sender), [Cast button](https://developers.google.com/cast/docs/design_checklist/cast-button) | The cast button sits top right and shows four states. While casting, the sender offers an expanded controller and a mini controller, leaving the content screen doesn't stop the cast, and there is an easy way back to the controls. |
+| [Apple TN3179: local network privacy](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy) | Introduced on macOS 15. **Outgoing TCP to a LAN address, UDP multicast and all Bonjour browsing need permission; listening for and accepting incoming TCP doesn't.** The app needs `NSLocalNetworkUsageDescription` and `NSBonjourServices` (for each browsed type). Permission is tracked by code signature: unsigned or ad-hoc builds may not keep it reliably. AirPlay itself is exempt. |
+| VLC's Chromecast output (developer list and commits, [design](https://mailman.videolan.org/pipermail/vlc-devel/2015-October/104805.html), ["don't transcode supported codecs"](https://mailman.videolan.org/pipermail/vlc-commits/2017-February/039669.html)) | Community and developer material, not documentation. VLC serves the stream itself over HTTP (live Matroska at first; an HLS pipeline later), and it remuxes when the receiver can decode, transcoding to H.264 otherwise. Users report quality problems when transcoding. |
+| DLNA/UPnP TVs (forum reports: [Jellyfin](https://forum.jellyfin.org/t-solved-getting-dlna-to-work-on-samsung-8-series-tv), [MythTV](https://lists.mythtv.org/pipermail/mythtv-users/2019-September/401352.html); [Samsung specs](https://developer.samsung.com/smarttv/develop/overview.html)) | HLS through a DLNA renderer is inconsistent, especially on LG; progressive MPEG-TS or MP4 over HTTP is the safer format. Each TV advertises what it accepts (`protocolInfo`), and real hardware has to be tested. |
+| Phone browsers (secondary sources; conflicting on Android) | iOS Safari plays HLS natively, and iOS 17.1+ also has Managed Media Source for hls.js. Android Chrome's native HLS is reported both ways, so detect: native when `canPlayType("application/vnd.apple.mpegurl")`, else hls.js with MSE. |
+| Rust Cast senders: [`rust_cast`](https://lib.rs/crates/rust_cast), [`cast-sender`](https://docs.rs/crate/cast-sender/0.3.0), `oxicast` | The CASTV2 protocol: TLS to port 8009 (devices use self-signed certificates), length-prefixed protobuf `CastMessage` frames with JSON payloads on namespaces (connection, heartbeat, receiver, media). `rust_cast` runs `protoc` at build time. The message is small enough to declare with `prost` derives: **pure Rust, no C++ protobuf beside ONNX Runtime.** |
+
+Not observed: Plex's and YouTube's desktop senders (signed-in apps), and any real receiver yet.
+
+## Findings for Nova
+
+1. **Delivery mostly exists.** The proxy already makes fMP4 HLS with H.264 or copied video and
+   AAC audio, with CORS. That is what the Default Media Receiver and phone browsers play. The
+   missing piece is a **LAN listener** that serves only what was handed to a cast.
+2. **Receiver capability decides remux or transcode.** Copied HEVC works on Google TV but not on
+   older Chromecasts, and AC-3 audio is already transcoded. The first version asks the device's
+   model and picks H.264 transcoding for HEVC sources on H.264-only receivers.
+3. **Permissions.** Cast discovery (`_googlecast._tcp`) and DLNA's SSDP multicast need the Local
+   Network permission. Serving the stream to the TV doesn't. `Info.plist` needs
+   `_googlecast._tcp` added. Nova isn't signed yet (M30), so the permission may not persist in dev
+   builds; that is a known limit until signing.
+4. **One upstream connection.** The receiver pulls through Nova, so a provider that allows one
+   connection sees one. The Mac stops its own playback while casting, as AirPlay does now.
+
+## Proposed slices (each with its own contract, tests and review)
+
+1. **C1 — LAN cast delivery** (backend):
+   - a second proxy listener on the LAN address, open only while a cast is active;
+   - fresh unguessable per-cast tokens that map to one existing session;
+   - no provider URLs or credentials reach the receiver, and nothing else is served;
+   - captions as WebVTT through the caption routes;
+   - `Info.plist` entries.
+   Tested with a local HTTP client on the LAN address.
+2. **C2 — Google Cast sender** (backend + frontend):
+   - discovery with mDNS;
+   - a CASTV2 client (TLS, `prost` messages, heartbeat);
+   - Default Media Receiver LOAD with the cast URL, a live or buffered stream type, and caption
+     tracks;
+   - play, pause, seek, volume and stop, with status events.
+   In the player:
+   - a Cast button beside AirPlay in the device slot, with the four checklist states;
+   - a device list;
+   - a "Playing on …" screen whose controls drive the TV, extending the AirPlay overlay;
+   - resume progress written as for local playback;
+   - channel switching that re-loads the receiver.
+3. **C3 — Phone receiver page:**
+   - Nova serves a small player page on the LAN listener and shows a QR code;
+   - the phone plays the cast URL (native HLS, else hls.js);
+   - the page offers play/pause only, and Nova remains the controller.
+4. **C4 — DLNA/UPnP TVs:**
+   - SSDP discovery and the device description;
+   - AVTransport `SetAVTransportURI`/`Play`/`Pause`/`Seek`/`Stop`, with position polling;
+   - progressive MPEG-TS or MP4 according to the TV's `protocolInfo`;
+   - no captions in the first version.
+
+AirPlay improvements (captions, channel switching while engaged) follow C2, reusing its remote
+state.
+
+## Quality targets (to measure on real receivers, not assumed)
+
+- Startup to the first frame on the receiver.
+- End-to-end delay on live channels.
+- Rebuffering on a home network.
+- Source resolution and frame rate kept when remuxing.
+
+## Decisions (2026-11-16)
+
+- Order after C1: Google Cast (C2), phone page (C3), DLNA TVs (C4).
+- The user has a Chromecast or Google TV, an Apple TV or AirPlay TV, a DLNA smart TV, and phones
+  for on-device checks.
