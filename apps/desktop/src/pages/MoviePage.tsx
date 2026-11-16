@@ -35,6 +35,7 @@ import { useLibraryActions } from "@/app/libraryActions";
 import { usePlayback } from "@/app/playback";
 import { useSession } from "@/app/session";
 import { AudioTrackPicker, PlayWithCaptions } from "@/features/browse/detail/PlaybackChoices";
+import { TitlePrepare } from "@/features/browse/detail/TitlePrepare";
 import { useMovieAudioTarget } from "@/features/browse/detail/useAudioLanguages";
 import type { PlaybackLaunchOptions } from "@/features/player/playbackLaunch";
 import type { CaptionPrepareTarget } from "@/features/player/useCaptionPrepare";
@@ -347,6 +348,23 @@ function MovieHero({
             <TrailerButton url={facts?.trailerUrl} />
             {audioPicker}
           </div>
+          <TitlePrepare
+            target={
+              captionTarget
+                ? {
+                    profileId: captionTarget.profileId,
+                    mediaKind: captionTarget.mediaKind,
+                    mediaId: captionTarget.mediaId,
+                    audioTrack:
+                      launchAudioTrack &&
+                      launchAudioTrack.mediaKind === captionTarget.mediaKind &&
+                      launchAudioTrack.mediaId === captionTarget.mediaId
+                        ? { index: launchAudioTrack.index, language: launchAudioTrack.language }
+                        : null,
+                  }
+                : null
+            }
+          />
         </div>
         {versions}
       </div>

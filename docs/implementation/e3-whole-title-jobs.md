@@ -1,6 +1,6 @@
 # E3: whole-title jobs — implementation contract
 
-Date: 2026-11-16. Status: E3a implemented (see **As built**); E3b (UI) next. Part of the local AI engine plan
+Date: 2026-11-16. Status: E3a and E3b implemented (see **As built** and **E3b**); the manual film check is open. Part of the local AI engine plan
 ([ai-engine-plan-2026-11.md](ai-engine-plan-2026-11.md), §3, §6, §7 and §12). Branch:
 `feat/engine-whole-title`, off `main` (E1 and E2 merged).
 
@@ -209,3 +209,38 @@ Where the implementation differs from the contract above:
   - title jobs: 10, including requeue after a quit and cancel between claim and start;
   - peer-yielding job slot: 1.
 - Not yet run: the manual check on a demo film, which needs the app running (see Tests).
+
+## E3b: title page entry (2026-11-16)
+
+**Where:** the movie page, on a row under the hero's actions. It is not added to the
+action row itself, which already holds Play, Watchlist, Favourite, Trailer and Audio.
+
+**What it shows:**
+- **Idle:** a **Prepare captions** menu with Captions only, or Captions plus English,
+  French or Arabic. A footnote says the job runs on this Mac, in the background, and
+  pauses while something plays.
+- **Queued or running:** what the job is doing, then **Cancel**:
+  - "Waiting to start";
+  - "Transcribing · 34 of 92 min", with a progress bar;
+  - "Translating to French · 610 of 1,480 lines", with a progress bar.
+- **Done:** "Captions ready" or "Captions and French translation ready", with the menu
+  still there for another language.
+- **Failed:** "Couldn't prepare captions: <reason>", with the menu to try again.
+- **Cancelled:** nothing; the menu returns.
+
+**How it works:**
+- The job uses the audio track chosen on the page; the default track sends no index.
+- Code:
+  - `useTitleJob` reads `ai_title_jobs_list` once per profile and then applies
+    `ai:title:progress` events to that cache.
+  - `TitlePrepare` is the row.
+  - `titleJobText` holds the wording.
+- Episodes are not wired yet. The hook and component take `mediaKind: 'episode'`, but
+  the episode list has no place for a per-episode row, so this waits for the series page
+  design.
+
+**Checked:**
+- In headless Chrome at 1024×600, 1280×720 and 1920×1080, on a temporary preview page
+  with mocked IPC (deleted after). The running state first showed Cancel before the
+  status; it now comes after.
+- Vitest: 7 new tests, 426 in total; `tsc` and ESLint are clean.

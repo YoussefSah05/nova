@@ -8,6 +8,18 @@
 
 ## Bootstrap reconciliation — 2026-09-28
 
+### Whole-title AI jobs: title page entry (E3b) — 2026-11-16
+
+- The movie page has a **Prepare captions** menu under its actions: captions only, or
+  captions plus an English, French or Arabic translation, for the selected audio track.
+- **Progress:** "Transcribing · 34 of 92 min" or "Translating to French · 610 of 1,480
+  lines", with Cancel.
+- **Result:** "Captions ready" or "Couldn't prepare captions: <reason>".
+- It follows `ai:title:progress`, and shows a job resumed after a restart from
+  `ai_title_jobs_list`.
+- Checked at 1024×600, 1280×720 and 1920×1080; 7 new Vitest tests.
+- **Not done:** episodes, which wait for the series page; the manual run on a real film.
+
 ### Whole-title AI jobs (E3a: backend and API) — 2026-11-16
 
 Contract and as-built notes: [`implementation/e3-whole-title-jobs.md`](implementation/e3-whole-title-jobs.md).
