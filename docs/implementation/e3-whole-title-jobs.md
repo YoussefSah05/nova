@@ -170,13 +170,37 @@ Where the implementation differs from the contract above:
    stage fields as literal unions. Engine types derive TypeScript only in their own
    crate's tests: re-exporting them from the desktop crate wrote them to the wrong
    folder.
-6. **`waiting` is not reported yet.** A run pre-empted by a player, or a slot waiting
+6. **Review fixes:**
+   - **Writer key:** the writer lock is keyed by the stream's content key, as the
+     transcript is, not by catalog entry. Two entries of one stream share a transcript,
+     and with the old key they could both have written to it.
+   - **Slot while pre-empted:** a pre-empted run releases its job slot while it waits
+     for the player (`JobSlot::release`).
+   - **Completion race:** a run that completed just as a player arrived counts as
+     complete.
+   - **Cancel result:** cancelling a claimed job that has not started reports `true`,
+     and it stops on start. These early cancels are kept in a bounded queue, oldest
+     dropped first.
+   - **Player status:** the player shows "Preparing model" while it waits for a job to
+     let go.
+7. **Title jobs pause during playback.** This changes the contract's "`Explicit` is
+   allowed during playback". A title job reads the stream from the provider, and IPTV
+   accounts often allow one or two connections, so a job running beside playback could
+   cut off what the user is watching. It also delays the player's captions on the
+   accelerator lane for up to one window decode. The job slot is now `Background` class:
+   jobs run while nothing plays, and pause at their next window when playback starts.
+   Model work stays `Explicit`. A setting to allow it during playback (for providers
+   with spare connections) is a possible follow-up.
+8. **Known limitation:** a title with no speech creates no transcript, so a new request
+   transcribes it again. This is rare (silent films, music-only items).
+9. **`waiting` is not reported yet.** A run pre-empted by a player, or a slot waiting
    behind other jobs, still shows `running`. The state exists in the type for E5's
    playhead jobs.
 
 ### Validation
 
-- Rust: `cargo test --workspace` 914 passed; clippy (`-D warnings`) clean on the
+- Rust: `cargo test --workspace` 914 passed before the review fixes, and the desktop
+  library tests (274) after them; clippy (`-D warnings`) clean on the
   touched crates; `cargo fmt` clean.
 - TypeScript: `tsc --noEmit`, ESLint and Vitest (419 tests) pass.
 - New tests:

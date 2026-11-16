@@ -19,8 +19,8 @@ use crate::model_runtime::RuntimeCancellation;
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct WriterKey {
     pub profile_id: String,
-    pub media_kind: String,
-    pub media_id: i64,
+    /// The stream's content key (or `kind:id` when it cannot be resolved).
+    pub title: String,
     pub track: i64,
 }
 
@@ -168,8 +168,7 @@ mod tests {
     fn key(media_id: i64) -> WriterKey {
         WriterKey {
             profile_id: "p".into(),
-            media_kind: "movie".into(),
-            media_id,
+            title: format!("title-{media_id}"),
             track: 0,
         }
     }

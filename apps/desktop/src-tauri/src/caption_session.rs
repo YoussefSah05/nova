@@ -155,6 +155,8 @@ struct SessionHandle {
     duration_cs: AtomicU64,
     /// A whole-title run ([`transcribe_title`]): no playhead, no player.
     title: bool,
+    /// The loop reached the end of the title.
+    completed: AtomicBool,
 }
 
 impl SessionHandle {
@@ -182,6 +184,7 @@ impl SessionHandle {
             finished: AtomicBool::new(false),
             duration_cs: AtomicU64::new(duration_cs(ctx.duration_sec)),
             title: ctx.title.is_some(),
+            completed: AtomicBool::new(false),
         }
     }
 
@@ -276,11 +279,20 @@ pub struct StartCtx {
 }
 
 impl StartCtx {
-    fn writer_key(&self) -> WriterKey {
+    /// The transcript this session writes, keyed as the transcript is
+    /// found: by the stream's content key (two catalog entries of one stream
+    /// share a transcript), else by the catalog entry.
+    async fn writer_key(&self) -> WriterKey {
+        let title = match PlaybackRepository::new(&self.pool)
+            .resolve_stream_url(&self.media_kind, self.media_id)
+            .await
+        {
+            Ok(resolved) => content_key(&resolved.upstream_url),
+            Err(_) => format!("{}:{}", self.media_kind, self.media_id),
+        };
         WriterKey {
             profile_id: self.profile_id.clone(),
-            media_kind: self.media_kind.clone(),
-            media_id: self.media_id,
+            title,
             track: self.audio_track.unwrap_or(0) as i64,
         }
     }
@@ -315,7 +327,7 @@ pub async fn transcribe_title(
     stop: &RuntimeCancellation,
 ) -> Result<TitleOutcome, String> {
     debug_assert!(ctx.title.is_some());
-    let key = ctx.writer_key();
+    let key = ctx.writer_key().await;
     loop {
         if stop.is_cancelled() {
             return Ok(TitleOutcome::Stopped);
@@ -346,12 +358,18 @@ pub async fn transcribe_title(
         done.cancel();
         drop(writer);
         let halted = handle.cancel.load(Ordering::SeqCst);
-        if stop.is_cancelled() {
-            return Ok(TitleOutcome::Stopped);
-        }
         match result {
-            // Pre-empted by a player (an error then is only the halt).
-            _ if halted => continue,
+            // Finished, even if a player or a stop arrived just after.
+            Ok(()) if handle.completed.load(Ordering::SeqCst) => return Ok(TitleOutcome::Complete),
+            _ if stop.is_cancelled() => return Ok(TitleOutcome::Stopped),
+            // Pre-empted by a player (an error then is only the halt). The
+            // job slot is not held while the player plays: other jobs run.
+            _ if halted => {
+                if let Some(title) = &ctx.title {
+                    title.slot.lock().await.release();
+                }
+                continue;
+            }
             Ok(()) => return Ok(TitleOutcome::Complete),
             Err(error) => return Err(error),
         }
@@ -580,7 +598,9 @@ struct ModelDownloadEvent {
 async fn run_session(ctx: StartCtx, handle: Arc<SessionHandle>) {
     // The player owns the transcript while it runs: a title job of the same
     // title stops for it.
-    let _writer = ctx.writers.player(&ctx.writer_key()).await;
+    // Waiting for a title job to stop is preparation, as the user sees it.
+    emit_phase(&ctx, "preparing", "Preparing model", None);
+    let _writer = ctx.writers.player(&ctx.writer_key().await).await;
     let result = run_session_inner(&ctx, &handle).await;
     handle.finished.store(true, Ordering::SeqCst);
     if let Err(e) = result {
@@ -797,6 +817,7 @@ async fn run_session_inner(ctx: &StartCtx, handle: &SessionHandle) -> Result<(),
                 if let Some(id) = transcript_id {
                     let _ = repo.mark_complete(id).await;
                 }
+                handle.completed.store(true, Ordering::SeqCst);
                 emit_status(ctx, "complete", Some(covered_total(&covered)), None);
                 return Ok(());
             }
@@ -874,6 +895,7 @@ async fn run_session_inner(ctx: &StartCtx, handle: &SessionHandle) -> Result<(),
                         let _ = repo.mark_complete(id).await;
                     }
                 }
+                handle.completed.store(true, Ordering::SeqCst);
                 emit_status(ctx, "complete", Some(covered_total(&covered)), None);
                 return Ok(());
             }
@@ -1742,6 +1764,7 @@ mod tests {
             finished: AtomicBool::new(false),
             duration_cs: AtomicU64::new(NO_HORIZON),
             title: false,
+            completed: AtomicBool::new(false),
         }
     }
 

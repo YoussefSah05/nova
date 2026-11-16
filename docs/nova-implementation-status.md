@@ -35,6 +35,9 @@ Contract and as-built notes: [`implementation/e3-whole-title-jobs.md`](implement
   - Before this, the only guarantee was "one caption session at a time".
 - **Whole-title translation** through `translate_lines` at `explicit` priority, in
   batches of 8, with checkpoints, backoff and a bounded failure count.
+- **Jobs pause while anything plays.** Title jobs take a `background` job slot because
+  they read the stream from the provider, and IPTV accounts often allow only one or two
+  connections. Model work stays `explicit`.
 - **Job slots can yield to peers** (`JobSlot::yielding_to_peers`). An import no longer
   waits for a film to be transcribed on the one-slot (low-resource) budget.
 - **API:** `ai_title_job_submit`, `ai_title_job_cancel` and `ai_title_jobs_list`; the
@@ -45,7 +48,12 @@ Contract and as-built notes: [`implementation/e3-whole-title-jobs.md`](implement
 - **Not done here:**
   - the UI entry (E3b);
   - the manual 90-minute run with quit and resume in the app;
-  - the `waiting` state for pre-empted runs.
+  - the `waiting` state for pre-empted runs;
+  - remembering titles that have no speech, which are transcribed again on a new
+    request.
+- **Review:** an independent review confirmed 5 findings. 4 are fixed in a follow-up
+  commit and the no-speech case is documented as a limitation. The playback-connection
+  risk it raised led to the pause-during-playback change.
 
 ### AI scheduler (E2) — 2026-11-16
 

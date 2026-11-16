@@ -543,6 +543,12 @@ impl JobSlot {
         self
     }
 
+    /// Give the slot back now (the job is about to wait on something else);
+    /// the next [`checkpoint`](Self::checkpoint) takes one again.
+    pub fn release(&mut self) {
+        self.permit = None;
+    }
+
     /// Whether the next [`checkpoint`](Self::checkpoint) will release the slot:
     /// playback suspends this class, or higher-priority work is waiting while
     /// every slot is busy.

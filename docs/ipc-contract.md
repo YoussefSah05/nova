@@ -663,9 +663,14 @@ Contract: `docs/implementation/e3-whole-title-jobs.md`.
 - The player always has priority. Opening the player (or a title page's prepared
   captions) on the title a job is transcribing stops that job's current window. The job
   waits until the player closes, then carries on from the stored coverage, so no line is
-  stored twice. Model work runs at `explicit` priority, after the player's `realtime`
-  work on each lane. The job's slot is released between windows to any waiting job
-  of the same or higher class (an import never waits for a whole film).
+  stored twice. A title is identified by its stream (content key), so two catalog
+  entries of the same stream count as one title. While pre-empted, the job gives up
+  its job slot.
+- Jobs pause while anything plays: their job slot is `background` class, released at
+  the next window or batch when playback starts. Reading the stream opens a provider
+  connection, and many IPTV accounts allow only one or two. Model work runs at
+  `explicit` priority. Between windows the slot also goes to any waiting job of the
+  same or higher class.
 - The job never downloads a model. Without the speech model it fails with
   "Download the speech model first".
 - `ai_title_job_cancel` removes a queued job, or stops a running one at its next window

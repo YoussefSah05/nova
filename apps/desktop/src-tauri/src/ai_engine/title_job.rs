@@ -40,8 +40,15 @@ const PROGRESS_EVERY: Duration = Duration::from_secs(2);
 const PROBE_DEADLINE: Duration = Duration::from_secs(15);
 /// Queue priority: the user asked for it.
 const PRIORITY: i64 = 400;
+/// The job lane class. Not allowed during playback: a title job reads the
+/// stream from the provider, and many IPTV accounts allow one or two
+/// connections, so a second one could cut off what the user is watching.
+/// The job pauses at its next window while anything plays and goes on after.
+const SLOT_CLASS: WorkClass = WorkClass::Background;
 /// Jobs returned by [`list`].
 const LISTED: i64 = 50;
+/// Cancels remembered for claimed jobs that have not started yet.
+const EARLY_CANCELS: usize = 64;
 
 /// What a job does, stored as its payload. Ids only: the stream URL stays in
 /// the catalog.
@@ -177,7 +184,7 @@ pub type Emit = Arc<dyn Fn(&AiTitleJob) + Send + Sync>;
 pub struct TitleLive {
     jobs: StdMutex<HashMap<i64, Running>>,
     /// Cancelled after the queue claimed them but before they started.
-    cancelled_early: StdMutex<std::collections::HashSet<i64>>,
+    cancelled_early: StdMutex<std::collections::VecDeque<i64>>,
 }
 
 struct Running {
@@ -190,9 +197,12 @@ impl TitleLive {
     fn start(&self, snapshot: AiTitleJob) -> RuntimeCancellation {
         let cancel = RuntimeCancellation::default();
         let mut jobs = self.lock();
-        if lock(&self.cancelled_early).remove(&snapshot.job_id) {
+        let mut early = lock(&self.cancelled_early);
+        if let Some(at) = early.iter().position(|id| *id == snapshot.job_id) {
+            early.remove(at);
             cancel.cancel();
         }
+        drop(early);
         jobs.insert(
             snapshot.job_id,
             Running {
@@ -226,25 +236,27 @@ impl TitleLive {
         self.lock().remove(&id).map(|r| r.snapshot)
     }
 
-    /// Stop running job `id` at its next window or batch. A job not
-    /// running yet (claimed, not started) is stopped when it starts.
-    pub fn cancel(&self, id: i64) -> bool {
+    /// Stop job `id` at its next window or batch. `claimed`: the queue has
+    /// taken it, so if it has not started yet it stops as it starts. `false`
+    /// when it is neither running nor claimed.
+    pub fn cancel(&self, id: i64, claimed: bool) -> bool {
         let jobs = self.lock();
-        match jobs.get(&id) {
-            Some(running) => {
-                running.cancel.cancel();
-                true
+        if let Some(running) = jobs.get(&id) {
+            running.cancel.cancel();
+            return true;
+        }
+        if claimed {
+            let mut early = lock(&self.cancelled_early);
+            // Bounded: only claimed jobs between claim and start are here;
+            // one that finished first leaves a stale id, dropped oldest first.
+            if early.len() >= EARLY_CANCELS {
+                early.pop_front();
             }
-            None => {
-                let mut early = lock(&self.cancelled_early);
-                // Bounded: ids of jobs that never start are few.
-                if early.len() >= 64 {
-                    early.clear();
-                }
-                early.insert(id);
-                false
+            if !early.contains(&id) {
+                early.push_back(id);
             }
         }
+        claimed
     }
 
     pub fn snapshot(&self, id: i64) -> Option<AiTitleJob> {
@@ -338,7 +350,7 @@ impl JobHandler for TitleJobHandler {
         let admission = Arc::clone(&self.admission);
         Box::pin(async move {
             let slot = admission
-                .acquire_job_slot(WorkClass::Explicit, &RuntimeCancellation::default())
+                .acquire_job_slot(SLOT_CLASS, &RuntimeCancellation::default())
                 .await
                 .map_err(|_| "job admission cancelled".to_string())?;
             Ok(Box::new(slot) as JobPermit)
@@ -574,11 +586,23 @@ pub async fn submit(
 /// Cancel job `id`: a queued job is removed, a running one stops at its next
 /// window or batch (recorded as cancelled). `false` if it had finished.
 pub async fn cancel(pool: &SqlitePool, live: &TitleLive, id: i64) -> Result<bool, String> {
-    let removed = JobRepository::new(pool)
+    let repo = JobRepository::new(pool);
+    if repo
         .delete_queued_id(KIND, id)
         .await
-        .map_err(|e| e.to_string())?;
-    Ok(removed > 0 || live.cancel(id))
+        .map_err(|e| e.to_string())?
+        > 0
+    {
+        return Ok(true);
+    }
+    // Claimed rows are `running`; one may not have reached the handler yet.
+    let claimed = repo
+        .list_recent(KIND, LISTED)
+        .await
+        .map_err(|e| e.to_string())?
+        .iter()
+        .any(|r| r.id == id && r.state == "running");
+    Ok(live.cancel(id, claimed))
 }
 
 /// The profile's recent title jobs, newest first; running ones with their

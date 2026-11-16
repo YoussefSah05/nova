@@ -249,7 +249,18 @@ async fn a_job_left_running_by_a_quit_is_requeued_and_finishes() {
 #[tokio::test]
 async fn a_job_cancelled_between_claim_and_start_stops_at_once() {
     let live = TitleLive::default();
-    assert!(!live.cancel(9));
+    // Neither running nor claimed: nothing to stop, nothing remembered.
+    assert!(!live.cancel(9, false));
+    let job = AiTitleJob::new(
+        9,
+        "p",
+        &request(&[Service::Transcribe], None),
+        JobState::Running,
+    );
+    assert!(!live.start(job).is_cancelled());
+    live.finish(9);
+    // Claimed, not started yet: reported as cancelled, stopped at start.
+    assert!(live.cancel(9, true));
     let job = AiTitleJob::new(
         9,
         "p",
