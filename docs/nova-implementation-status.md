@@ -72,6 +72,58 @@ on these picks; the rest is deferred to later experiments (owner decision).
   - warm load times and OS baseline memory, which E2 measures in the app.
 - Raw reports: `runs/report-queue{1,3,4,5}.json` on the bench volume.
 
+### Player behaviour and layout checks (redesign R3) — 2026-11-15
+
+Contract and results: [`implementation/player-redesign.md`](implementation/player-redesign.md).
+
+- **Motion:** bar panels rise from their button and fade between pages, under the global
+  reduced-motion rule. Panel focus scrolls into view in long lists.
+- **Live bar:** the time slot's duplicate "LIVE" is gone. The badge is a "Live" status at the edge
+  and a "Go live" button behind it.
+- **Layout check:** the full player in a browser with mocked native calls at 1024×600, 1280×720
+  and 1920×1080 (episode, film, live, both panels, companion, cinema). Captions, actions and the
+  bar don't overlap at normal sizes. Cinema at 1024×600, paused in the credits with captions, is
+  crowded and recorded.
+- **Not checked:** the native AirPlay position and real video under the chrome, which need the
+  app on a Mac.
+- Independent review: no functional defects; three low issues fixed. Typecheck, ESLint, 419
+  frontend tests and the production build pass.
+
+### Player layout zones (redesign R2) — 2026-11-15
+
+Contract and results: [`implementation/player-redesign.md`](implementation/player-redesign.md).
+
+- **AirPlay** moved to the top right, beside the companion button. Its native picker is
+  re-measured when the companion opens, and it hides under the guide, the shortcut sheet and the
+  error screen.
+- **Episodes** button for series. It toggles cinema mode, which shows the episode browser; Guide
+  stays for live TV.
+- **Bottom inset:** captions rise above the visible bar and the action stack. Skip and up next
+  sit at the bottom right above the bar, and step aside for an open panel or the seek preview.
+- No IPC, DTO, migration or setting.
+- Independent review: seven issues fixed (stack over panels and captions, seek preview, picker
+  over overlays, slot shrinking, Episodes hint, tests). Typecheck, ESLint, 418 frontend tests and
+  the production build pass. Not yet checked on device.
+
+### Player control panels (redesign R1) — 2026-11-15
+
+Contract, references and results: [`implementation/player-redesign.md`](implementation/player-redesign.md).
+
+- **Two panels replace five popovers.** "Audio & subtitles" holds Subtitles (caption mode,
+  translation language, file subtitles, retry), Audio and Caption style. "Settings" holds Quality
+  or Stream variant, Speed, Sync and Keyboard shortcuts. Rows show their current values, and each
+  opens a page with Back.
+- **Keys:** Up and Down move, Escape goes back and then closes to the panel's button, and player
+  keys stand down inside a panel. Shift+C opens the Subtitles page.
+- **Bar:** at most 11 controls. The Transcript button is gone; transcripts open from the
+  companion's Find tab.
+- **No IPC, DTO, migration or setting.** `PlayerPanel` is one component; the live variant switch
+  moved into `useLiveVariantSwitch`.
+- Independent review: nine issues fixed (variant guard and late results, focus after the shortcut
+  sheet and removed controls, Shift+C under the guide, stale pages, Settings highlight, sync
+  hints, focus leaving the panel). Typecheck, ESLint, 410 frontend tests and the production build
+  pass. Not yet checked on device.
+
 ### Keyboard navigation across rails and grids (M30, slice 1) — 2026-11-15
 
 Contract: [`implementation/keyboard-navigation.md`](implementation/keyboard-navigation.md).

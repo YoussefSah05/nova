@@ -5,6 +5,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { invoke } from "@tauri-apps/api/core";
 
 import type { LiveChannelSummary, LivePlaybackTarget } from "@/types";
+import { errorMessage } from "@/app/session";
 import { fetchChannelsInGroup, type BrowseItem } from "@/features/browse/queries";
 
 import type { PlayMedia } from "./playerTypes";
@@ -109,4 +110,68 @@ export function useChannelZap({
     [channels, media, profileId, onPlay, onError]
   );
   return { zap, available: media.kind === "live" && channels.length > 1 };
+}
+
+/// Switching the playing channel to another of its variants. It lives as long
+/// as the player, not the panel page that asks for it: a result that comes
+/// back after a newer pick or after the channel changed is dropped, even if
+/// the page was closed meanwhile.
+export function useLiveVariantSwitch({
+  profileId,
+  media,
+  onPlay,
+  onSwitched,
+}: {
+  profileId: string;
+  media: PlayMedia;
+  onPlay?: (media: PlayMedia) => void;
+  /// Called once the chosen variant starts.
+  onSwitched: () => void;
+}): {
+  choose: (channel: LiveChannelSummary, variantKey: string) => Promise<void>;
+  error: string | null;
+} {
+  const request = useRef(0);
+  const owner = `${profileId}:${media.id}`;
+  const current = useRef(owner);
+  const latest = useRef({ media, onPlay, onSwitched });
+  useLayoutEffect(() => {
+    current.current = owner;
+    latest.current = { media, onPlay, onSwitched };
+  });
+  const [error, setError] = useState<{ owner: string; message: string } | null>(null);
+
+  const choose = useCallback(
+    async (channel: LiveChannelSummary, variantKey: string) => {
+      const play = latest.current.onPlay;
+      if (!play) return;
+      const sequence = ++request.current;
+      const from = current.current;
+      setError(null);
+      try {
+        const target = await invoke<LivePlaybackTarget>("resolve_live_channel", {
+          profileId,
+          sourceId: channel.sourceId,
+          channelKey: channel.key,
+          variantKey,
+        });
+        if (sequence !== request.current || from !== current.current) return;
+        play({
+          ...latest.current.media,
+          id: target.channelId,
+          title: target.channel.title,
+          subtitle: target.channel.edition,
+          channelGroup: target.channel.family,
+          liveChannelKey: target.channel.key,
+          liveVariantKey: target.variantKey,
+        });
+        latest.current.onSwitched();
+      } catch (e: unknown) {
+        if (sequence === request.current && from === current.current)
+          setError({ owner: from, message: errorMessage(e) });
+      }
+    },
+    [profileId]
+  );
+  return { choose, error: error?.owner === owner ? error.message : null };
 }

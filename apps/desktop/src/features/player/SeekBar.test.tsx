@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { createPlaybackClock } from "./playbackClock";
-import { PlaybackTimeLabel, SeekBar } from "./SeekBar";
+import { LiveBar, PlaybackTimeLabel, SeekBar } from "./SeekBar";
 
 describe("PlaybackTimeLabel", () => {
   it("switches between elapsed and remaining time on click", () => {
@@ -90,5 +90,19 @@ describe("SeekBar", () => {
     hoverAt(container.querySelector("[data-seekbar]") as HTMLElement, 0.25);
     expect(thumbnailAt).toHaveBeenLastCalledWith(250);
     expect(container.querySelector("img")?.getAttribute("src")).toBe("data:image/jpeg;base64,AA==");
+  });
+});
+
+describe("LiveBar", () => {
+  it("shows a Live status at the edge and a Go live button behind it", () => {
+    const clock = createPlaybackClock({ positionSec: 100, durationSec: 0 });
+    const jump = vi.fn();
+    const view = render(<LiveBar clock={clock} isAtLiveEdge={() => true} onJumpToLive={jump} />);
+    expect(screen.getByRole("status")).toHaveTextContent("Live");
+    expect(screen.queryByRole("button")).toBeNull();
+
+    view.rerender(<LiveBar clock={clock} isAtLiveEdge={() => false} onJumpToLive={jump} />);
+    fireEvent.click(screen.getByRole("button", { name: "Go live" }));
+    expect(jump).toHaveBeenCalledOnce();
   });
 });

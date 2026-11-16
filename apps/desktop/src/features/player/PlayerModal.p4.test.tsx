@@ -288,9 +288,253 @@ describe("P4 in the full player with simulated native IPC", () => {
 
   it("offers no guide outside live TV", async () => {
     render(player(episode));
-    await screen.findByRole("button", { name: "Keyboard shortcuts" });
+    await screen.findByRole("button", { name: "Settings" });
     expect(screen.queryByRole("button", { name: "Guide" })).toBeNull();
     fireEvent.keyDown(document.body, { key: "g" });
     expect(screen.queryByRole("dialog", { name: "Guide" })).toBeNull();
+  });
+});
+
+describe("control panels in the full player", () => {
+  it("changes speed and audio from the panels and shows the new values", async () => {
+    state = {
+      ...state,
+      audioTrackId: 1,
+      tracks: [
+        { id: 1, kind: "audio", title: null, lang: "eng", selected: true },
+        { id: 2, kind: "audio", title: null, lang: "fre", selected: false },
+      ],
+    };
+    render(player(episode));
+    const settings = await screen.findByRole("button", { name: "Settings" });
+    report({});
+    fireEvent.click(settings);
+    const panel = screen.getByRole("dialog", { name: "Settings" });
+    expect(panel).toHaveTextContent("SpeedNormal");
+    expect(panel).toHaveTextContent("SyncOff");
+    fireEvent.click(screen.getByRole("button", { name: /^Speed/ }));
+    fireEvent.click(screen.getByRole("radio", { name: "1.5×" }));
+    expect(invoke).toHaveBeenCalledWith("mpv_set_speed", { token: "session-1", speed: 1.5 });
+    report({ speed: 1.5 });
+    expect(screen.getByRole("dialog", { name: "Settings" })).toHaveTextContent("Speed1.5×");
+
+    // One panel at a time: the other closes this one.
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Audio & subtitles" }));
+    fireEvent.click(screen.getByRole("button", { name: "Audio & subtitles" }));
+    expect(screen.queryByRole("dialog", { name: "Settings" })).toBeNull();
+    const audio = screen.getByRole("dialog", { name: "Audio & subtitles" });
+    expect(audio).toHaveTextContent("SubtitlesOff");
+    expect(audio).toHaveTextContent("AudioENG");
+    fireEvent.click(screen.getByRole("button", { name: /^Audio ENG/ }));
+    fireEvent.click(screen.getByRole("radio", { name: "FRE" }));
+    expect(invoke).toHaveBeenCalledWith("mpv_set_audio_track", { token: "session-1", id: "2" });
+  });
+
+  it("opens the subtitles page on Shift+C and Escape steps back without closing the player", async () => {
+    const close = vi.fn();
+    render(player(episode, vi.fn(), close));
+    await screen.findByRole("button", { name: "Settings" });
+    fireEvent.keyDown(document.body, { key: "C", shiftKey: true });
+    expect(
+      screen.getByRole("dialog", { name: "Audio & subtitles: Subtitles" })
+    ).toBeInTheDocument();
+    expect(document.activeElement).toBe(screen.getByRole("radio", { name: "Off" }));
+    // Player keys stand down while focus is in the panel.
+    fireEvent.keyDown(document.activeElement!, { key: "c" });
+    expect(screen.getByRole("radio", { name: "Off" })).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(screen.getByRole("radio", { name: "Source language" }));
+    expect(screen.getByRole("dialog", { name: "Audio & subtitles" })).toHaveTextContent(
+      "SubtitlesSource language"
+    );
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: /Audio & subtitles/ })).toBeNull();
+    expect(close).not.toHaveBeenCalled();
+  });
+
+  it("opens the shortcut sheet from Settings and drops the old bar buttons", async () => {
+    render(player(episode));
+    fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
+    fireEvent.click(screen.getByRole("button", { name: /Keyboard shortcuts/ }));
+    expect(screen.queryByRole("dialog", { name: "Settings" })).toBeNull();
+    expect(screen.getByText("Show these shortcuts")).toBeInTheDocument();
+    for (const name of ["Playback speed", "Captions", "Transcript", "Audio and subtitle sync"])
+      expect(screen.queryByRole("button", { name })).toBeNull();
+  });
+
+  it("switches the live variant from Settings", async () => {
+    const play = vi.fn();
+    render(player({ kind: "live", id: 1, title: "Lab 1" }, play));
+    fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
+    expect(screen.queryByRole("button", { name: /^Speed/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /^Stream variant/ }));
+    expect(await screen.findByRole("radiogroup", { name: "Stream variants" })).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: /Quality unknown/ })).toHaveAttribute(
+      "aria-checked",
+      "true"
+    );
+  });
+
+  function slowVariants() {
+    const base = invoke.getMockImplementation()!;
+    let finish: (value: unknown) => void = () => undefined;
+    const twoVariants: LiveChannelSummary = {
+      ...channel(1),
+      variants: [
+        ...channel(1).variants,
+        { ...channel(1).variants[0], variantKey: "hd", channelId: 3, quality: "1080p" },
+      ],
+    };
+    invoke.mockImplementation(async (command: string, args: Record<string, unknown> = {}) => {
+      if (command === "get_live_channel") return twoVariants;
+      if (command === "resolve_live_channel")
+        return new Promise((resolve) => {
+          finish = resolve;
+        });
+      return base(command, args);
+    });
+    return (channelId: number) =>
+      act(async () => {
+        finish({ channel: twoVariants, channelId, variantKey: "hd" });
+      });
+  }
+  const live1: PlayMedia = { kind: "live", id: 1, title: "Lab 1" };
+
+  it("drops a variant switch that lands after the channel changed, page closed or not", async () => {
+    const finish = slowVariants();
+    const play = vi.fn();
+    const { rerender } = render(player(live1, play));
+    fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Stream variant/ }));
+    fireEvent.click(await screen.findByRole("radio", { name: /1080p/ }));
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: /Settings/ })).toBeNull();
+    rerender(player({ ...live1, id: 2, title: "Lab 2" }, play));
+    await finish(3);
+    expect(play).not.toHaveBeenCalled();
+  });
+
+  it("finishes a variant switch without closing a panel opened since", async () => {
+    const finish = slowVariants();
+    const play = vi.fn();
+    render(player(live1, play));
+    fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Stream variant/ }));
+    fireEvent.click(await screen.findByRole("radio", { name: /1080p/ }));
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    const audio = screen.getByRole("button", { name: "Audio & subtitles" });
+    fireEvent.pointerDown(audio);
+    fireEvent.click(audio);
+    await finish(3);
+    expect(play).toHaveBeenCalledWith(expect.objectContaining({ kind: "live", id: 3 }));
+    expect(screen.getByRole("dialog", { name: "Audio & subtitles" })).toBeInTheDocument();
+  });
+
+  it("gives focus back to Settings when the shortcut sheet opened from it closes", async () => {
+    render(player(episode));
+    const settings = await screen.findByRole("button", { name: "Settings" });
+    fireEvent.click(settings);
+    fireEvent.click(screen.getByRole("button", { name: /Keyboard shortcuts/ }));
+    expect(screen.getByText("Show these shortcuts")).toBeInTheDocument();
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    expect(screen.queryByText("Show these shortcuts")).toBeNull();
+    expect(document.activeElement).toBe(settings);
+  });
+
+  it("closes the guide when Shift+C opens the subtitles page", async () => {
+    render(player(live1));
+    await screen.findByRole("button", { name: "Settings" });
+    fireEvent.keyDown(document.body, { key: "g" });
+    expect(await screen.findByRole("dialog", { name: "Guide" })).toBeInTheDocument();
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "C", shiftKey: true });
+    expect(screen.queryByRole("dialog", { name: "Guide" })).toBeNull();
+    expect(
+      screen.getByRole("dialog", { name: "Audio & subtitles: Subtitles" })
+    ).toBeInTheDocument();
+  });
+
+  it("lights Settings when speed differs from normal", async () => {
+    render(player(episode));
+    const settings = await screen.findByRole("button", { name: "Settings" });
+    expect(settings.classList.contains("bg-white/15")).toBe(false);
+    report({ speed: 1.5 });
+    expect(settings.classList.contains("bg-white/15")).toBe(true);
+  });
+});
+
+describe("layout zones in the full player", () => {
+  it("puts AirPlay in the top bar and re-measures it when the companion opens", async () => {
+    render(player(episode));
+    const close = await screen.findByRole("button", { name: "Close player" });
+    const airplay = screen.getByLabelText("AirPlay");
+    expect(close.parentElement).toContainElement(airplay);
+    const bar = screen.getByRole("button", { name: "Settings" }).closest("[data-controls]");
+    expect(bar).not.toContainElement(airplay);
+
+    const measures = () =>
+      invoke.mock.calls.filter(([cmd]) => cmd === "airplay_set_picker_rect").length;
+    const before = measures();
+    fireEvent.click(screen.getByRole("button", { name: "Nova companion" }));
+    await waitFor(() => expect(measures()).toBeGreaterThan(before));
+  });
+
+  it("offers Episodes for series, which toggles the episode browser", async () => {
+    render(player(episode));
+    fireEvent.click(await screen.findByRole("button", { name: "Episodes" }));
+    expect(screen.getByRole("button", { name: "Hide episodes" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Exit cinema mode" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Hide episodes" }));
+    expect(screen.getByRole("button", { name: "Cinema mode" })).toBeInTheDocument();
+  });
+
+  it("has no content button for films", async () => {
+    render(player({ kind: "vod", id: 7, title: "Film" }));
+    await screen.findByRole("button", { name: "Settings" });
+    expect(screen.queryByRole("button", { name: "Episodes" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Guide" })).toBeNull();
+  });
+
+  it("lets the action stack follow the bar's inset", async () => {
+    render(player(episode));
+    await screen.findByRole("button", { name: "Skip recap" });
+    const stack = document.querySelector<HTMLElement>("[data-player-actions]")!;
+    expect(stack.style.bottom).toBe("calc(var(--player-bottom-inset, 0px) + 16px)");
+    const region = stack.parentElement!;
+    expect(region.style.getPropertyValue("--player-bottom-inset")).toMatch(/^\d+px$/);
+  });
+
+  it("moves the action stack aside while a panel opens into its corner", async () => {
+    render(player(episode));
+    await screen.findByRole("button", { name: "Skip recap" });
+    const stack = document.querySelector<HTMLElement>("[data-player-actions]")!;
+    expect(stack).not.toHaveClass("invisible");
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    expect(stack).toHaveClass("invisible");
+    expect(stack).toHaveAttribute("aria-hidden", "true");
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(stack).not.toHaveClass("invisible");
+  });
+
+  it("drops the inset while the guide covers the bar", async () => {
+    const height = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(140);
+    render(player({ kind: "live", id: 1, title: "Lab 1" }));
+    await screen.findByRole("button", { name: "Settings" });
+    const region = document.querySelector<HTMLElement>("[data-player-actions]")!.parentElement!;
+    expect(region.style.getPropertyValue("--player-bottom-inset")).not.toBe("0px");
+    fireEvent.keyDown(document.body, { key: "g" });
+    await screen.findByRole("dialog", { name: "Guide" });
+    expect(region.style.getPropertyValue("--player-bottom-inset")).toBe("0px");
+    height.mockRestore();
+  });
+
+  it("hides the AirPlay picker under the shortcut sheet", async () => {
+    render(player(episode));
+    await screen.findByRole("button", { name: "Settings" });
+    fireEvent.keyDown(document.body, { key: "?", shiftKey: true });
+    expect(screen.getByText("Show these shortcuts")).toBeInTheDocument();
+    await waitFor(() => {
+      const rects = invoke.mock.calls.filter(([cmd]) => cmd === "airplay_set_picker_rect");
+      expect(rects.at(-1)).toEqual(["airplay_set_picker_rect", { rect: null }]);
+    });
   });
 });

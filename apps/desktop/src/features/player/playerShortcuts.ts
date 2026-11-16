@@ -62,7 +62,7 @@ export const PLAYER_SHORTCUTS: PlayerShortcut[] = [
   { id: "volume", keys: ["↑", "↓"], label: "Volume up or down" },
   { id: "mute", keys: ["M"], label: "Mute or unmute" },
   { id: "captions", keys: ["C"], label: "Cycle caption mode", vodOnly: true },
-  { id: "captionsMenu", keys: ["Shift C"], label: "Captions and translation menu" },
+  { id: "captionsMenu", keys: ["Shift C"], label: "Open subtitles and translation" },
   { id: "cinema", keys: ["T"], label: "Cinema mode" },
   { id: "fullscreen", keys: ["F"], label: "Full screen" },
   { id: "pip", keys: ["P"], label: "Picture in picture" },
@@ -81,4 +81,5 @@ export const SHORTCUT_HINT = {
   pip: "P",
   help: "?",
   guide: "G",
+  captionsMenu: "Shift+C",
 } as const;

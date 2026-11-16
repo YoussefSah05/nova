@@ -1,8 +1,8 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { CaptionPicker } from "./CaptionPicker";
-import { PlayerSyncMenu } from "./PlayerSyncMenu";
+import { CaptionChoices } from "./CaptionChoices";
+import { SyncControls } from "./SyncControls";
 import { MAX_DELAY_SEC, formatDelay, stepDelay, subtitleTrackLabel } from "./subtitleSync";
 import type { NativeTrack } from "./playerTypes";
 
@@ -42,47 +42,40 @@ describe("subtitle track labels", () => {
   });
 });
 
-describe("file subtitles in the captions menu", () => {
+describe("file subtitles on the subtitles page", () => {
   it("lists the file's tracks with Off and reports the pick", () => {
     const onFileSubtitle = vi.fn();
-    const onClose = vi.fn();
+    const onDone = vi.fn();
     render(
-      <CaptionPicker
+      <CaptionChoices
         mode="off"
         onChange={vi.fn()}
-        open
-        onClose={onClose}
+        onDone={onDone}
         fileSubtitles={[sub({ id: 3 }), sub({ id: 4, lang: "eng", title: "SDH" })]}
         fileSubtitleId={3}
         onFileSubtitle={onFileSubtitle}
       />
     );
-    expect(screen.getByRole("menuitemradio", { name: "FRE" })).toHaveAttribute(
-      "aria-checked",
-      "true"
-    );
-    fireEvent.click(screen.getByRole("menuitemradio", { name: "SDH (ENG)" }));
+    expect(screen.getByRole("radio", { name: "FRE" })).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(screen.getByRole("radio", { name: "SDH (ENG)" }));
     expect(onFileSubtitle).toHaveBeenCalledWith(4);
-    fireEvent.click(screen.getByRole("menuitemradio", { name: "File subtitles off" }));
+    fireEvent.click(screen.getByRole("radio", { name: "File subtitles off" }));
     expect(onFileSubtitle).toHaveBeenLastCalledWith(null);
-    expect(onClose).toHaveBeenCalled();
+    expect(onDone).toHaveBeenCalledTimes(2);
   });
 
   it("hides the section when the file has no subtitles", () => {
-    render(<CaptionPicker mode="off" onChange={vi.fn()} open onClose={vi.fn()} />);
+    render(<CaptionChoices mode="off" onChange={vi.fn()} />);
     expect(screen.queryByRole("group", { name: "Subtitles in this file" })).toBeNull();
   });
 });
 
-describe("PlayerSyncMenu", () => {
+describe("SyncControls", () => {
   function open(audioDelay: number | null, subDelay = 0) {
     const onAudioDelay = vi.fn();
     const onSubDelay = vi.fn();
     render(
-      <PlayerSyncMenu
-        open
-        onToggle={vi.fn()}
-        onClose={vi.fn()}
+      <SyncControls
         audioDelay={audioDelay}
         onAudioDelay={onAudioDelay}
         subDelay={subDelay}

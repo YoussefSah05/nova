@@ -83,7 +83,10 @@ describe("translated caption overlay", () => {
       );
       const line = screen.getByText(mode === "source" ? "Hello" : "Bonjour");
       const stack = line.closest("[data-caption-stack]");
-      expect(stack).toHaveClass("bottom-[12%]");
+      // At least 12% up, and above the control bar while it shows.
+      expect((stack as HTMLElement).style.bottom).toBe(
+        "max(12%, calc(var(--player-bottom-inset, 0px) + 16px + var(--player-actions-lift, 0px)))"
+      );
       expect(stack?.className).not.toMatch(/top-/);
       if (mode === "dual") {
         expect(stack?.firstElementChild).toHaveTextContent("Hello");

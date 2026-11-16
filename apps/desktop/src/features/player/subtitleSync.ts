@@ -1,6 +1,7 @@
 //! Subtitle tracks from the file and the audio/subtitle offsets.
 
 import type { NativeTrack } from "./playerTypes";
+import type { CaptionMode } from "./CaptionOverlay";
 import { trackLabel } from "./playerFormat";
 
 export const DELAY_STEP_SEC = 0.1;
@@ -32,3 +33,11 @@ export function subtitleTrackLabel(t: NativeTrack): string {
   if (t.codec && IMAGE_CODECS.includes(t.codec.toLowerCase())) parts.push("Image");
   return parts.join(" · ");
 }
+
+/// Caption display modes as the Subtitles page and its row name them.
+export const CAPTION_MODE_LABEL: Record<CaptionMode, string> = {
+  off: "Off",
+  source: "Source language",
+  translation: "Translation",
+  dual: "Source + translation",
+};

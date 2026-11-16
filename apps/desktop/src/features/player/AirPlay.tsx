@@ -19,7 +19,7 @@ export function AirPlayButton({ slotRef }: { slotRef: React.RefObject<HTMLDivEle
       data-controls
       aria-label="AirPlay"
       title="AirPlay"
-      className="flex h-9 w-9 items-center justify-center rounded-full text-white/85"
+      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white/85"
     >
       <Airplay className="h-5 w-5" />
     </div>
