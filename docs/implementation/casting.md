@@ -168,3 +168,117 @@ state.
   outlived their link, and released sessions kept their links. Two of the low issues were also
   fixed: link-local IPv6 receivers are refused, and a bad local address has its own error. Test
   gaps were filled where possible without ffmpeg.
+
+## C2 split
+
+C2 is too large for one review, so it has two parts:
+- **C2a:** the `nova-cast` crate, covering discovery and the Cast protocol client;
+- **C2b:** Tauri commands and the player UI.
+
+Protocol references:
+- [node-castv2](https://github.com/thibauts/node-castv2), a community description of the
+  protocol;
+- Google's receiver reference for
+  [messages](https://developers.google.com/cast/docs/reference/web_receiver/cast.framework.messages),
+  [`LoadRequestData`](https://developers.google.com/cast/docs/reference/web_receiver/cast.framework.messages.LoadRequestData)
+  and [`Track`](https://developers.google.com/cast/docs/reference/web_receiver/cast.framework.messages.Track).
+
+What they establish:
+- **Transport:** TLS to port 8009. Each frame is a 4-byte big-endian length followed by a
+  protobuf `CastMessage` (fields 1–7) carrying a JSON payload.
+- **Addressing:** the sender is `sender-0` and the device is `receiver-0`.
+- **Session setup:** CONNECT on the connection namespace, then PING/PONG on the heartbeat
+  namespace about every 5 s (a silent sender is dropped). LAUNCH on the receiver namespace
+  answers with RECEIVER_STATUS, which carries the app's `transportId`. The sender then sends a
+  CONNECT to that id, followed by media messages.
+- **Media:** LOAD, PLAY, PAUSE, SEEK, STOP and GET_STATUS go on the media namespace with
+  `mediaSessionId`, and replies are MEDIA_STATUS. Errors are `LOAD_FAILED`, `LOAD_CANCELLED`,
+  `INVALID_REQUEST` and `INVALID_PLAYER_STATE`.
+- **Values:** player states are IDLE, PLAYING, PAUSED and BUFFERING; idle reasons are CANCELLED,
+  INTERRUPTED, FINISHED and ERROR; stream types are BUFFERED and LIVE.
+- **Text tracks:** a track is `{trackId, type: TEXT, trackContentId, trackContentType: text/vtt,
+  subtype: SUBTITLES, name, language}`.
+
+Not established from documentation:
+- the casing of the segment-format value on the wire. The sender SDK uses lowercase (`fmp4`),
+  and one community report shows `ts_aac` working; this has to be checked on the Chromecast;
+- the device's TXT `ca` capability bits. Community sources say bit 0 means video output; this
+  has to be checked on the devices.
+
+## C2a contract — Cast protocol crate (`crates/cast`)
+
+- **Protocol layer:**
+  - `CastMessage` is declared with `prost` derives (pure Rust, nothing compiled at build time);
+  - frames are length-prefixed, and anything over 64 KiB is refused;
+  - typed JSON payloads cover receiver and media messages.
+- **Client:**
+  - `CastClient::connect(ip, port)` opens TLS (devices use self-signed certificates, so none is
+    checked; the crate states this). `CastClient::over(stream)` runs the same client on any
+    stream, which is what the tests use;
+  - a reader task and a writer task; requests are matched to replies by `requestId`, with a
+    timeout;
+  - heartbeat: a PING every 5 s and a PONG to the receiver's PING. The connection counts as
+    closed after 15 s of silence;
+  - other status updates are broadcast as events: media status, receiver status, and closed with
+    a reason.
+- **Calls:**
+  - launch the Default Media Receiver (`CC1AD845`) and connect to its transport;
+  - `load(LoadRequest)`: URL, content type, live or buffered, title, image, start position,
+    segment format and WebVTT tracks;
+  - play, pause, seek, stop, volume and mute; stop the app.
+  Load errors come back as typed errors.
+- **Discovery:**
+  - `_googlecast._tcp` over mDNS gives devices found and devices lost;
+  - each device has an id, a friendly name, a model, an address and a port;
+  - devices without video output are left out where `ca` says so.
+  - A model table answers "can it decode HEVC?" as yes, no or unknown. C2b transcodes when the
+    answer isn't yes.
+- **Tests:**
+  - a frame round trip and the oversize refusal;
+  - against a fake receiver on an in-memory stream: launch, connect to the transport, the LOAD
+    payload (stream type, tracks, start position), play and pause, a load failure as a typed
+    error, the PING/PONG answer, the closed event after silence, request timeout and the TXT
+    parsing.
+- **Non-goals:**
+  - device authentication (optional for senders);
+  - queues, and receiver apps other than the Default Media Receiver;
+  - a TLS test against a real device (that is C2b's on-device check).
+
+## C2a results — 2026-11-16
+
+- **`crates/cast` (`nova-cast`):**
+  - `proto` is `CastMessage` declared with `prost` derives, plus framing;
+  - `messages` holds the receiver and media payloads and builds LOAD;
+  - `client` is `CastClient` (TLS, heartbeat, request/reply, events, `disconnect`);
+  - `discovery` is mDNS, and `capability` holds the HEVC model table.
+- **Dependencies:** `prost` 0.14 and `mdns-sd` 0.21 are new. `rustls`/`tokio-rustls` use the
+  `ring` provider already in the build. Nothing is compiled at build time (no `protoc`, no C++
+  protobuf).
+- **Protocol handling:**
+  - Replies are matched only when they are addressed to `sender-0`, since a broadcast can carry
+    another sender's request id.
+  - A receiver status ends Nova's app session only when it lists applications without it.
+  - A dropped request removes its waiter.
+  - Closing stops the reader and writer, flushes a goodbye CLOSE, and drops the stream.
+  - PONG replies are queued without waiting, and writes time out, so a stuck write can't block
+    the silence check.
+- **Discovery:**
+  - The device address is the lowest IPv4 address that isn't link-local, otherwise a routable
+    IPv6 address.
+  - A device can be reported found again, so callers keep devices by id.
+- **Tests:** 22, plus one opt-in test that lists the Cast devices on the current network
+  (`cargo test -p nova-cast -- --ignored --nocapture`). They pass five runs in a row.
+- **Not checked yet:**
+  - TLS against a real device. The review noted that some device certificates or older firmware
+    might fail to parse or negotiate; this is the first thing to try in C2b;
+  - the `ca` capability bits and the `fmp4` segment format, on your devices.
+  The opt-in discovery test couldn't run here because this machine's tool sandbox blocks Bonjour
+  (macOS's own `dns-sd` saw nothing either).
+- **Independent review:** five confirmed issues, all fixed with tests:
+  - a status that failed to parse ended the session;
+  - a dropped request left its waiter behind;
+  - a closed connection stayed half-open;
+  - a stuck write could stall the silence check;
+  - discovery picked an arbitrary address.
+  Also done: replies are matched only to this sender, the app is recorded before connecting to
+  it, empty languages and unknown active tracks are left out, and invalid volumes are refused.

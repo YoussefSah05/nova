@@ -1,0 +1,16 @@
+[package]
+name = "nova-cast"
+version = "0.1.0"
+edition = "2021"
+description = "Google Cast sender: discovery and the Cast protocol client"
+
+[dependencies]
+tokio = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+prost = { workspace = true }
+rustls = { workspace = true }
+tokio-rustls = { workspace = true }
+mdns-sd = { workspace = true }

@@ -8,6 +8,22 @@
 
 ## Bootstrap reconciliation — 2026-09-28
 
+### Google Cast protocol (casting C2a) — 2026-11-16
+
+Contract and results: [`implementation/casting.md`](implementation/casting.md).
+
+- New crate `nova-cast`:
+  - finds Cast devices over mDNS;
+  - talks to one over TLS: Default Media Receiver launch, LOAD with live or buffered stream
+    type, start position and WebVTT tracks, play, pause, seek, stop and volume;
+  - reports status as events and keeps the heartbeat.
+- The protobuf comes from `prost` derives (pure Rust), so no second C++ protobuf sits beside
+  ONNX Runtime.
+- Tested against a fake receiver on an in-memory stream: 22 tests, stable over five runs.
+- **Not checked yet:** TLS, `ca` bits and the `fmp4` segment format on real devices (C2b), and
+  the opt-in discovery check, which the tool sandbox blocked here.
+- Independent review: five confirmed issues, all fixed with tests, plus four hardening changes.
+
 ### LAN cast delivery (casting C1) — 2026-11-16
 
 Research, contract and results: [`implementation/casting.md`](implementation/casting.md).
