@@ -124,7 +124,21 @@ pub(crate) async fn stream_master(
 
     if let Some(remux) = &session.remux {
         let master = remux.dir().join("master.m3u8");
-        return serve_local_file(&master, "application/vnd.apple.mpegurl").await;
+        let playlist = match tokio::fs::read_to_string(&master).await {
+            Ok(text) => text,
+            Err(e) => {
+                tracing::warn!(error = %e, "remux playlist unreadable");
+                return (StatusCode::NOT_FOUND, "playlist not ready").into_response();
+            }
+        };
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("application/vnd.apple.mpegurl"),
+        );
+        headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+        add_cors(&mut headers);
+        return (headers, remux_playlist(&playlist)).into_response();
     }
 
     match route {
@@ -188,6 +202,39 @@ pub(crate) async fn stream_local(
         "application/octet-stream"
     };
     serve_local_file(&path, mime).await
+}
+
+/// ffmpeg prefixes the remux's segment URIs with `-hls_base_url` (`local/`)
+/// but not its fMP4 init segment, which then points at a path the proxy
+/// doesn't serve. A player that fetches the init first (an AirPlay
+/// receiver) never starts. Point it under `local/` like the segments.
+pub(crate) fn remux_playlist(playlist: &str) -> String {
+    playlist
+        .lines()
+        .map(|line| match line.strip_prefix("#EXT-X-MAP:URI=\"") {
+            Some(rest) if !rest.starts_with("local/") && !rest.contains("://") => {
+                format!("#EXT-X-MAP:URI=\"local/{rest}")
+            }
+            _ => line.to_string(),
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+        + "\n"
+}
+
+#[cfg(test)]
+mod remux_playlist_tests {
+    use super::remux_playlist;
+
+    #[test]
+    fn the_init_segment_is_served_from_where_the_segments_are() {
+        let ffmpeg = "#EXTM3U\n#EXT-X-MAP:URI=\"init.mp4\"\n#EXTINF:0.96,\nlocal/seg_00000.m4s\n";
+        let out = remux_playlist(ffmpeg);
+        assert!(out.contains("#EXT-X-MAP:URI=\"local/init.mp4\"\n"), "{out}");
+        assert!(out.contains("\nlocal/seg_00000.m4s\n"));
+        // Already prefixed: unchanged.
+        assert_eq!(remux_playlist(&out), out);
+    }
 }
 
 /// The session's VOD HLS playlist: the whole title in fixed segments.

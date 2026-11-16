@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use nova_media::{
-    probe_stream, url_looks_like_browser_file, url_looks_like_hls_playlist,
+    is_hevc, probe_stream, url_looks_like_browser_file, url_looks_like_hls_playlist,
     url_looks_like_transport_stream, PlaybackRoute, ProbeError, RemuxError, RemuxSession,
     StreamProbe, VodHls,
 };
@@ -101,6 +101,30 @@ impl SessionRegistry {
         is_live: bool,
         route_override: Option<PlaybackRoute>,
     ) -> Result<SessionInfo, SessionError> {
+        self.register_for(upstream_url, is_live, route_override, Receiver::Local)
+            .await
+    }
+
+    /// [`Self::register`] for an AirPlay receiver. HEVC sent as MPEG-TS
+    /// (common on live IPTV) is repackaged to fMP4 tagged `hvc1`, video
+    /// copied: Apple's HLS allows HEVC only that way, and a receiver given
+    /// it as MPEG-TS plays the sound over a black picture.
+    pub async fn register_for_airplay(
+        &self,
+        upstream_url: String,
+        is_live: bool,
+    ) -> Result<SessionInfo, SessionError> {
+        self.register_for(upstream_url, is_live, None, Receiver::AirPlay)
+            .await
+    }
+
+    async fn register_for(
+        &self,
+        upstream_url: String,
+        is_live: bool,
+        route_override: Option<PlaybackRoute>,
+        receiver: Receiver,
+    ) -> Result<SessionInfo, SessionError> {
         let forced_route = route_override;
         let (probe, mut route, mut fallback_reason) = if let Some(route) = forced_route {
             (
@@ -153,9 +177,20 @@ impl SessionRegistry {
         if fallback_reason.is_none() {
             route = probe.route;
         }
+        if receiver == Receiver::AirPlay && needs_hvc1_repackage(&probe, route) {
+            tracing::info!(from = ?route, "airplay: HEVC repackaged to fMP4 (hvc1)");
+            route = PlaybackRoute::RemuxHls;
+        }
 
         let remux = if route_requires_remux(route) {
-            match RemuxSession::start(&upstream_url, route, REMUX_STARTUP).await {
+            match RemuxSession::start(
+                &upstream_url,
+                route,
+                REMUX_STARTUP,
+                probe.video_codec.as_deref(),
+            )
+            .await
+            {
                 Ok(session) => Some(session),
                 Err(e) => {
                     if forced_route.is_some() {
@@ -301,6 +336,22 @@ impl SessionRegistry {
     }
 }
 
+/// Who plays a session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Receiver {
+    /// This Mac (libmpv or WebKit).
+    Local,
+    /// An AirPlay receiver (Apple TV, or a TV with AirPlay built in).
+    AirPlay,
+}
+
+/// HEVC that would reach an Apple player as MPEG-TS (passed through from
+/// an HLS or TS upstream): not playable there until it's repackaged.
+fn needs_hvc1_repackage(probe: &StreamProbe, route: PlaybackRoute) -> bool {
+    probe.video_codec.as_deref().is_some_and(is_hevc)
+        && matches!(route, PlaybackRoute::HlsPassthrough)
+}
+
 fn route_requires_remux(route: PlaybackRoute) -> bool {
     matches!(route, PlaybackRoute::RemuxHls | PlaybackRoute::TranscodeHls)
 }
@@ -399,6 +450,22 @@ fn forced_probe_from_url(url: &str, route: PlaybackRoute) -> StreamProbe {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hevc_passed_through_as_hls_is_repackaged_for_airplay() {
+        let mut probe = forced_probe_from_url(
+            "https://provider.test/live/1.m3u8",
+            PlaybackRoute::HlsPassthrough,
+        );
+        probe.video_codec = Some("hevc".into());
+        assert!(needs_hvc1_repackage(&probe, PlaybackRoute::HlsPassthrough));
+        // Already repackaged (a .ts upstream), or not HEVC: left alone.
+        assert!(!needs_hvc1_repackage(&probe, PlaybackRoute::RemuxHls));
+        probe.video_codec = Some("h264".into());
+        assert!(!needs_hvc1_repackage(&probe, PlaybackRoute::HlsPassthrough));
+        probe.video_codec = None;
+        assert!(!needs_hvc1_repackage(&probe, PlaybackRoute::HlsPassthrough));
+    }
 
     #[test]
     fn fast_probe_does_not_trust_hls_extension() {

@@ -684,3 +684,22 @@ subtitles on the TV, HDR passthrough.
   provider's throughput, not the probe. Segments within the encoder's lead come in 0–500 ms.
 - AVFoundation on the Mac through the proxy route (1080p, 10 min): seeks ahead, back and to the
   end finished in 0.06–1.0 s, playing within about 1 s.
+
+## The AirPlay receiver is a Samsung TV, and live HEVC (2026-11-16)
+
+The AirPlay receiver tested throughout (192.168.1.224) is a **Samsung QRQ60** (Q60R, Tizen,
+AirPlay 2, `srcvers=377.17.24.6`), not an Apple TV. The single-file seek findings above are
+this TV's AirPlay player.
+
+**Live: sound over a black picture.** The channel (BEINSPORTS 2) is HLS of HEVC 1080p50 in
+MPEG-TS with AAC. Apple's HLS allows HEVC only in fMP4 tagged `hvc1`; given MPEG-TS, the
+receiver plays the audio only. Reproduced on the Mac: AVFoundation loaded it with a sound
+track only and decoded 0 video frames.
+
+**Fix.** `SessionRegistry::register_for_airplay` repackages HEVC that would pass through as
+HLS to fMP4 (`RemuxHls`, video copied, about 7% of a core). The remux now tags copied HEVC
+`hvc1`, and its playlist is served with the init segment under `local/` like the segments:
+ffmpeg's `-hls_base_url` doesn't apply to `#EXT-X-MAP`, so a player that fetches the init
+first got a 404 and never started (the Samsung only ever re-fetched the playlist). Through the
+proxy's AirPlay route, AVFoundation now plays the channel with a 1920×1080 video track and
+decoded frames.

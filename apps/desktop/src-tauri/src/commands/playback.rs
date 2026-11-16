@@ -597,7 +597,7 @@ pub async fn airplay_engage(
         }
         None => state
             .hls_sessions
-            .register(resolved.upstream_url.clone(), is_live, None)
+            .register_for_airplay(resolved.upstream_url.clone(), is_live)
             .await
             .map_err(|e| {
                 ApiError::Internal(nova_core::redact_urls(&format!(

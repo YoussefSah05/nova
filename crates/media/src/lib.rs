@@ -30,7 +30,7 @@ pub use probe::{
     probe_stream, url_looks_like_browser_file, url_looks_like_hls_playlist,
     url_looks_like_transport_stream, PlaybackRoute, ProbeError, StreamProbe, StreamProfile,
 };
-pub use remux::{RemuxError, RemuxSession};
+pub use remux::{is_hevc, RemuxError, RemuxSession};
 pub use thumbnail::{
     coarse_to_fine, extract_thumbnail, tile_count, tile_time, ThumbnailError, TILE_WIDTH,
 };

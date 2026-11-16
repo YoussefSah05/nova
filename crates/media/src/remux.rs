@@ -51,6 +51,7 @@ impl RemuxSession {
         upstream_url: &str,
         route: PlaybackRoute,
         startup_timeout: Duration,
+        video_codec: Option<&str>,
     ) -> Result<Self, RemuxError> {
         let dir = tempfile::Builder::new().prefix("nova-remux-").tempdir()?;
         let dir_path = dir.path().to_path_buf();
@@ -100,6 +101,11 @@ impl RemuxSession {
             }
             _ => {
                 cmd.args(["-c:v", "copy"]);
+                // Apple players (AVFoundation, AirPlay receivers) play HEVC
+                // in fMP4 only when it's tagged `hvc1`; ffmpeg writes `hev1`.
+                if video_codec.is_some_and(is_hevc) {
+                    cmd.args(["-tag:v", "hvc1"]);
+                }
             }
         }
 
@@ -164,6 +170,11 @@ impl RemuxSession {
     pub fn dir(&self) -> &std::path::Path {
         self.dir.path()
     }
+}
+
+/// ffprobe names HEVC `hevc`; some sources say `h265`.
+pub fn is_hevc(codec: &str) -> bool {
+    codec.eq_ignore_ascii_case("hevc") || codec.eq_ignore_ascii_case("h265")
 }
 
 fn spawn_remux(mut cmd: Command) -> Result<Child, std::io::Error> {
