@@ -84,7 +84,7 @@ export function AirPlayOverlay({
   next?: RemoteNext | null;
   onStop: () => void;
   onSetPaused: (paused: boolean) => void;
-  onSeek: (positionSec: number) => void;
+  onSeek: (positionSec: number, now?: boolean) => void;
 }) {
   return (
     <RemotePlaybackScreen

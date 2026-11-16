@@ -33,7 +33,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { createRemoteStore, type RemoteReport } from "./remoteStore";
+import { createRemoteStore, createSeekSender, type RemoteReport } from "./remoteStore";
 import { invokeSession } from "./sessionCommands";
 
 export interface AirPlayStatus {
@@ -111,6 +111,11 @@ export function useAirPlay({
   const [available, setAvailable] = useState(false);
   const [phase, setPhaseState] = useState<AirPlayPhase>("idle");
   const [store] = useState(createRemoteStore);
+  const [seeker] = useState(() =>
+    createSeekSender((positionSec) => {
+      void invoke("airplay_seek_absolute", { positionSec }).catch(() => undefined);
+    })
+  );
   const [pickerFallback, setPickerFallback] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -150,13 +155,14 @@ export function useAirPlay({
     prevEngagedRef.current = false;
     localPollsRef.current = 0;
     resumeRef.current = null;
+    seeker.cancel();
     store.reset();
     const token = tokenRef.current;
     tokenRef.current = null;
     await invokeSession("airplay", "airplay_disengage", { proxyToken: token }).catch(
       () => undefined
     );
-  }, [clearTimer, setPhase, store]);
+  }, [clearTimer, seeker, setPhase, store]);
 
   /// AirPlay ended after the TV took over: local playback resumes at the
   /// TV's position.
@@ -384,13 +390,14 @@ export function useAirPlay({
     setPaused(!(store.get()?.paused ?? false));
   }, [setPaused, store]);
 
+  /// Shown at once; sent to the TV once quick skips stop, or `now`.
   const seekTo = useCallback(
-    (positionSec: number) => {
+    (positionSec: number, now = false) => {
       const target = Math.max(0, positionSec);
       store.askSeek(target);
-      void invoke("airplay_seek_absolute", { positionSec: target }).catch(() => undefined);
+      seeker.seek(target, now);
     },
-    [store]
+    [seeker, store]
   );
 
   const clearError = useCallback(() => setError(null), []);

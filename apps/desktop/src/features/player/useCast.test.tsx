@@ -107,7 +107,7 @@ describe("Cast hand-off", () => {
     expect(invoke).toHaveBeenCalledWith("cast_set_paused", { paused: true });
     expect(result.current.remote.get()?.paused).toBe(true);
     await act(async () => {
-      result.current.seekTo(420);
+      result.current.seekTo(420, true);
       result.current.setVolume(0.8);
       result.current.toggleMute();
     });

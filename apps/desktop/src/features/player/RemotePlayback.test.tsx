@@ -120,7 +120,7 @@ describe("RemotePlaybackScreen", () => {
     fireEvent.click(forward);
     expect(sent.seek.mock.calls.map((c) => c[0])).toEqual([70, 80, 90]);
     fireEvent.click(screen.getByRole("button", { name: "Back 10 seconds" }));
-    expect(sent.seek).toHaveBeenLastCalledWith(80);
+    expect(sent.seek).toHaveBeenLastCalledWith(80, false);
     expect(screen.getByText("1:20")).toBeInTheDocument();
   });
 

@@ -146,3 +146,47 @@ export function createRemoteStore(now: () => number = Date.now): RemoteStore {
 export function useRemoteState(store: RemoteStore): RemoteReport | null {
   return useSyncExternalStore(store.subscribe, store.get, store.get);
 }
+
+/// Quiet time after the last skip before the TV is sent the seek.
+export const SEEK_QUIET_MS = 350;
+
+export interface SeekSender {
+  /// Seek to `positionSec`: `now` sends at once (a released drag); skips
+  /// wait for SEEK_QUIET_MS without another press and send only the last.
+  seek: (positionSec: number, now?: boolean) => void;
+  cancel: () => void;
+}
+
+/// Coalesces quick skips into one seek. Each seek makes a TV stop, refill
+/// and restart, so three quick +10 s presses sent one by one jump three
+/// times; sent as one they jump once, to the sum. The screen shows every
+/// press at once through the store meanwhile.
+export function createSeekSender(
+  send: (positionSec: number) => void,
+  quietMs: number = SEEK_QUIET_MS
+): SeekSender {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let target: number | null = null;
+  const flush = () => {
+    if (timer) clearTimeout(timer);
+    timer = null;
+    if (target === null) return;
+    const sec = target;
+    target = null;
+    send(sec);
+  };
+  return {
+    seek(positionSec, now = false) {
+      target = positionSec;
+      if (timer) clearTimeout(timer);
+      timer = null;
+      if (now) flush();
+      else timer = setTimeout(flush, quietMs);
+    },
+    cancel() {
+      if (timer) clearTimeout(timer);
+      timer = null;
+      target = null;
+    },
+  };
+}

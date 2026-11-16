@@ -21,7 +21,7 @@ import type { CastDeviceInfo } from "@/types/generated/CastDeviceInfo";
 import type { CastEngageResult } from "@/types/generated/CastEngageResult";
 import type { CastStatus } from "@/types/generated/CastStatus";
 import { errorMessage } from "./playerFormat";
-import { createRemoteStore, type RemoteReport } from "./remoteStore";
+import { createRemoteStore, createSeekSender, type RemoteReport } from "./remoteStore";
 import { invokeSession } from "./sessionCommands";
 
 export type CastPhase = "idle" | "connecting" | "connected";
@@ -77,6 +77,11 @@ export function useCast({
   const [deviceName, setDeviceName] = useState<string | null>(null);
   // The TV's state for the remote screen; reports don't re-render the player.
   const [store] = useState(createRemoteStore);
+  const [seeker] = useState(() =>
+    createSeekSender((positionSec) => {
+      void invoke("cast_seek_absolute", { positionSec }).catch(() => undefined);
+    })
+  );
   const [error, setError] = useState<string | null>(null);
 
   const phaseRef = useRef<CastPhase>("idle");
@@ -107,9 +112,10 @@ export function useCast({
     resumeRef.current = null;
     statusRef.current = null;
     setDeviceName(null);
+    seeker.cancel();
     store.reset();
     await invokeSession("cast", "cast_disengage", { proxyToken: token }).catch(() => undefined);
-  }, [setPhaseBoth, store]);
+  }, [seeker, setPhaseBoth, store]);
 
   /// Back to local playback at the TV's position, then release the cast.
   /// `play` overrides whether local playback runs (not after the TV
@@ -274,13 +280,14 @@ export function useCast({
     setPaused(!(store.get()?.paused ?? false));
   }, [setPaused, store]);
 
+  /// Shown at once; sent to the TV once quick skips stop, or `now`.
   const seekTo = useCallback(
-    (positionSec: number) => {
+    (positionSec: number, now = false) => {
       const target = Math.max(0, positionSec);
       store.askSeek(target);
-      void invoke("cast_seek_absolute", { positionSec: target }).catch(() => undefined);
+      seeker.seek(target, now);
     },
-    [store]
+    [seeker, store]
   );
 
   const setVolume = useCallback(

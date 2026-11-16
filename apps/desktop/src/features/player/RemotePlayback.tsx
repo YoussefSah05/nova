@@ -13,6 +13,8 @@
 //! - The backdrop is blurred once; the control bar is a plain translucent
 //!   surface over it, not a live `backdrop-filter`, which WebKit would
 //!   recompute on every time update under it.
+//! - Quick ±10 s presses reach the TV as one seek (see `createSeekSender`);
+//!   a released drag seeks at once.
 //! - Volume drags send at most every 150 ms, and the final value on release.
 
 import { useRef, useState, type ReactNode } from "react";
@@ -42,7 +44,8 @@ export type RemoteState = "connecting" | "loading" | "buffering" | "playing" | "
 
 export interface RemoteControls {
   setPaused: (paused: boolean) => void;
-  seekTo: (positionSec: number) => void;
+  /// `now`: send at once (a released drag) instead of after quick skips.
+  seekTo: (positionSec: number, now?: boolean) => void;
   /// Only for routes that can set the TV's volume.
   setVolume?: (level: number) => void;
   toggleMute?: () => void;
@@ -125,8 +128,8 @@ export function RemotePlaybackScreen({
   const [dragSec, setDragSec] = useState<number | null>(null);
   const positionSec = dragSec ?? tv?.positionSec ?? 0;
   const pct = seekable ? Math.min(100, (positionSec / (durationSec as number)) * 100) : 0;
-  const seek = (sec: number) =>
-    controls.seekTo(Math.max(0, durationSec ? Math.min(durationSec - 1, sec) : sec));
+  const seek = (sec: number, now = false) =>
+    controls.seekTo(Math.max(0, durationSec ? Math.min(durationSec - 1, sec) : sec), now);
 
   // Volume drags: shown at once, sent at most every VOLUME_SEND_MS.
   const [dragVolume, setDragVolume] = useState<number | null>(null);
@@ -230,7 +233,7 @@ export function RemotePlaybackScreen({
                 onValueChange={(v) => setDragSec((v[0] / 100) * (durationSec as number))}
                 onValueCommit={(v) => {
                   setDragSec(null);
-                  seek((v[0] / 100) * (durationSec as number));
+                  seek((v[0] / 100) * (durationSec as number), true);
                 }}
                 aria-label="Seek on the TV"
                 className="flex-1 py-2"

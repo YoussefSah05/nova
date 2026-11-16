@@ -606,3 +606,7 @@ Not established from documentation:
   handler call; the engine gave up after 8 s and the bar jumped back. Seeks now also count as
   done once the player's own time reaches the target (`seek_arrived`), and a give-up logs the
   player's time.
+- **Quick skips as one seek:** the 15:46 run sent 13 seeks in 11 s; each makes the TV stop,
+  refill and restart. Skips (buttons and keys) now show at once and reach the TV as one seek
+  to the last target 350 ms after the last press (`createSeekSender`); a released drag seeks at
+  once.

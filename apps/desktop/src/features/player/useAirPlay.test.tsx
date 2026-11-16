@@ -2,6 +2,7 @@ import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { SEEK_QUIET_MS } from "./remoteStore";
 import { ROUTE_CHECK_MS, START_TIMEOUT_MS, useAirPlay, type AirPlayStatus } from "./useAirPlay";
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn() }));
@@ -239,8 +240,21 @@ describe("AirPlay hand-off", () => {
       result.current.togglePause();
     });
     expect(invoke).toHaveBeenLastCalledWith("airplay_set_paused", { paused: false });
+    // Quick skips show at once and reach the TV as one seek.
     await act(async () => {
-      result.current.seekTo(500);
+      result.current.seekTo(310);
+      result.current.seekTo(320);
+    });
+    expect(result.current.remote.get()?.positionSec).toBe(320);
+    expect(invoke).not.toHaveBeenCalledWith("airplay_seek_absolute", expect.anything());
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, SEEK_QUIET_MS + 20));
+    });
+    expect(invoke).toHaveBeenCalledTimes(3);
+    expect(invoke).toHaveBeenLastCalledWith("airplay_seek_absolute", { positionSec: 320 });
+    // A released drag goes at once.
+    await act(async () => {
+      result.current.seekTo(500, true);
     });
     expect(invoke).toHaveBeenLastCalledWith("airplay_seek_absolute", { positionSec: 500 });
     expect(result.current.remote.get()?.positionSec).toBe(500);

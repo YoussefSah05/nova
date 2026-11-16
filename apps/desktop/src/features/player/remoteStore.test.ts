@@ -1,6 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { createRemoteStore, INTENT_HOLD_MS, SEEK_HOLD_MS, type RemoteReport } from "./remoteStore";
+import {
+  createRemoteStore,
+  createSeekSender,
+  INTENT_HOLD_MS,
+  SEEK_HOLD_MS,
+  SEEK_QUIET_MS,
+  type RemoteReport,
+} from "./remoteStore";
 
 let clock = 0;
 const now = () => clock;
@@ -108,5 +115,41 @@ describe("remote store", () => {
     store.report(report());
     store.reset();
     expect(store.get()).toBeNull();
+  });
+});
+
+describe("seek sender", () => {
+  it("sends quick skips as one seek to the last target", () => {
+    const send = vi.fn();
+    const sender = createSeekSender(send);
+    sender.seek(70);
+    vi.advanceTimersByTime(150);
+    sender.seek(80);
+    vi.advanceTimersByTime(150);
+    sender.seek(90);
+    expect(send).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(SEEK_QUIET_MS);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledWith(90);
+  });
+
+  it("sends a released drag at once, replacing pending skips", () => {
+    const send = vi.fn();
+    const sender = createSeekSender(send);
+    sender.seek(70);
+    sender.seek(300, true);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledWith(300);
+    vi.advanceTimersByTime(SEEK_QUIET_MS * 2);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it("drops a pending skip when the cast ends", () => {
+    const send = vi.fn();
+    const sender = createSeekSender(send);
+    sender.seek(70);
+    sender.cancel();
+    vi.advanceTimersByTime(SEEK_QUIET_MS * 2);
+    expect(send).not.toHaveBeenCalled();
   });
 });
