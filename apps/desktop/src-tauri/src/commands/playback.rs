@@ -747,7 +747,8 @@ pub async fn airplay_engage(
                     id: "source".into(),
                     name: "Original".into(),
                 }];
-                if caption_track.is_some() {
+                if caption_track.is_some() && state.hls_sessions.start_audio_tap(&info.token).await
+                {
                     live.set_on(true);
                     state
                         .hls_sessions
@@ -865,8 +866,9 @@ pub async fn airplay_set_captions(
     // A live channel transcribes only while its captions show, and from
     // then on the TV plays far enough behind for them.
     if let Some((token, live)) = state.airplay_live_captions.lock().await.as_ref() {
-        live.set_on(track.is_some());
-        if track.is_some() {
+        let on = track.is_some() && state.hls_sessions.start_audio_tap(token).await;
+        live.set_on(on);
+        if on {
             state.hls_sessions.set_hold(token, LIVE_HOLD_SEC).await;
         }
     }

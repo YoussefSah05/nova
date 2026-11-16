@@ -194,12 +194,11 @@ impl SessionRegistry {
             tracing::info!(from = ?route, "airplay: HEVC repackaged to fMP4 (hvc1)");
             route = PlaybackRoute::RemuxHls;
         }
-        // A live channel on the TV goes through the local remux, which also
-        // taps its audio for captions: one upstream connection for both.
-        let audio_tap = receiver == Receiver::AirPlay && is_live;
-        if audio_tap && route != PlaybackRoute::TranscodeHls {
-            route = PlaybackRoute::RemuxHls;
-        }
+        // A live channel remuxed for the TV can have captions: its audio is
+        // tapped from the remux's output once they are turned on. (A channel
+        // the TV plays as it is keeps that route: on the device, sending
+        // every live channel through the remux stalled them.)
+        let tappable = receiver == Receiver::AirPlay && is_live;
 
         let remux = if route_requires_remux(route) {
             match RemuxSession::start(
@@ -207,7 +206,7 @@ impl SessionRegistry {
                 route,
                 REMUX_STARTUP,
                 probe.video_codec.as_deref(),
-                audio_tap,
+                tappable,
             )
             .await
             {
@@ -390,6 +389,18 @@ impl SessionRegistry {
         };
         session.lock().await.hold_sec = hold_sec.max(0.0);
         true
+    }
+
+    /// Start a live channel's audio tap (once). Whether it runs.
+    pub async fn start_audio_tap(&self, token: &str) -> bool {
+        let Some(session) = self.get(token).await else {
+            return false;
+        };
+        let mut session = session.lock().await;
+        match session.remux.as_mut() {
+            Some(remux) => remux.start_audio_tap().await,
+            None => false,
+        }
     }
 
     /// The folder a live channel's audio tap writes its chunks into.

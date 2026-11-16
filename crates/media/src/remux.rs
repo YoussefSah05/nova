@@ -50,25 +50,19 @@ impl RemuxSession {
     /// `class`. Returns once `master.m3u8` exists on disk (i.e. the player
     /// can fetch the manifest immediately).
     ///
-    /// With `audio_tap`, a second ffmpeg reads the remux's own output and
-    /// writes its audio as 16 kHz mono WAV chunks under [`ASR_DIR`], listed
-    /// in [`CHUNK_LIST`] as each one closes (see [`read_chunk_list`]), on
-    /// the output's media timeline. Captions so hear exactly what a receiver
-    /// plays, from the one upstream connection; a tap that fails (a channel
-    /// without sound) fails alone. The playlist then keeps a window of
-    /// [`TAP_WINDOW`] segments, older ones deleted, as the stream runs for
-    /// as long as someone watches.
+    /// With `tappable`, the session gets a folder for an audio tap, started
+    /// later by [`Self::start_audio_tap`] (when captions are wanted).
     pub async fn start(
         upstream_url: &str,
         route: PlaybackRoute,
         startup_timeout: Duration,
         video_codec: Option<&str>,
-        audio_tap: bool,
+        tappable: bool,
     ) -> Result<Self, RemuxError> {
         let dir = tempfile::Builder::new().prefix("nova-remux-").tempdir()?;
         let dir_path = dir.path().to_path_buf();
         let master_path = dir_path.join("master.m3u8");
-        if audio_tap {
+        if tappable {
             fs::create_dir(dir_path.join(ASR_DIR)).await?;
         }
 
@@ -138,7 +132,7 @@ impl RemuxSession {
             "-hls_time",
             "1",
             "-hls_list_size",
-            if audio_tap { TAP_WINDOW } else { "0" },
+            "0",
             "-hls_segment_type",
             "fmp4",
             "-hls_flags",
@@ -157,13 +151,34 @@ impl RemuxSession {
             dir,
         };
         session.await_ready(&master_path, startup_timeout).await?;
-        if audio_tap {
-            session.tap = start_tap(&dir_path)
-                .await
-                .map_err(|e| tracing::warn!(error = %e, "remux: audio tap failed to start"))
-                .ok();
-        }
         Ok(session)
+    }
+
+    /// Start the audio tap of a tappable session, once: a second ffmpeg
+    /// reads the remux's own output and writes its audio as 16 kHz mono WAV
+    /// chunks under [`ASR_DIR`], listed in [`CHUNK_LIST`] as each one closes
+    /// (see [`read_chunk_list`]), on the output's media timeline. Captions
+    /// so hear exactly what a receiver plays, without another upstream
+    /// connection; a tap that fails (a channel without sound) fails alone.
+    /// Whether the tap runs.
+    pub async fn start_audio_tap(&mut self) -> bool {
+        if self.tap.is_some() {
+            return true;
+        }
+        if self.asr_dir().is_none() {
+            return false;
+        }
+        match start_tap(self.dir.path()).await {
+            Ok(child) => {
+                tracing::info!("remux: audio tap started");
+                self.tap = Some(child);
+                true
+            }
+            Err(e) => {
+                tracing::warn!(error = %e, "remux: audio tap failed to start");
+                false
+            }
+        }
     }
 
     /// Block until `master.m3u8` exists (i.e. ffmpeg wrote the manifest
@@ -209,7 +224,9 @@ impl RemuxSession {
 /// first chunk's audio starts at the HLS audio's first timestamp).
 async fn start_tap(dir: &std::path::Path) -> Result<Child, std::io::Error> {
     #[cfg(unix)]
-    std::os::unix::fs::symlink(".", dir.join("local"))?;
+    if !dir.join("local").exists() {
+        std::os::unix::fs::symlink(".", dir.join("local"))?;
+    }
     let asr = dir.join(ASR_DIR);
     let mut cmd = Command::new(ffmpeg_bin());
     cmd.kill_on_drop(true)
@@ -247,9 +264,6 @@ async fn start_tap(dir: &std::path::Path) -> Result<Child, std::io::Error> {
         .arg(asr.join("chunk_%05d.wav"));
     spawn_remux(cmd)
 }
-
-/// Segments a tapped remux keeps listed (and on disk): a minute.
-pub const TAP_WINDOW: &str = "60";
 
 /// The audio tap's folder inside the remux directory.
 pub const ASR_DIR: &str = "asr";
@@ -298,9 +312,19 @@ pub fn is_hevc(codec: &str) -> bool {
 }
 
 fn spawn_remux(mut cmd: Command) -> Result<Child, std::io::Error> {
-    // stderr was never consumed. A chatty provider eventually filled the pipe
-    // and blocked ffmpeg; discard diagnostics that may also contain credentials.
-    cmd.stderr(std::process::Stdio::null()).spawn()
+    // Always drained (an unread pipe once filled up and blocked ffmpeg), and
+    // logged at debug with URLs redacted (they carry credentials).
+    let mut child = cmd.stderr(std::process::Stdio::piped()).spawn()?;
+    if let Some(stderr) = child.stderr.take() {
+        tokio::spawn(async move {
+            use tokio::io::AsyncBufReadExt;
+            let mut lines = tokio::io::BufReader::new(stderr).lines();
+            while let Ok(Some(line)) = lines.next_line().await {
+                tracing::debug!(line = %nova_core::redact_urls(&line), "ffmpeg");
+            }
+        });
+    }
+    Ok(child)
 }
 
 impl Drop for RemuxSession {
@@ -391,6 +415,8 @@ mod tests {
         )
         .await
         .unwrap();
+        let mut session = session;
+        assert!(session.start_audio_tap().await);
         let asr = session.asr_dir().expect("tap folder");
         let deadline = Instant::now() + Duration::from_secs(20);
         let chunks = loop {
@@ -468,7 +494,9 @@ mod tests {
             true,
         )
         .await;
-        assert!(session.is_ok(), "{:?}", session.err());
+        let mut session = session.expect("a silent channel still remuxes");
+        // Its tap has no sound to write; it fails alone.
+        session.start_audio_tap().await;
     }
 
     #[tokio::test]

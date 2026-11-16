@@ -219,7 +219,8 @@ mod imp {
     /// `lib.rs`). Stored as `usize` so the enclosing `Mutex<Option<…>>` is
     /// trivially `Send + Sync`; every dereference happens on the main thread.
     pub struct AirPlayInner {
-        player: usize,   // *const AVPlayer
+        /// Replaced when the TV is released (see [`Self::clear`]).
+        player: std::cell::Cell<usize>, // *const AVPlayer
         detector: usize, // *const AVRouteDetector
         picker: usize,   // *const AVRoutePickerView
         /// The NSView the picker is a subview of — used to flip CSS rects.
@@ -274,7 +275,7 @@ mod imp {
         fn player(&self) -> &AVPlayer {
             // SAFETY: `player` was set from a leaked `Retained<AVPlayer>` in
             // `install`; valid for the app lifetime. Called on the main thread.
-            unsafe { &*(self.player as *const AVPlayer) }
+            unsafe { &*(self.player.get() as *const AVPlayer) }
         }
         fn detector(&self) -> &AVRouteDetector {
             // SAFETY: see `player`.
@@ -395,17 +396,32 @@ mod imp {
             self.publish(engine, app);
         }
 
-        /// Stop the TV: no item, and the external playback session ended,
-        /// so the TV leaves Nova's picture rather than holding it (it plays
-        /// on from its own buffer while the session lasts). External playback
-        /// is allowed again when the AirPlay list opens or a title loads.
+        /// Stop the TV and end its AirPlay session. An emptied player keeps
+        /// the TV's route (the TV stays on Nova's AirPlay screen, and the
+        /// player goes back to it when the list opens), so the player that
+        /// had the TV is released and a fresh one takes its place: the next
+        /// title is sent once a TV is picked again.
         fn clear(&self) {
-            // SAFETY: main-thread AVPlayer teardown.
+            // Its remote commands hold the old player.
+            self.remote.borrow_mut().take();
+            *self.captions.borrow_mut() = CaptionChoice::default();
+            *self.pending.borrow_mut() = None;
+            self.seek.borrow_mut().target = None;
+            // SAFETY: main-thread AVPlayer teardown; `clear` runs on the main
+            // thread (see `disengage` and `release_for_exit`).
             unsafe {
-                let player = self.player();
-                player.pause();
-                player.replaceCurrentItemWithPlayerItem(None);
-                player.setAllowsExternalPlayback(false);
+                let old = self.player();
+                old.pause();
+                old.replaceCurrentItemWithPlayerItem(None);
+                old.setAllowsExternalPlayback(false);
+                if let Some(mtm) = MainThreadMarker::new() {
+                    let fresh = new_player(mtm);
+                    self.picker().setPlayer(Some(&fresh));
+                    let old_ptr = self.player.replace(Retained::as_ptr(&fresh) as usize);
+                    std::mem::forget(fresh);
+                    // The reference `install` (or the last `clear`) leaked.
+                    drop(Retained::from_raw(old_ptr as *mut AVPlayer));
+                }
             }
             tracing::info!("airplay: TV released");
         }
@@ -600,10 +616,11 @@ mod imp {
                 return;
             }
             if remote.is_none() {
-                let player = self.player;
+                let player = self.player.get();
                 *remote = RemoteCommands::register(move |action| {
                     // SAFETY: MediaPlayer delivers commands on the main
-                    // thread; the player lives for the app's lifetime.
+                    // thread; the commands are dropped before this player
+                    // is released (`clear`).
                     let player = unsafe { &*(player as *const AVPlayer) };
                     act_on(player, action);
                 });
@@ -996,9 +1013,8 @@ mod imp {
 
         // SAFETY: all calls below run on the main thread with valid args.
         unsafe {
-            let player = AVPlayer::new(mtm);
+            let player = new_player(mtm);
             player.setAllowsExternalPlayback(true);
-            player.setUsesExternalPlaybackWhileExternalScreenIsActive(true);
 
             let detector = AVRouteDetector::new();
             detector.setRouteDetectionEnabled(true);
@@ -1034,7 +1050,7 @@ mod imp {
 
             if let Ok(mut guard) = engine.inner.lock() {
                 *guard = Some(AirPlayInner {
-                    player: player_ptr,
+                    player: std::cell::Cell::new(player_ptr),
                     detector: detector_ptr,
                     picker: picker_ptr,
                     host_view: host_view as *const NSView as usize,
@@ -1048,6 +1064,16 @@ mod imp {
         }
 
         spawn_status_loop(engine.clone(), app.clone());
+    }
+
+    /// A player for the TV: it plays there while a route is chosen.
+    fn new_player(mtm: MainThreadMarker) -> Retained<AVPlayer> {
+        // SAFETY: main-thread AVPlayer setup.
+        unsafe {
+            let player = AVPlayer::new(mtm);
+            player.setUsesExternalPlaybackWhileExternalScreenIsActive(true);
+            player
+        }
     }
 
     /// Publish `airplay:status` every 250 ms. Each tick is a few property

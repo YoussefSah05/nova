@@ -25,16 +25,21 @@ second provider connection, which IPTV accounts often refuse.
 ## Contract
 
 **One provider connection.**
-- A live channel sent over AirPlay always goes through the local remux (`RemuxHls`, video
-  copied, about 7% of a core). It already does for HEVC.
-- A second ffmpeg (the audio tap) reads the remux's own local playlist, never the provider,
-  and writes its audio as 16 kHz mono WAV chunks with a CSV list (`-f segment
-  -segment_list`). It hears exactly the audio the TV plays, and a tap that fails (a channel
-  without sound) fails alone.
+- A live channel keeps the route it has on the TV. TV test (2026-11-16): sending every live
+  channel through the remux stalled them after 1 to 3 segments (all the user's channels are
+  HLS, played on the TV as they are). So captions are offered only for live channels the TV
+  already gets through the remux (HEVC repackaged to `hvc1`).
+- Turning captions on starts the audio tap: a second ffmpeg that reads the remux's own local
+  playlist, never the provider, and writes its audio as 16 kHz mono WAV chunks with a CSV list
+  (`-f segment -segment_list`). It hears exactly the audio the TV plays, and a tap that fails
+  (a channel without sound) fails alone.
 - `-copyts` keeps the chunks on the output's media timeline. Measured: the CSV start of the
   first chunk is early, the end is exact, so a chunk starts at its end minus its length.
-- With a tap the remux keeps a sliding window of 60 segments (older ones deleted), as a live
-  channel runs for as long as someone watches.
+- The remux's ffmpeg messages are logged at debug, URLs redacted, to diagnose stalls.
+
+**Stopping AirPlay.** An emptied player kept the TV's route: the TV stayed on Nova's AirPlay
+screen. Stop (and closing the title) now releases the player that had the TV and puts a fresh
+one in its place; the next title needs a TV picked again.
 
 **Live transcriber (`apps/desktop/src-tauri/src/live_captions.rs`).**
 - **Loop:** it follows the chunk list. While captions are on, it decodes each chunk with the
