@@ -1,6 +1,6 @@
 # Captions on the TV over AirPlay
 
-Status: part 1 (a film's captions in its own language) in progress, 2026-11-16.
+Status: part 1 (a film's captions in its own language) built and checked on the TV, 2026-11-16.
 
 ## Why
 
@@ -75,3 +75,43 @@ as during local playback with captions.
 - part 2, translated captions on the TV;
 - part 3, live channels;
 - dubbing (E5/E6), which goes through the same stream as an audio rendition.
+
+## Part 1 results (2026-11-16)
+
+**On the TV (Samsung QRQ60, a 2 h 45 min provider film):**
+- The TV loaded `vod-master.m3u8`.
+- Each press of the remote screen's captions button selected or cleared the rendition on the
+  item. The log shows "captions shown/hidden" with the rendition available.
+- With captions on, the TV fetched 33 subtitle segments (49–65, about 3:16–4:20). Each was
+  served at once with its lines, and no request had to wait.
+- The TV asked for subtitles about 17 segments (68 s) ahead of the picture. That is within the
+  caption session's 90 s lead.
+
+**Review:** an independent review checked:
+- the content key and track match the caption session's writer;
+- a transcript created after engage is still found;
+- silent coverage is recorded;
+- the routes and the receiver gate;
+- seeks on the TV are followed.
+
+Fixed:
+1. A segment waited 15 s even when nothing was transcribing (model missing, captions failed).
+   It now waits only while a caption session is transcribing that title and track. After 3 s
+   with none, it is served at once.
+2. A new title's item could reuse the last item's address and skip the caption selection. The
+   choice is now applied again for every loaded item.
+3. The choice was recorded as applied before the item's subtitle group had loaded. It now
+   waits for the group.
+4. The master declared AAC even for a title without the chosen audio stream. It now carries no
+   `CODECS`.
+5. The captions button showed for films that went to the TV without VOD HLS, with nothing to
+   show. `airplay_engage` now says whether the stream has captions.
+6. Turning captions back on from the TV screen lost a translation mode. It now restores the
+   last mode.
+
+Accepted:
+- A receiver that buffers further ahead than the 90 s lead would get empty segments. The TV
+  asked 68 s ahead, and the server logs a segment served before it was transcribed (`ready=false`).
+- The audio track index is the player's position in its track list, the same assumption the
+  caption session makes.
+- In translation modes the TV shows the original language until part 2.

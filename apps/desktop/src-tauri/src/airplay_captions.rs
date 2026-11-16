@@ -6,7 +6,10 @@
 //! track, which the caption session writes while captions are on (and a
 //! whole-title job writes ahead of time).
 
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use nova_hls_proxy::{CaptionFuture, CaptionSource, CaptionWindow, Cue};
 use nova_storage::TranscriptRepository;
@@ -17,6 +20,13 @@ use tokio::sync::Mutex;
 const LINES_PER_SEGMENT: i64 = 64;
 /// Gaps between transcribed windows smaller than this still count as covered.
 const COVERAGE_SLACK_SEC: f64 = 0.25;
+/// Nothing transcribing for this long: a segment is served at once rather
+/// than waited for (it can't be filled). The grace covers a session that is
+/// still starting when the TV first asks.
+const IDLE_GRACE: Duration = Duration::from_secs(3);
+
+/// Whether the title's audio track is being transcribed now.
+pub type Liveness = Arc<dyn Fn() -> Pin<Box<dyn Future<Output = bool> + Send>> + Send + Sync>;
 
 /// Whether `windows` (`[start, end)`, any order) cover `[from, to)`.
 pub fn covers(windows: &[(f64, f64)], from: f64, to: f64) -> bool {
@@ -48,6 +58,10 @@ struct Inner {
     track: i64,
     /// Found once; the caption session may create it after AirPlay starts.
     transcript: Mutex<Option<i64>>,
+    transcribing: Liveness,
+    grace: Duration,
+    /// Since when nothing has been transcribing.
+    idle_since: Mutex<Option<Instant>>,
 }
 
 impl TranscriptCaptions {
@@ -57,6 +71,27 @@ impl TranscriptCaptions {
         media_kind: String,
         media_id: i64,
         track: i64,
+        transcribing: Liveness,
+    ) -> Self {
+        Self::with_grace(
+            pool,
+            content_key,
+            media_kind,
+            media_id,
+            track,
+            transcribing,
+            IDLE_GRACE,
+        )
+    }
+
+    fn with_grace(
+        pool: Arc<SqlitePool>,
+        content_key: String,
+        media_kind: String,
+        media_id: i64,
+        track: i64,
+        transcribing: Liveness,
+        grace: Duration,
     ) -> Self {
         Self {
             inner: Arc::new(Inner {
@@ -66,6 +101,9 @@ impl TranscriptCaptions {
                 media_id,
                 track,
                 transcript: Mutex::new(None),
+                transcribing,
+                grace,
+                idle_since: Mutex::new(None),
             }),
         }
     }
@@ -100,9 +138,22 @@ impl Inner {
         *known
     }
 
+    /// Nothing has been transcribing this title for the grace period.
+    async fn idle(&self) -> bool {
+        let mut since = self.idle_since.lock().await;
+        if (self.transcribing)().await {
+            *since = None;
+            return false;
+        }
+        since.get_or_insert_with(Instant::now).elapsed() >= self.grace
+    }
+
     async fn window(&self, from: f64, to: f64) -> CaptionWindow {
         let Some(id) = self.transcript_id().await else {
-            return CaptionWindow::default();
+            return CaptionWindow {
+                cues: Vec::new(),
+                ready: self.idle().await,
+            };
         };
         let repo = TranscriptRepository::new(&self.pool);
         let cues = repo
@@ -120,7 +171,8 @@ impl Inner {
             || repo
                 .covered_windows(id)
                 .await
-                .is_ok_and(|windows| covers(&windows, from, to));
+                .is_ok_and(|windows| covers(&windows, from, to))
+            || self.idle().await;
         CaptionWindow { cues, ready }
     }
 }
@@ -155,8 +207,24 @@ mod tests {
                 .await
                 .unwrap(),
         );
-        let source = TranscriptCaptions::new(Arc::clone(&pool), "key".into(), "vod".into(), 7, 0);
-        // No transcript yet: nothing, not ready.
+        let live = Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let transcribing: Liveness = {
+            let live = Arc::clone(&live);
+            Arc::new(move || {
+                let on = live.load(std::sync::atomic::Ordering::SeqCst);
+                Box::pin(async move { on })
+            })
+        };
+        let source = TranscriptCaptions::with_grace(
+            Arc::clone(&pool),
+            "key".into(),
+            "vod".into(),
+            7,
+            0,
+            transcribing,
+            Duration::ZERO,
+        );
+        // No transcript yet: nothing, not ready while a session transcribes.
         assert_eq!(source.window(0.0, 4.0).await, CaptionWindow::default());
 
         let repo = TranscriptRepository::new(&pool);
@@ -190,6 +258,12 @@ mod tests {
         assert!(!later.ready, "not transcribed that far");
         assert_eq!(later.cues[0].text, "Plus tard");
         assert_eq!(source.language().await.as_deref(), Some("fr"));
+
+        // Nothing transcribing: served as it is, without waiting.
+        live.store(false, std::sync::atomic::Ordering::SeqCst);
+        assert!(source.window(8.0, 12.0).await.ready);
+        live.store(true, std::sync::atomic::Ordering::SeqCst);
+        assert!(!source.window(8.0, 12.0).await.ready);
 
         repo.mark_complete(id).await.unwrap();
         assert!(source.window(8.0, 12.0).await.ready);

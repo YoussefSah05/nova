@@ -8,6 +8,19 @@
 
 ## Bootstrap reconciliation — 2026-09-28
 
+### Captions on the TV over AirPlay (part 1) — 2026-11-16
+
+Details: [`implementation/airplay-captions.md`](implementation/airplay-captions.md).
+
+- A film on AirPlay goes to the TV with a WebVTT subtitle rendition, read from the stored
+  transcript of the audio track the TV plays. The TV also plays the audio track chosen in the
+  player.
+- While the TV plays, the caption session follows the TV's position. The TV remote screen has a
+  captions button.
+- Verified on the Samsung TV: the captions button shows and hides captions, and the subtitle
+  segments were served at once.
+- **Next:** translated captions on the TV (part 2) and live channels (part 3).
+
 ### AirPlay to the TV (LAN route, seekable films, live HEVC) — 2026-11-16
 
 Details: [`implementation/casting.md`](implementation/casting.md).

@@ -94,11 +94,9 @@ pub fn master(tracks: &[CaptionTrack], video_uri: &str, bandwidth: u32) -> Strin
             track.id
         );
     }
-    // H.264 High (level 4.2 covers every 1080p rate) and AAC-LC.
-    let _ = write!(
-        out,
-        "#EXT-X-STREAM-INF:BANDWIDTH={bandwidth},CODECS=\"avc1.64002a,mp4a.40.2\""
-    );
+    // No CODECS: a title without the chosen audio stream has no AAC, and a
+    // receiver may refuse a variant whose declared codecs don't match.
+    let _ = write!(out, "#EXT-X-STREAM-INF:BANDWIDTH={bandwidth}");
     if !tracks.is_empty() {
         out.push_str(",SUBTITLES=\"subs\"");
     }
@@ -245,13 +243,11 @@ mod tests {
             "#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"subs\",NAME=\"Captions auto\",LANGUAGE=\"fr\",\
              DEFAULT=NO,AUTOSELECT=NO,FORCED=NO,URI=\"subs/source.m3u8\"\n"
         ));
-        assert!(out.contains(
-            "#EXT-X-STREAM-INF:BANDWIDTH=8192000,CODECS=\"avc1.64002a,mp4a.40.2\",SUBTITLES=\"subs\"\nvod.m3u8\n"
-        ));
+        assert!(out.contains("#EXT-X-STREAM-INF:BANDWIDTH=8192000,SUBTITLES=\"subs\"\nvod.m3u8\n"));
         // No tracks: the video alone.
         let bare = master(&[], "vod.m3u8", 1);
         assert!(!bare.contains("SUBTITLES"));
-        assert!(bare.ends_with("CODECS=\"avc1.64002a,mp4a.40.2\"\nvod.m3u8\n"));
+        assert!(bare.ends_with("#EXT-X-STREAM-INF:BANDWIDTH=1\nvod.m3u8\n"));
     }
 
     #[test]

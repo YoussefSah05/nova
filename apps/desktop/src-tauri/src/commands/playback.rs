@@ -503,6 +503,8 @@ pub async fn get_resume_position(
 #[serde(rename_all = "camelCase")]
 pub struct AirPlayEngageResult {
     pub proxy_token: String,
+    /// The TV's stream carries the title's captions.
+    pub captions: bool,
 }
 
 /// Open the system AirPlay list from the player's AirPlay button at `rect`
@@ -603,12 +605,30 @@ pub async fn airplay_engage(
     // A film's captions go to the TV as a subtitle rendition of its stream,
     // from the stored transcript of the audio track it plays.
     if let Some(info) = &vod {
+        let track = i64::from(audio_track_index.unwrap_or(0));
+        let transcribing: crate::airplay_captions::Liveness = {
+            let (sessions, profile, kind) = (
+                Arc::clone(&state.caption_sessions),
+                profile_id.clone(),
+                media_kind.clone(),
+            );
+            Arc::new(move || {
+                let (sessions, profile, kind) =
+                    (Arc::clone(&sessions), profile.clone(), kind.clone());
+                Box::pin(async move {
+                    sessions
+                        .is_transcribing(&profile, &kind, media_id, track)
+                        .await
+                })
+            })
+        };
         let source = crate::airplay_captions::TranscriptCaptions::new(
             Arc::clone(&pool),
             crate::caption_session::content_key(&resolved.upstream_url),
             media_kind.clone(),
             media_id,
-            i64::from(audio_track_index.unwrap_or(0)),
+            track,
+            transcribing,
         );
         let language = source.language().await;
         let track = nova_hls_proxy::CaptionTrack {
@@ -622,6 +642,7 @@ pub async fn airplay_engage(
             .set_captions(&info.token, vec![track])
             .await;
     }
+    let captions_on_tv = vod.is_some();
     let info = match vod {
         Some(info) => {
             tracing::info!(duration_sec = ?info.duration_sec, "airplay: film sent as VOD HLS");
@@ -676,6 +697,7 @@ pub async fn airplay_engage(
     }
     Ok(AirPlayEngageResult {
         proxy_token: info.token,
+        captions: captions_on_tv,
     })
 }
 

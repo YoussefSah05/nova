@@ -131,6 +131,8 @@ export function useAirPlay({
   );
   const [pickerFallback, setPickerFallback] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /// The TV's stream carries the title's captions (a film sent as VOD HLS).
+  const [captionsOnTv, setCaptionsOnTv] = useState(false);
 
   const phaseRef = useRef<AirPlayPhase>("idle");
   /// The last status, for reads that shouldn't re-render (stop position).
@@ -188,6 +190,7 @@ export function useAirPlay({
     store.reset();
     const token = tokenRef.current;
     tokenRef.current = null;
+    setCaptionsOnTv(false);
     await invokeSession("airplay", "airplay_disengage", { proxyToken: token }).catch(
       () => undefined
     );
@@ -233,7 +236,7 @@ export function useAirPlay({
           durationSec,
           audioTrackIndex: cbRef.current.getAudioTrack?.() ?? null,
           captions: cbRef.current.getCaptions?.() ?? false,
-        })) as { proxyToken: string };
+        })) as { proxyToken: string; captions?: boolean };
         if (generation !== generationRef.current) {
           // Stopped or replaced meanwhile: release this title only.
           await invokeSession("airplay", "airplay_disengage", {
@@ -242,6 +245,7 @@ export function useAirPlay({
           return false;
         }
         tokenRef.current = res.proxyToken;
+        setCaptionsOnTv(res.captions === true);
         return true;
       } catch (err) {
         if (generation !== generationRef.current) return false;
@@ -448,6 +452,7 @@ export function useAirPlay({
     connecting: phase === "checking" || phase === "starting",
     /// What the TV is doing, for the remote screen and keyboard.
     remote: store,
+    captionsOnTv,
     error,
     clearError,
     openPicker,

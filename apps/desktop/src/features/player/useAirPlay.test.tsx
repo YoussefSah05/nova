@@ -92,12 +92,20 @@ afterEach(() => {
 
 describe("AirPlay hand-off", () => {
   it("sends the chosen audio track and whether captions are on", async () => {
+    vi.mocked(invoke).mockImplementation((command) =>
+      command === "airplay_engage"
+        ? Promise.resolve({ proxyToken: "air-fixture-session", captions: true })
+        : Promise.resolve(undefined)
+    );
     const { result } = setup(undefined, { audioTrack: 1, captions: true });
+    expect(result.current.captionsOnTv).toBe(false);
     await openList(result);
     expect(invoke).toHaveBeenCalledWith(
       "airplay_engage",
       expect.objectContaining({ audioTrackIndex: 1, captions: true })
     );
+    // The TV's stream carries captions: the remote screen offers them.
+    expect(result.current.captionsOnTv).toBe(true);
   });
 
   it("prepares the title paused while the device list is open, without stopping the Mac", async () => {

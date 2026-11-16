@@ -489,6 +489,24 @@ impl CaptionSessionManager {
     }
 
     /// Update the live playhead so the session prioritises/throttles correctly.
+    /// Whether a session is transcribing this title's audio track now.
+    pub async fn is_transcribing(
+        &self,
+        profile_id: &str,
+        media_kind: &str,
+        media_id: i64,
+        track: i64,
+    ) -> bool {
+        self.active.lock().await.as_ref().is_some_and(|h| {
+            h.profile_id == profile_id
+                && h.media_kind == media_kind
+                && h.media_id == media_id
+                && h.track_slot == track
+                && !h.finished.load(Ordering::SeqCst)
+                && !h.cancel.load(Ordering::SeqCst)
+        })
+    }
+
     pub async fn set_playhead(&self, sec: f64) {
         if let Some(h) = self.active.lock().await.as_ref() {
             h.playhead_cs

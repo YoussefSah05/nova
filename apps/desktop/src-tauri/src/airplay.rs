@@ -295,6 +295,9 @@ mod imp {
         /// Without `autoplay` the item is prepared while the device list is
         /// open, so a picked TV takes it over as soon as it connects.
         fn load(&self, url: &str, position_sec: f64, autoplay: bool, mtm: MainThreadMarker) {
+            // A new item gets the caption choice applied again (its address
+            // may be the last one's).
+            self.captions.borrow_mut().applied = None;
             // SAFETY: standard AVFoundation calls on the main thread; all
             // arguments outlive the calls.
             unsafe {
@@ -436,12 +439,14 @@ mod imp {
                     .as_ref()
                     .filter(|_| want)
                     .and_then(|group| group.options().firstObject());
-                if let Some(group) = &group {
-                    item.selectMediaOption_inMediaSelectionGroup(option.as_deref(), group);
-                }
+                let Some(group) = &group else {
+                    // Not loaded yet, or a stream without captions (live):
+                    // looked at again on the next tick.
+                    return;
+                };
+                item.selectMediaOption_inMediaSelectionGroup(option.as_deref(), group);
                 tracing::info!(
                     on = want,
-                    available = group.is_some(),
                     "airplay: captions {}",
                     if option.is_some() { "shown" } else { "hidden" }
                 );

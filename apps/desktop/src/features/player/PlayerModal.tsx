@@ -527,6 +527,9 @@ export function PlayerModal({
   tvPositionRef.current = airplay.engaged ? () => airplay.remote.get()?.positionSec ?? null : null;
   // The TV shows the title's captions while they are on here.
   const captionsOn = captionMode !== "off";
+  // The mode the TV's captions button turns back on.
+  const lastCaptionModeRef = useRef<CaptionMode>("source");
+  if (captionMode !== "off") lastCaptionModeRef.current = captionMode;
   useEffect(() => {
     if (!airplay.engaged) return;
     void invoke("airplay_set_captions", { on: captionsOn }).catch(() => undefined);
@@ -2033,10 +2036,15 @@ export function PlayerModal({
               onStop={airplay.stop}
               onSetPaused={airplay.setPaused}
               onSeek={airplay.seekTo}
-              captions={{
-                on: captionsOn,
-                onToggle: () => setCaptionMode(captionsOn ? "off" : "source"),
-              }}
+              captions={
+                airplay.captionsOnTv
+                  ? {
+                      on: captionsOn,
+                      onToggle: () =>
+                        setCaptionMode(captionsOn ? "off" : lastCaptionModeRef.current),
+                    }
+                  : null
+              }
             />
           )}
 
