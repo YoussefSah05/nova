@@ -601,3 +601,8 @@ Not established from documentation:
   other audio, not a user volume, and during AirPlay video the TV plays the stream itself;
   there's no documented API for a Mac app to set the TV's volume. The TV's remote sets it.
 - **Not verified on a device yet:** the confirmation times on the Apple TV, and Cast.
+- **Device check, 15:46 (Apple TV):** hand-off play and seek were confirmed in 2.2 s, and the TV
+  fetched about 2.5 s after taking the route. Later seeks during playback never got a completion
+  handler call; the engine gave up after 8 s and the bar jumped back. Seeks now also count as
+  done once the player's own time reaches the target (`seek_arrived`), and a give-up logs the
+  player's time.

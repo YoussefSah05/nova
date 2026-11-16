@@ -134,6 +134,15 @@ pub(crate) fn confirmation(
     }
 }
 
+/// Whether the player's time shows a seek to `target` happened: within 2 s
+/// of it, or (playing) past it by no more than the time since the seek.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn seek_arrived(target: f64, player_sec: f64, elapsed_sec: f64, paused: bool) -> bool {
+    const SLACK_SEC: f64 = 2.0;
+    let ahead = if paused { 0.0 } else { elapsed_sec };
+    player_sec >= target - SLACK_SEC && player_sec <= target + ahead + SLACK_SEC
+}
+
 /// AirPlay engine handle stored in `AppState`. Platform-neutral surface; the
 /// real AVFoundation work lives in the macOS `imp` module. On other platforms
 /// every method is a no-op and `available()` is always false.
@@ -156,7 +165,9 @@ impl AirPlayEngine {
 
 #[cfg(target_os = "macos")]
 mod imp {
-    use super::{confirmation, now_playing_due, AirPlayStatus, Confirmation, NowPlayingMark};
+    use super::{
+        confirmation, now_playing_due, seek_arrived, AirPlayStatus, Confirmation, NowPlayingMark,
+    };
     use std::cell::RefCell;
     use std::sync::Arc;
     use std::time::{Duration, Instant};
@@ -576,16 +587,38 @@ mod imp {
                         .as_deref()
                         .is_some_and(|item| item.status() == AVPlayerItemStatus::ReadyToPlay);
 
+                // During AirPlay the seek completion handler may never run
+                // (seen on an Apple TV: only a seek before playback started
+                // got one), so a seek also counts as done once the player's
+                // own time is there.
+                let player_sec = finite_seconds(player.currentTime().seconds());
                 let position_sec = {
                     let mut seek = self.seek.borrow_mut();
                     match seek.target {
-                        Some((_, since)) if since.elapsed() > SEEK_GIVE_UP => {
-                            tracing::warn!("airplay: seek not finished, showing the player's time");
-                            seek.target = None;
-                            finite_seconds(player.currentTime().seconds())
+                        Some((target, since)) => {
+                            let elapsed = since.elapsed();
+                            if seek_arrived(target, player_sec, elapsed.as_secs_f64(), paused) {
+                                tracing::info!(
+                                    target,
+                                    at = player_sec,
+                                    ms = elapsed.as_millis() as u64,
+                                    "airplay: seek confirmed (player time)"
+                                );
+                                seek.target = None;
+                                player_sec
+                            } else if elapsed > SEEK_GIVE_UP {
+                                tracing::warn!(
+                                    target,
+                                    at = player_sec,
+                                    "airplay: seek not finished, showing the player's time"
+                                );
+                                seek.target = None;
+                                player_sec
+                            } else {
+                                target
+                            }
                         }
-                        Some((target, _)) => target,
-                        None => finite_seconds(player.currentTime().seconds()),
+                        None => player_sec,
                     }
                 };
                 let (duration_sec, error) = match item.as_deref() {
@@ -1100,6 +1133,21 @@ mod tests {
         let mut next = mark(false, 0.0);
         next.title = "Next episode".into();
         assert!(now_playing_due(Some(&mark(false, 0.0)), &next, 0.0));
+    }
+
+    #[test]
+    fn a_seek_counts_as_done_when_the_player_time_is_there() {
+        // Still at the old place: not yet.
+        assert!(!seek_arrived(300.0, 40.0, 1.0, false));
+        // Landed on a keyframe just before the target.
+        assert!(seek_arrived(300.0, 298.6, 0.5, false));
+        // Landed and played on for 4 s.
+        assert!(seek_arrived(300.0, 304.0, 4.0, false));
+        // Paused: no playing on.
+        assert!(!seek_arrived(300.0, 304.0, 4.0, true));
+        // Back 10 s from 125: arrives at 115.
+        assert!(seek_arrived(115.0, 115.3, 0.4, false));
+        assert!(!seek_arrived(115.0, 125.5, 0.4, false));
     }
 
     #[test]
