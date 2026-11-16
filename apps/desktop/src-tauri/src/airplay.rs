@@ -218,12 +218,17 @@ mod imp {
         seek: RefCell<SeekState>,
         /// What was last logged and published, to skip repeats.
         published: RefCell<Published>,
+        /// The loaded title's link, to reload it at a seek target.
+        url: RefCell<Option<String>>,
     }
 
     #[derive(Default)]
     struct SeekState {
         generation: u64,
         target: Option<(f64, Instant)>,
+        /// The title was reloaded at the target (the seek alone didn't
+        /// reach the TV).
+        reloaded: bool,
     }
 
     #[derive(Default)]
@@ -236,6 +241,13 @@ mod imp {
     /// A seek the TV hasn't finished after this long is given up on (the
     /// status shows the real position again).
     const SEEK_GIVE_UP: Duration = Duration::from_secs(8);
+    /// A seek the player's time doesn't show after this long is retried by
+    /// reloading the title at the target. With a progressive file (one MP4)
+    /// an Apple TV was seen seeking only within what it had already
+    /// downloaded from the start: no request for a later part ever came
+    /// (2026-11-16, 6:10 and 2:51 targets). A fresh load at a position makes
+    /// it open the file there, as it does at every hand-off.
+    const RELOAD_AFTER: Duration = Duration::from_millis(1_500);
 
     // SAFETY: the pointers are only dereferenced inside `run_on_main_thread`
     // closures (i.e. on the main thread). The struct itself carries no thread
@@ -276,6 +288,8 @@ mod imp {
                     return;
                 };
                 let item = AVPlayerItem::playerItemWithURL(&nsurl, mtm);
+                *self.url.borrow_mut() = Some(url.to_string());
+                *self.seek.borrow_mut() = SeekState::default();
                 let player = self.player();
                 player.setMuted(true);
                 player.replaceCurrentItemWithPlayerItem(Some(&item));
@@ -309,6 +323,7 @@ mod imp {
                 let mut seek = self.seek.borrow_mut();
                 seek.generation += 1;
                 seek.target = Some((target, Instant::now()));
+                seek.reloaded = false;
                 seek.generation
             };
             let engine = engine.clone();
@@ -337,6 +352,59 @@ mod imp {
                 self.player()
                     .seekToTime_completionHandler(CMTime::with_seconds(target, TIMESCALE), &done);
             }
+        }
+
+        /// Reload the title at a seek target the player's time doesn't show
+        /// after RELOAD_AFTER (once per seek). Keeps the route (same player),
+        /// the sound and whether it was playing.
+        fn reload_stuck_seek(&self) {
+            let Some(mtm) = MainThreadMarker::new() else {
+                return;
+            };
+            let target = {
+                let seek = self.seek.borrow();
+                match seek.target {
+                    Some((target, since)) if !seek.reloaded && since.elapsed() >= RELOAD_AFTER => {
+                        Some((target, since))
+                    }
+                    _ => None,
+                }
+            };
+            let Some((target, since)) = target else {
+                return;
+            };
+            let Some(url) = self.url.borrow().clone() else {
+                return;
+            };
+            // SAFETY: main-thread AVFoundation calls with live arguments.
+            unsafe {
+                let player = self.player();
+                let paused = player.timeControlStatus() == AVPlayerTimeControlStatus::Paused;
+                let at = finite_seconds(player.currentTime().seconds());
+                if seek_arrived(target, at, since.elapsed().as_secs_f64(), paused) {
+                    return;
+                }
+                tracing::info!(
+                    target,
+                    at,
+                    "airplay: seek didn't reach the TV; reloading there"
+                );
+                let Some(nsurl) = NSURL::URLWithString(&NSString::from_str(&url)) else {
+                    return;
+                };
+                let item = AVPlayerItem::playerItemWithURL(&nsurl, mtm);
+                player.replaceCurrentItemWithPlayerItem(Some(&item));
+                player.seekToTime(CMTime::with_seconds(target, TIMESCALE));
+                if !paused {
+                    player.play();
+                }
+            }
+            let mut seek = self.seek.borrow_mut();
+            // The replaced item ends the original seek; its completion
+            // handler must not clear this target.
+            seek.generation += 1;
+            seek.reloaded = true;
+            seek.target = Some((target, Instant::now()));
         }
 
         fn finish_seek(
@@ -370,6 +438,8 @@ mod imp {
                 player.pause();
                 player.replaceCurrentItemWithPlayerItem(None);
             }
+            self.url.borrow_mut().take();
+            *self.seek.borrow_mut() = SeekState::default();
         }
 
         fn set_muted(&self, muted: bool) {
@@ -518,6 +588,7 @@ mod imp {
         /// Read the state and send it to the page: logs changes, confirms
         /// pending commands, keeps Now Playing in step. Main thread only.
         fn publish(&self, engine: &Arc<AirPlayEngine>, app: &AppHandle) {
+            self.reload_stuck_seek();
             let status = self.snapshot();
             let title = engine.title.lock().map(|t| t.clone()).unwrap_or_default();
             self.sync_remote(&status, &title);
@@ -901,6 +972,7 @@ mod imp {
                     pending: RefCell::new(None),
                     seek: RefCell::new(SeekState::default()),
                     published: RefCell::new(Published::default()),
+                    url: RefCell::new(None),
                 });
             }
         }
