@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { Cast, Loader2, Tv } from "lucide-react";
 
 import { cn } from "@/lib/utils";
-import { RemotePlaybackScreen } from "./RemotePlayback";
+import { RemotePlaybackScreen, type RemoteNext, type RemoteState } from "./RemotePlayback";
 import type { CastController } from "./useCast";
 
 /// How long the list searches before suggesting what to check.
@@ -180,34 +180,56 @@ export function CastButton({ cast }: { cast: CastController }) {
   );
 }
 
-/// "Playing on {device}" while a TV plays the title.
+/// The TV remote shown while a Cast device loads and plays the title.
 export function CastScreen({
   cast,
   title,
+  subtitle,
+  posterUrl,
   isLive,
+  next,
 }: {
   cast: CastController;
   title: string;
+  subtitle?: string | null;
+  posterUrl?: string | null;
   isLive: boolean;
+  next?: RemoteNext | null;
 }) {
   const { status, deviceName } = cast;
-  const note =
-    cast.phase === "connecting" || status?.state === "loading"
-      ? "Loading on the TV…"
-      : status?.state === "buffering"
-        ? "Buffering…"
-        : null;
+  const state: RemoteState =
+    cast.phase === "connecting"
+      ? "connecting"
+      : status?.state === "loading" || status?.state === "idle"
+        ? "loading"
+        : status?.state === "buffering"
+          ? "buffering"
+          : status?.state === "paused"
+            ? "paused"
+            : "playing";
   return (
     <RemotePlaybackScreen
-      icon={<Cast className="h-16 w-16 text-white/80" />}
-      label={`Playing on ${deviceName ?? "a Cast device"}`}
+      icon={<Cast />}
+      deviceLabel={deviceName ?? "a Cast device"}
       title={title}
+      subtitle={subtitle}
+      posterUrl={posterUrl}
       isLive={isLive}
+      state={state}
       positionSec={status?.positionSec ?? 0}
       durationSec={status?.durationSec ?? null}
-      paused={status?.state === "paused"}
-      note={note}
-      stopLabel="Stop casting"
+      volume={
+        status
+          ? {
+              level: status.volume,
+              muted: status.muted,
+              onChange: cast.setVolume,
+              onToggleMute: cast.toggleMute,
+            }
+          : null
+      }
+      next={next}
+      stopLabel={cast.phase === "connecting" ? "Cancel" : "Stop casting"}
       onTogglePause={cast.togglePause}
       onSeek={cast.seekTo}
       onStop={cast.stop}

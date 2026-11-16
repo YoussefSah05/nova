@@ -528,3 +528,39 @@ Not established from documentation:
     the provider's answer), so the next run shows whether the minute is spent upstream.
 - **Not verified on a device yet:** the remote commands, the Connecting screen, and the click
   and keyboard fixes in the real app.
+
+### Faster AirPlay connect and the TV remote screen (2026-11-16)
+
+- **Reported:** connecting was slow, the TV couldn't be controlled from Nova, and the screen
+  after connecting was a placeholder (icon, title, three buttons, a display-only bar).
+- **Connect:**
+  - Clicking the AirPlay button now opens the device list and, at the same time, loads the title
+    in the AirPlay player paused and muted (`airplay_engage` with `autoplay: false`). Local
+    playback keeps running.
+  - When AVFoundation reports the external route, local playback pauses, the AirPlay player
+    jumps to the local position, unmutes and plays (`airplay_play`).
+  - If no route appears 2.5 s after the list closes, the prepared item is started muted (some
+    routes need a playing item). If it then plays on the Mac for about 4 s, or no TV takes it in
+    20 s, it's released quietly. Local playback was never interrupted, so there is nothing to
+    hand back.
+  - Status polls are every 0.4 s (were 0.8 s) and report `buffering`.
+  - Measured on an Apple TV: button 15:00:39.87, route 42.70 (the user picking), TV fetching
+    the film 46.08, about 3.4 s after the pick (was 6 s or more).
+- **Control:**
+  - The pause and play at 15:01:04 came from the TV side: no on-screen command was logged and no
+    `MPRemoteCommandCenter` handler fired. The Apple TV drives the AVPlayer directly, and the
+    screen follows its rate.
+  - On-screen play/pause and seek now log (`airplay: toggle pause (player)`, `airplay: seek
+    (player)`), so a failing control shows in the log.
+- **Screen (`RemotePlayback.tsx`, shared by AirPlay and Cast):**
+  - blurred poster backdrop, poster, device chip, display-font title and subtitle, and a state
+    line for connecting, loading, buffering, playing, paused and live;
+  - a glass control bar: a draggable seek bar (seeks on release and holds the target until the
+    TV reports it), elapsed and remaining time, ±10 s, play/pause, next episode, TV volume and
+    mute, and Stop (Cancel while connecting);
+  - controls that can't act yet are disabled; every button has hover, focus-visible and
+    keyboard paths.
+  - Cast gained `setVolume`/`toggleMute` (`cast_set_volume`, `cast_set_mute`); AirPlay uses
+    `airplay_set_volume`.
+- **Not verified on a device yet:** AirPlay volume reaching the TV (AVPlayer volume during
+  external playback), the redesigned screen in the real app, and Cast volume.

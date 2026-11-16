@@ -233,6 +233,8 @@ function controller(overrides: Partial<CastController>): CastController {
     stop: vi.fn(),
     togglePause: vi.fn(),
     seekTo: vi.fn(),
+    setVolume: vi.fn(),
+    toggleMute: vi.fn(),
     ...overrides,
   };
 }

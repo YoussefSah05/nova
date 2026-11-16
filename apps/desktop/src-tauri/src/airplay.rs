@@ -48,6 +48,8 @@ pub struct AirPlayStatus {
     /// The item plays on this Mac, not on a device: no AirPlay route took it
     /// (the picker was dismissed, or the Mac itself was picked).
     pub playing_locally: bool,
+    /// Waiting for data before it can play (starting, or rebuffering).
+    pub buffering: bool,
     pub position_sec: f64,
     pub duration_sec: Option<f64>,
     pub paused: bool,
@@ -145,10 +147,12 @@ mod imp {
         }
 
         /// Load `url` into the player at `position_sec`, muted, and start
-        /// playing. Muted so that if no external route is actually selected we
-        /// don't double up audio with the still-playing mpv session; the
-        /// frontend unmutes once `engaged` is confirmed.
-        fn load(&self, url: &str, position_sec: f64, mtm: MainThreadMarker) {
+        /// playing when `autoplay`. Muted so that if no external route is
+        /// actually selected we don't double up audio with the still-playing
+        /// mpv session; the frontend unmutes once `engaged` is confirmed.
+        /// Without `autoplay` the item is prepared while the device list is
+        /// open, so a picked TV takes it over as soon as it connects.
+        fn load(&self, url: &str, position_sec: f64, autoplay: bool, mtm: MainThreadMarker) {
             // SAFETY: standard AVFoundation calls on the main thread; all
             // arguments outlive the calls.
             unsafe {
@@ -163,7 +167,22 @@ mod imp {
                 if position_sec > 0.0 {
                     player.seekToTime(CMTime::with_seconds(position_sec, TIMESCALE));
                 }
-                player.play();
+                if autoplay {
+                    player.play();
+                }
+            }
+        }
+
+        fn play(&self) {
+            // SAFETY: main-thread AVPlayer call.
+            unsafe { self.player().play() }
+        }
+
+        fn set_volume(&self, volume: f64) {
+            // SAFETY: main-thread setter; AVPlayer volume is 0.0..=1.0.
+            unsafe {
+                self.player()
+                    .setVolume(volume.clamp(0.0, 1.0) as core::ffi::c_float);
             }
         }
 
@@ -321,6 +340,7 @@ mod imp {
                 let tcs = player.timeControlStatus();
                 let paused = tcs == AVPlayerTimeControlStatus::Paused;
 
+                let buffering = tcs == AVPlayerTimeControlStatus::WaitingToPlayAtSpecifiedRate;
                 let playing_locally = !engaged
                     && tcs == AVPlayerTimeControlStatus::Playing
                     && item
@@ -352,6 +372,7 @@ mod imp {
                     engaged,
                     active,
                     playing_locally,
+                    buffering,
                     position_sec,
                     duration_sec,
                     paused,
@@ -618,7 +639,7 @@ mod imp {
         let logged = Arc::new(std::sync::Mutex::new(String::new()));
         tauri::async_runtime::spawn(async move {
             loop {
-                tokio::time::sleep(Duration::from_millis(800)).await;
+                tokio::time::sleep(Duration::from_millis(400)).await;
                 let engine = engine.clone();
                 let app2 = app.clone();
                 let logged = logged.clone();
@@ -693,15 +714,24 @@ mod imp {
         url: String,
         position_sec: f64,
         title: String,
+        autoplay: bool,
     ) {
         if let Ok(mut current) = engine.title.lock() {
             *current = title;
         }
         with_main(engine, app, move |inner| {
             if let Some(mtm) = MainThreadMarker::new() {
-                inner.load(&url, position_sec, mtm);
+                inner.load(&url, position_sec, autoplay, mtm);
             }
         });
+    }
+
+    pub fn play(engine: &Arc<AirPlayEngine>, app: &AppHandle) {
+        with_main(engine, app, |inner| inner.play());
+    }
+
+    pub fn set_volume(engine: &Arc<AirPlayEngine>, app: &AppHandle, volume: f64) {
+        with_main(engine, app, move |inner| inner.set_volume(volume));
     }
 
     pub fn disengage(engine: &Arc<AirPlayEngine>, app: &AppHandle) {
@@ -758,9 +788,20 @@ impl AirPlayEngine {
         _url: String,
         _position_sec: f64,
         _title: String,
+        _autoplay: bool,
     ) {
         #[cfg(target_os = "macos")]
-        imp::engage(self, _app, _url, _position_sec, _title);
+        imp::engage(self, _app, _url, _position_sec, _title, _autoplay);
+    }
+
+    pub fn play(self: &Arc<Self>, _app: &tauri::AppHandle) {
+        #[cfg(target_os = "macos")]
+        imp::play(self, _app);
+    }
+
+    pub fn set_volume(self: &Arc<Self>, _app: &tauri::AppHandle, _volume: f64) {
+        #[cfg(target_os = "macos")]
+        imp::set_volume(self, _app, _volume);
     }
 
     pub fn disengage(self: &Arc<Self>, _app: &tauri::AppHandle) {

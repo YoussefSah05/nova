@@ -533,12 +533,14 @@ pub async fn airplay_close_picker(
 /// frontend unmutes (and pauses mpv) once `airplay:status.engaged` confirms
 /// the external route activated.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)] // Tauri commands take flat args by design.
 pub async fn airplay_engage(
     profile_id: String,
     media_kind: String,
     media_id: i64,
     position_sec: f64,
     title: Option<String>,
+    autoplay: Option<bool>,
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<AirPlayEngageResult, ApiError> {
@@ -604,9 +606,13 @@ pub async fn airplay_engage(
     }
     *state.airplay_activity.lock().await = Some(state.own_playback(info.token.clone(), epoch));
 
-    state
-        .airplay
-        .engage(&app, link.url, position_sec, title.unwrap_or_default());
+    state.airplay.engage(
+        &app,
+        link.url,
+        position_sec,
+        title.unwrap_or_default(),
+        autoplay.unwrap_or(true),
+    );
     Ok(AirPlayEngageResult {
         proxy_token: info.token,
     })
@@ -645,11 +651,31 @@ pub async fn airplay_disengage(
     Ok(())
 }
 
+/// Start the prepared AirPlay item (loaded with `autoplay: false`).
+#[tauri::command]
+pub async fn airplay_play(app: AppHandle, state: State<'_, AppState>) -> Result<(), ApiError> {
+    tracing::info!("airplay: play");
+    state.airplay.play(&app);
+    Ok(())
+}
+
+/// AirPlay volume, 0–1.
+#[tauri::command]
+pub async fn airplay_set_volume(
+    volume: f64,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<(), ApiError> {
+    state.airplay.set_volume(&app, volume);
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn airplay_toggle_pause(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<(), ApiError> {
+    tracing::info!("airplay: toggle pause (player)");
     state.airplay.toggle_pause(&app);
     Ok(())
 }
@@ -660,6 +686,7 @@ pub async fn airplay_seek_absolute(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<(), ApiError> {
+    tracing::info!(position_sec, "airplay: seek (player)");
     state.airplay.seek_absolute(&app, position_sec);
     Ok(())
 }

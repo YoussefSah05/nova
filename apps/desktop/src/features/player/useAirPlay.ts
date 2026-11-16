@@ -1,27 +1,27 @@
-//! AirPlay handoff hook.
+//! AirPlay hand-off.
 //!
-//! The local engine is libmpv (renders into a `CAOpenGLLayer`, which cannot
-//! AirPlay). When the user picks an AirPlay device through the native
-//! `AVRoutePickerView` overlay, the backend `AVPlayer` engine takes over and
-//! streams the proxy HLS URL to the device. This hook owns the frontend side
-//! of that handoff:
+//! The local engine is libmpv, which can't AirPlay; a separate AVFoundation
+//! player plays the title on the TV (it fetches a LAN link to Nova's proxy).
+//! This hook owns the player's side of the hand-off:
 //!
-//! - Listens for `airplay:status` (engine state) and `airplay:picker-closed`
-//!   (user finished with the system picker). On picker close it pauses mpv
-//!   (`onEngage`) and calls `airplay_engage`, so the Mac never decodes or
-//!   fetches the title twice; once `status.engaged` confirms the route it
-//!   unmutes the external player. If the route never activates (cancelled,
-//!   or the Mac picked), mpv resumes where it was.
-//! - On disconnect (engaged → not engaged) or an explicit Stop it resumes mpv
-//!   at the AirPlay position (`onDisengage`).
-//! - A new title while on AirPlay (next episode, another channel) plays on
-//!   the same Apple TV.
-//! - Opens the system AirPlay list from the player's button
-//!   (`airplay_open_picker`). The native picker is never left on screen: a
-//!   native view draws above the page, so it would double the icon and show
-//!   through menus. If it can't be opened from code (`airplay:picker-
-//!   unavailable`), it sits visible over the button for a few seconds for a
-//!   direct click.
+//! - **Prepare while choosing.** Clicking the AirPlay button opens the system
+//!   device list and, at the same time, loads the title paused and muted in
+//!   the AirPlay player (`autoplay: false`). Picking a TV then switches a
+//!   ready item instead of starting from nothing, which is what made the TV
+//!   take ~6 s. Local playback keeps running meanwhile.
+//! - **Take over on the route.** As soon as AVFoundation reports the external
+//!   route (`status.engaged`), local playback pauses, the AirPlay player jumps
+//!   to where local playback is, unmutes and plays.
+//! - **Nothing picked.** If the route hasn't appeared shortly after the list
+//!   closes, the prepared player is started muted (a route can need a playing
+//!   item); if it then plays on the Mac instead, or nothing happens for a
+//!   while, it's released quietly. Local playback was never interrupted.
+//! - **Ending.** Stop, the TV going away, or an error hands back to local
+//!   playback at the TV's position. A new title while on AirPlay (next
+//!   episode, another channel) plays on the same TV.
+//! - The system device list is opened from the player's own button
+//!   (`airplay_open_picker`); if it can't be (`airplay:picker-unavailable`),
+//!   the native picker shows over the button for a direct click.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -33,6 +33,7 @@ export interface AirPlayStatus {
   engaged: boolean;
   active: boolean;
   playingLocally: boolean;
+  buffering: boolean;
   positionSec: number;
   durationSec: number | null;
   paused: boolean;
@@ -48,26 +49,29 @@ interface UseAirPlayArgs {
   mediaId: number;
   /// Shown on the TV and in Control Center while AirPlay plays.
   title: string;
-  /// Read the current mpv position (seconds) at engage time.
+  /// The local position (seconds) now.
   getPosition: () => number;
-  /// Read whether mpv is currently playing at engage time.
+  /// Whether local playback is running now.
   getPlaying: () => boolean;
-  /// Pause the local mpv session — called once AirPlay actually engages.
+  /// Pause local playback: the TV took over.
   onEngage: () => void;
-  /// Resume the local mpv session at `positionSec` — called on disconnect/stop.
+  /// Resume local playback at `positionSec`: AirPlay ended.
   onDisengage: (positionSec: number, wasPlaying: boolean) => void;
 }
 
-type EngageState = "idle" | "attempting" | "engaged";
+/// idle → preparing (list open, title loading paused) → checking (list
+/// closed, waiting for the route) → starting (started muted, still waiting)
+/// → engaged. Any step before engaged can end quietly back at idle.
+export type AirPlayPhase = "idle" | "preparing" | "checking" | "starting" | "engaged";
 
-/// The longest wait for `status.engaged` after the picker closes. The Mac
-/// reads the start of the title before the TV takes over (6 s on an Apple
-/// TV), and the Mac's muted player may start a moment before the TV takes
-/// it, so neither is a quick signal. The "Connecting…" screen has Cancel.
-export const ENGAGE_TIMEOUT_MS = 30_000;
-/// Polls (≈0.8 s apart) of the title playing on the Mac, not the TV, before
-/// deciding no AirPlay device took it (about 10 s).
-const LOCAL_POLLS_TO_GIVE_UP = 12;
+/// After the list closes, how long the route gets to appear for the prepared
+/// item before it's started muted.
+export const ROUTE_CHECK_MS = 2_500;
+/// The longest wait after that for a TV to take the started item.
+export const START_TIMEOUT_MS = 20_000;
+/// Polls (≈0.4 s apart) of the item playing on the Mac, not a TV, before
+/// deciding nothing was picked (about 4 s).
+const LOCAL_POLLS_TO_GIVE_UP = 10;
 /// How long the native picker stays clickable when it couldn't be opened
 /// from code.
 export const PICKER_FALLBACK_MS = 8_000;
@@ -84,156 +88,198 @@ export function useAirPlay({
   onDisengage,
 }: UseAirPlayArgs) {
   const [available, setAvailable] = useState(false);
-  const [engaged, setEngaged] = useState(false);
+  const [phase, setPhaseState] = useState<AirPlayPhase>("idle");
   const [status, setStatus] = useState<AirPlayStatus | null>(null);
   const [pickerFallback, setPickerFallback] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  /// Between picking a device and the TV taking over.
-  const [connecting, setConnecting] = useState(false);
 
-  // Mutable handoff state kept in refs so the event subscription stays stable.
-  const engageRef = useRef<EngageState>("idle");
+  const phaseRef = useRef<AirPlayPhase>("idle");
   const generationRef = useRef(0);
-  const proxyTokenRef = useRef<string | null>(null);
+  const tokenRef = useRef<string | null>(null);
   const prevEngagedRef = useRef(false);
   const resumeRef = useRef<{ position: number; wasPlaying: boolean } | null>(null);
-  const attemptTimerRef = useRef<number | null>(null);
+  const timerRef = useRef<number | null>(null);
   const localPollsRef = useRef(0);
 
-  // Latest prop callbacks, so handlers don't need them in their dep arrays.
   const cbRef = useRef({ getPosition, getPlaying, onEngage, onDisengage });
   cbRef.current = { getPosition, getPlaying, onEngage, onDisengage };
   const mediaRef = useRef({ profileId, mediaKind, mediaId, title });
   mediaRef.current = { profileId, mediaKind, mediaId, title };
 
-  const clearAttemptTimer = useCallback(() => {
-    if (attemptTimerRef.current !== null) {
-      window.clearTimeout(attemptTimerRef.current);
-      attemptTimerRef.current = null;
+  const setPhase = useCallback((next: AirPlayPhase) => {
+    phaseRef.current = next;
+    setPhaseState(next);
+  }, []);
+
+  const clearTimer = useCallback(() => {
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
     }
   }, []);
 
-  // Release the proxy session + AVPlayer item and reset to idle.
+  /// Release the AirPlay item and its stream, back to idle. Local playback
+  /// is the caller's business.
   const teardown = useCallback(async () => {
-    clearAttemptTimer();
+    clearTimer();
     generationRef.current += 1;
-    engageRef.current = "idle";
+    setPhase("idle");
     prevEngagedRef.current = false;
+    localPollsRef.current = 0;
     resumeRef.current = null;
-    setConnecting(false);
-    const token = proxyTokenRef.current;
-    proxyTokenRef.current = null;
-    setEngaged(false);
+    const token = tokenRef.current;
+    tokenRef.current = null;
     await invokeSession("airplay", "airplay_disengage", { proxyToken: token }).catch(
       () => undefined
     );
-  }, [clearAttemptTimer]);
+  }, [clearTimer, setPhase]);
 
-  // Disconnect/stop: hand back to mpv at the external position, then tear down.
-  const handBackToMpv = useCallback(
+  /// AirPlay ended after the TV took over: local playback resumes at the
+  /// TV's position.
+  const handBack = useCallback(
     async (positionSec: number) => {
       const resume = resumeRef.current;
-      resumeRef.current = null;
-      const pos = positionSec > 0 ? positionSec : (resume?.position ?? 0);
-      cbRef.current.onDisengage(pos, resume?.wasPlaying ?? true);
+      const position = positionSec > 0 ? positionSec : (resume?.position ?? 0);
+      cbRef.current.onDisengage(position, resume?.wasPlaying ?? true);
       await teardown();
     },
     [teardown]
   );
 
+  /// End whatever stage AirPlay is in: hand back if the TV had it,
+  /// otherwise just release (local playback was never paused).
+  const end = useCallback(
+    async (positionSec: number) => {
+      if (phaseRef.current === "engaged") await handBack(positionSec);
+      else await teardown();
+    },
+    [handBack, teardown]
+  );
+
+  /// Load the current title in the AirPlay player. Resolves to whether this
+  /// is still the current attempt.
+  const load = useCallback(async (positionSec: number, autoplay: boolean) => {
+    const generation = ++generationRef.current;
+    try {
+      const { profileId, mediaKind, mediaId, title } = mediaRef.current;
+      const res = (await invokeSession("airplay", "airplay_engage", {
+        profileId,
+        mediaKind,
+        mediaId,
+        positionSec,
+        title,
+        autoplay,
+      })) as { proxyToken: string };
+      if (generation !== generationRef.current) {
+        // Stopped or replaced meanwhile: release this title only.
+        await invokeSession("airplay", "airplay_disengage", {
+          proxyToken: res.proxyToken,
+        }).catch(() => undefined);
+        return false;
+      }
+      tokenRef.current = res.proxyToken;
+      return true;
+    } catch (err) {
+      if (generation !== generationRef.current) return false;
+      setError(err instanceof Error ? err.message : String(err));
+      return false;
+    }
+  }, []);
+
+  /// The TV has the route: local playback stops and the TV continues from
+  /// where local playback is.
+  const takeOver = useCallback(
+    (s: AirPlayStatus) => {
+      clearTimer();
+      localPollsRef.current = 0;
+      const live = mediaRef.current.mediaKind === "live";
+      const position = cbRef.current.getPosition();
+      resumeRef.current = {
+        position: resumeRef.current?.position ?? position,
+        wasPlaying: resumeRef.current?.wasPlaying ?? cbRef.current.getPlaying(),
+      };
+      cbRef.current.onEngage();
+      setPhase("engaged");
+      if (!live && position > 0 && Math.abs(position - s.positionSec) > 1) {
+        void invoke("airplay_seek_absolute", { positionSec: position }).catch(() => undefined);
+      }
+      void invoke("airplay_set_mute", { muted: false }).catch(() => undefined);
+      if (s.paused) void invoke("airplay_play").catch(() => undefined);
+    },
+    [clearTimer, setPhase]
+  );
+
+  /// No route yet: start the prepared item muted (some routes need a
+  /// playing item), and give a TV a while to take it.
+  const startMuted = useCallback(() => {
+    if (phaseRef.current !== "checking") return;
+    setPhase("starting");
+    void invoke("airplay_play").catch(() => undefined);
+    clearTimer();
+    timerRef.current = window.setTimeout(() => {
+      if (phaseRef.current === "starting") void teardown();
+    }, START_TIMEOUT_MS);
+  }, [clearTimer, setPhase, teardown]);
+
   const handleStatus = useCallback(
     (s: AirPlayStatus) => {
       setStatus(s);
       setAvailable(s.available);
-
       const wasEngaged = prevEngagedRef.current;
       prevEngagedRef.current = s.engaged;
+      const current = phaseRef.current;
+      if (current === "idle") return;
 
-      if (engageRef.current !== "idle" && s.error) {
-        // AVFoundation couldn't play the title (on the Mac or the TV):
-        // say so and play locally again.
+      if (s.error) {
         setError(s.error);
-        void handBackToMpv(s.positionSec);
+        void end(s.positionSec);
         return;
       }
-
-      // Playing on the Mac while attempting: no device took the title.
-      localPollsRef.current =
-        engageRef.current === "attempting" && s.playingLocally ? localPollsRef.current + 1 : 0;
-      if (localPollsRef.current >= LOCAL_POLLS_TO_GIVE_UP) {
-        localPollsRef.current = 0;
-        void handBackToMpv(0);
+      if (current !== "engaged" && s.engaged) {
+        takeOver(s);
         return;
       }
-
-      if (engageRef.current === "attempting" && s.engaged) {
-        // External route activated — complete the handoff (mpv is already
-        // paused).
-        engageRef.current = "engaged";
-        clearAttemptTimer();
-        setConnecting(false);
-        void invoke("airplay_set_mute", { muted: false }).catch(() => undefined);
-        setEngaged(true);
-        return;
-      }
-
-      if (engageRef.current === "engaged" && wasEngaged && !s.engaged) {
-        // Device disconnected while playing — resume locally.
-        void handBackToMpv(s.positionSec);
-      }
-    },
-    [clearAttemptTimer, handBackToMpv]
-  );
-
-  /// Load the current title on AirPlay from `positionSec` (negative: its
-  /// saved position) and wait for the route to take it.
-  const engage = useCallback(
-    async (positionSec: number) => {
-      const generation = ++generationRef.current;
-      engageRef.current = "attempting";
-      clearAttemptTimer();
-      try {
-        const { profileId, mediaKind, mediaId, title } = mediaRef.current;
-        const res = (await invokeSession("airplay", "airplay_engage", {
-          profileId,
-          mediaKind,
-          mediaId,
-          positionSec,
-          title,
-        })) as { proxyToken: string };
-        if (generation !== generationRef.current) {
-          // Stopped or replaced meanwhile: release this title only.
-          await invokeSession("airplay", "airplay_disengage", {
-            proxyToken: res.proxyToken,
-          }).catch(() => undefined);
-          return;
+      if (current === "starting") {
+        localPollsRef.current = s.playingLocally ? localPollsRef.current + 1 : 0;
+        if (localPollsRef.current >= LOCAL_POLLS_TO_GIVE_UP) {
+          // Playing on the Mac: nothing was picked.
+          void teardown();
         }
-        proxyTokenRef.current = res.proxyToken;
-        // If the route never activates (user cancelled / picked the Mac),
-        // play locally again.
-        attemptTimerRef.current = window.setTimeout(() => {
-          if (engageRef.current === "attempting") void handBackToMpv(0);
-        }, ENGAGE_TIMEOUT_MS);
-      } catch {
-        if (generation === generationRef.current) await handBackToMpv(0);
+        return;
+      }
+      if (current === "engaged" && wasEngaged && !s.engaged) {
+        // The TV went away (switched off, another source, picked the Mac).
+        void handBack(s.positionSec);
       }
     },
-    [clearAttemptTimer, handBackToMpv]
+    [end, handBack, takeOver, teardown]
   );
 
-  const handlePickerClosed = useCallback(async () => {
-    if (!enabled || engageRef.current !== "idle") return;
-    setError(null);
-    const position = cbRef.current.getPosition();
-    resumeRef.current = { position, wasPlaying: cbRef.current.getPlaying() };
-    // The Mac stops before AirPlay loads the title: one decoder, one
-    // connection to the provider.
-    cbRef.current.onEngage();
-    setConnecting(true);
-    await engage(position);
-  }, [enabled, engage]);
+  /// Open the system device list from `button`, preparing the title meanwhile.
+  const openPicker = useCallback(
+    (button: HTMLElement) => {
+      if (!enabled) return;
+      setError(null);
+      const r = button.getBoundingClientRect();
+      void invoke("airplay_open_picker", {
+        rect: { x: r.x, y: r.y, width: r.width, height: r.height },
+      }).catch(() => undefined);
+      if (phaseRef.current !== "idle") return;
+      const position = cbRef.current.getPosition();
+      resumeRef.current = { position, wasPlaying: cbRef.current.getPlaying() };
+      setPhase("preparing");
+      void load(mediaRef.current.mediaKind === "live" ? 0 : position, false);
+    },
+    [enabled, load, setPhase]
+  );
 
-  // Subscribe once; handlers read mutable state from refs.
+  const handlePickerClosed = useCallback(() => {
+    if (phaseRef.current !== "preparing") return;
+    setPhase("checking");
+    clearTimer();
+    timerRef.current = window.setTimeout(startMuted, ROUTE_CHECK_MS);
+  }, [clearTimer, setPhase, startMuted]);
+
   useEffect(() => {
     if (!enabled) return;
     let cancelled = false;
@@ -243,7 +289,7 @@ export function useAirPlay({
     const pickerUnlisten = listen("airplay:picker-closed", () => {
       if (cancelled) return;
       setPickerFallback(false);
-      void handlePickerClosed();
+      handlePickerClosed();
     });
     const fallbackUnlisten = listen("airplay:picker-unavailable", () => {
       if (!cancelled) setPickerFallback(true);
@@ -256,21 +302,22 @@ export function useAirPlay({
     };
   }, [enabled, handleStatus, handlePickerClosed]);
 
-  // A new title while on AirPlay goes to the same Apple TV (from its saved
-  // position; a channel from live). The screen stays up meanwhile.
+  // A new title while on AirPlay goes to the same TV (from its saved
+  // position; a channel from live). Anything short of engaged is dropped.
   const firstMediaRef = useRef(true);
   useEffect(() => {
     if (firstMediaRef.current) {
       firstMediaRef.current = false;
       return;
     }
-    if (engageRef.current === "idle") return;
-    if (!enabled) {
+    const current = phaseRef.current;
+    if (current === "idle") return;
+    if (!enabled || current !== "engaged") {
       void teardown();
       return;
     }
     resumeRef.current = { position: 0, wasPlaying: true };
-    void engage(mediaKind === "live" ? 0 : -1);
+    void load(mediaKind === "live" ? 0 : -1, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [profileId, mediaKind, mediaId, enabled]);
 
@@ -284,41 +331,17 @@ export function useAirPlay({
     return () => window.clearTimeout(timer);
   }, [pickerFallback]);
 
+  // A closed player leaves nothing on the TV or on screen.
   useEffect(() => {
     return () => {
       void invoke("airplay_close_picker").catch(() => undefined);
-    };
-  }, []);
-
-  /// Open the system AirPlay list, anchored on `button`.
-  const openPicker = useCallback(
-    (button: HTMLElement) => {
-      if (!enabled) return;
-      const r = button.getBoundingClientRect();
-      void invoke("airplay_open_picker", {
-        rect: { x: r.x, y: r.y, width: r.width, height: r.height },
-      }).catch(() => undefined);
-    },
-    [enabled]
-  );
-
-  // Tear down on unmount so a closed modal doesn't leave AVPlayer running.
-  useEffect(() => {
-    return () => {
-      if (engageRef.current !== "idle") void teardown();
+      if (phaseRef.current !== "idle") void teardown();
     };
   }, [teardown]);
 
   const stop = useCallback(() => {
-    void handBackToMpv(status?.positionSec ?? 0);
-  }, [handBackToMpv, status]);
-
-  const clearError = useCallback(() => setError(null), []);
-
-  /// Give up connecting: the Mac plays again where it was.
-  const cancel = useCallback(() => {
-    void handBackToMpv(0);
-  }, [handBackToMpv]);
+    void end(status?.positionSec ?? 0);
+  }, [end, status]);
 
   const togglePause = useCallback(() => {
     void invoke("airplay_toggle_pause").catch(() => undefined);
@@ -330,17 +353,32 @@ export function useAirPlay({
     );
   }, []);
 
+  const setVolume = useCallback((volume: number) => {
+    void invoke("airplay_set_volume", { volume: Math.min(1, Math.max(0, volume)) }).catch(
+      () => undefined
+    );
+  }, []);
+
+  const toggleMute = useCallback(() => {
+    void invoke("airplay_set_mute", { muted: !(status?.muted ?? false) }).catch(() => undefined);
+  }, [status]);
+
+  const clearError = useCallback(() => setError(null), []);
+
   return {
     available,
-    engaged,
-    connecting,
+    phase,
+    engaged: phase === "engaged",
+    /// A TV was picked (or may have been) and hasn't taken over yet.
+    connecting: phase === "checking" || phase === "starting",
     status,
     error,
     clearError,
     openPicker,
     stop,
-    cancel,
     togglePause,
     seekTo,
+    setVolume,
+    toggleMute,
   };
 }

@@ -332,6 +332,8 @@ pub fn run() {
             commands::playback::airplay_close_picker,
             commands::playback::airplay_engage,
             commands::playback::airplay_disengage,
+            commands::playback::airplay_play,
+            commands::playback::airplay_set_volume,
             commands::playback::airplay_toggle_pause,
             commands::playback::airplay_seek_absolute,
             commands::playback::airplay_set_mute,

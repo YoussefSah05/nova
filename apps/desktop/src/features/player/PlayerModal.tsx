@@ -46,7 +46,7 @@ import { PlayerCompanion, type CompanionTab } from "./PlayerCompanion";
 import { CaptionStyleControls } from "./CaptionStyleControls";
 import { LiveVariantOptions } from "./LiveVariantOptions";
 import { PlayerPanel, PanelOptions, type PanelRow } from "./PlayerPanel";
-import { episodeToMedia } from "./episodeMedia";
+import { episodeLabel, episodeToMedia } from "./episodeMedia";
 import { usePlaybackEnded, usePlaybackRecover } from "./usePlaybackEnded";
 import { sourceCaptionNote, useSourceCaptions } from "./useSourceCaptions";
 import { useTranslatedCaptions } from "./useTranslatedCaptions";
@@ -1463,6 +1463,14 @@ export function PlayerModal({
         }
       : undefined
   );
+  // Next episode from the TV remote screen: it plays on the same TV.
+  const remoteNext =
+    nextEpisode && playNextEpisode
+      ? {
+          label: episodeLabel(nextEpisode),
+          onPlay: playNextEpisode,
+        }
+      : null;
   const { zap: zapChannel } = useChannelZap({
     profileId,
     sourceId: sourceId ?? null,
@@ -1975,18 +1983,32 @@ export function PlayerModal({
           )}
 
           {/* While a Cast device plays the title. */}
-          {cast.phase !== "idle" && <CastScreen cast={cast} title={media.title} isLive={isLive} />}
+          {cast.phase !== "idle" && (
+            <CastScreen
+              cast={cast}
+              title={media.title}
+              subtitle={media.subtitle}
+              posterUrl={media.posterUrl}
+              isLive={isLive}
+              next={remoteNext}
+            />
+          )}
 
-          {/* AirPlay placeholder while streaming to an external device. */}
+          {/* The TV remote while AirPlay connects and plays. */}
           {(airplay.engaged || airplay.connecting) && (
             <AirPlayOverlay
               title={media.title}
+              subtitle={media.subtitle}
+              posterUrl={media.posterUrl}
               isLive={isLive}
               status={airplay.status}
-              connecting={airplay.connecting && !airplay.engaged}
-              onStop={airplay.engaged ? airplay.stop : airplay.cancel}
+              connecting={airplay.connecting}
+              next={remoteNext}
+              onStop={airplay.stop}
               onTogglePause={airplay.togglePause}
               onSeek={airplay.seekTo}
+              onSetVolume={airplay.setVolume}
+              onToggleMute={airplay.toggleMute}
             />
           )}
 

@@ -257,6 +257,18 @@ export function useCast({
     );
   }, []);
 
+  const setVolume = useCallback((volume: number) => {
+    void invoke("cast_set_volume", { volume: Math.min(1, Math.max(0, volume)) }).catch(
+      () => undefined
+    );
+  }, []);
+
+  const toggleMute = useCallback(() => {
+    void invoke("cast_set_mute", { muted: !(statusRef.current?.muted ?? false) }).catch(
+      () => undefined
+    );
+  }, []);
+
   const clearError = useCallback(() => setError(null), []);
 
   return {
@@ -272,6 +284,8 @@ export function useCast({
     stop,
     togglePause,
     seekTo,
+    setVolume,
+    toggleMute,
   };
 }
 

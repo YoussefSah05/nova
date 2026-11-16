@@ -23,7 +23,16 @@ Details: [`implementation/casting.md`](implementation/casting.md).
 - **Verified on an Apple TV (2026-11-16):** a film streamed from the LAN link.
   - The first hand-off fix replaced a 6 s cutoff that ended the cast just as the TV took over.
   - Errors now show next to the AirPlay button.
-- **Open:** writing watch progress during AirPlay.
+- **Faster connect and a finished TV remote (2026-11-16):**
+  - the title loads paused while the AirPlay device list is open, so a picked TV takes a ready
+    item; local playback keeps running until the TV has the route;
+  - on an Apple TV, about 3.4 s from picking the TV to the TV fetching the film (was 6 s or
+    more); play/pause from the TV's own remote worked;
+  - the screen shown while a TV plays (AirPlay and Cast) is now a full remote: artwork, device
+    and state, draggable seek bar, ±10 s, play/pause, next episode, TV volume and mute, Stop;
+  - `airplay_play` and `airplay_set_volume` were added; Cast gained volume and mute.
+- **Open:** writing watch progress during AirPlay; AirPlay volume and the redesigned screen
+  still need a check on the TV.
 
 ### Google Cast in the player (casting C2b) — 2026-11-16
 

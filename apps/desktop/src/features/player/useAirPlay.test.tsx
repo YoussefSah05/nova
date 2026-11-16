@@ -2,7 +2,7 @@ import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { useAirPlay, type AirPlayStatus } from "./useAirPlay";
+import { ROUTE_CHECK_MS, START_TIMEOUT_MS, useAirPlay, type AirPlayStatus } from "./useAirPlay";
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn() }));
 
@@ -18,15 +18,18 @@ function status(overrides: Partial<AirPlayStatus> = {}): AirPlayStatus {
     engaged: false,
     active: true,
     playingLocally: false,
+    buffering: false,
     positionSec: 0,
     durationSec: null,
-    paused: false,
+    paused: true,
     volume: 1,
     muted: true,
     error: null,
     ...overrides,
   };
 }
+
+const button = () => document.createElement("button");
 
 function setup(
   media: { mediaKind: "live" | "vod" | "episode"; mediaId: number } = {
@@ -54,6 +57,14 @@ function setup(
   return { ...hook, onEngage, onDisengage };
 }
 
+/// Click the AirPlay button: the list opens and the title is prepared.
+async function openList(result: { current: ReturnType<typeof useAirPlay> }) {
+  await act(async () => {});
+  await act(async () => {
+    result.current.openPicker(button());
+  });
+}
+
 beforeEach(() => {
   handlers.clear();
   vi.mocked(listen).mockImplementation(async (event, handler) => {
@@ -72,8 +83,94 @@ afterEach(() => {
   vi.mocked(invoke).mockClear();
 });
 
-describe("AirPlay lifetime", () => {
-  it("releases a handoff that finishes after the player closes", async () => {
+describe("AirPlay hand-off", () => {
+  it("prepares the title paused while the device list is open, without stopping the Mac", async () => {
+    const { result, onEngage } = setup();
+    await openList(result);
+    expect(invoke).toHaveBeenCalledWith("airplay_open_picker", expect.anything());
+    expect(invoke).toHaveBeenCalledWith("airplay_engage", {
+      profileId: "fixture",
+      mediaKind: "vod",
+      mediaId: 1,
+      positionSec: 120,
+      title: "Fixture film",
+      autoplay: false,
+    });
+    expect(onEngage).not.toHaveBeenCalled();
+    expect(result.current.phase).toBe("preparing");
+  });
+
+  it("hands over as soon as the TV takes the route: pauses the Mac, unmutes and plays", async () => {
+    const { result, onEngage } = setup();
+    await openList(result);
+    await act(async () => {
+      emit("airplay:status", status({ engaged: true, positionSec: 118, paused: true }));
+    });
+    expect(result.current.engaged).toBe(true);
+    expect(onEngage).toHaveBeenCalledTimes(1);
+    expect(invoke).toHaveBeenCalledWith("airplay_seek_absolute", { positionSec: 120 });
+    expect(invoke).toHaveBeenCalledWith("airplay_set_mute", { muted: false });
+    expect(invoke).toHaveBeenCalledWith("airplay_play");
+  });
+
+  it("releases the prepared title quietly when the list closes with nothing picked", async () => {
+    vi.useFakeTimers();
+    const { result, onEngage, onDisengage } = setup();
+    await openList(result);
+    await act(async () => {
+      emit("airplay:picker-closed");
+    });
+    expect(result.current.connecting).toBe(true);
+    await act(async () => {
+      vi.advanceTimersByTime(ROUTE_CHECK_MS);
+    });
+    expect(invoke).toHaveBeenCalledWith("airplay_play");
+    // It plays on the Mac, not a TV: nothing was picked.
+    for (let poll = 0; poll < 10; poll += 1) {
+      await act(async () => {
+        emit("airplay:status", status({ playingLocally: true, paused: false }));
+      });
+    }
+    expect(result.current.phase).toBe("idle");
+    expect(onEngage).not.toHaveBeenCalled();
+    expect(onDisengage).not.toHaveBeenCalled();
+    expect(invoke).toHaveBeenCalledWith("airplay_disengage", {
+      proxyToken: "air-fixture-session",
+    });
+  });
+
+  it("gives a slow TV time to take the started title, then gives up", async () => {
+    vi.useFakeTimers();
+    const { result } = setup();
+    await openList(result);
+    await act(async () => {
+      emit("airplay:picker-closed");
+      vi.advanceTimersByTime(ROUTE_CHECK_MS);
+    });
+    expect(result.current.phase).toBe("starting");
+    await act(async () => {
+      vi.advanceTimersByTime(START_TIMEOUT_MS);
+    });
+    expect(result.current.phase).toBe("idle");
+  });
+
+  it("can be cancelled while connecting", async () => {
+    const { result, onDisengage } = setup();
+    await openList(result);
+    await act(async () => {
+      emit("airplay:picker-closed");
+    });
+    await act(async () => {
+      result.current.stop();
+    });
+    expect(result.current.connecting).toBe(false);
+    expect(onDisengage).not.toHaveBeenCalled();
+    expect(invoke).toHaveBeenCalledWith("airplay_disengage", {
+      proxyToken: "air-fixture-session",
+    });
+  });
+
+  it("releases a hand-off that finishes after the player closes", async () => {
     let finish!: (result: { proxyToken: string }) => void;
     vi.mocked(invoke).mockImplementation((command) =>
       command === "airplay_engage"
@@ -82,11 +179,8 @@ describe("AirPlay lifetime", () => {
           })
         : Promise.resolve()
     );
-    const { unmount } = setup();
-    await act(async () => {});
-    await act(async () => {
-      emit("airplay:picker-closed");
-    });
+    const { result, unmount } = setup();
+    await openList(result);
     unmount();
     await act(async () => {
       finish({ proxyToken: "late-fixture-session" });
@@ -96,91 +190,11 @@ describe("AirPlay lifetime", () => {
     });
   });
 
-  it("pauses the Mac before AirPlay loads the title, and resumes if no TV takes it", async () => {
-    vi.useFakeTimers();
-    const { onEngage, onDisengage } = setup();
-    await act(async () => {});
-    await act(async () => {
-      emit("airplay:picker-closed");
-    });
-    expect(onEngage).toHaveBeenCalledTimes(1);
-    expect(invoke).toHaveBeenCalledWith("airplay_engage", {
-      profileId: "fixture",
-      mediaKind: "vod",
-      mediaId: 1,
-      positionSec: 120,
-      title: "Fixture film",
-    });
-    await act(async () => {
-      vi.advanceTimersByTime(30_000);
-    });
-    expect(onDisengage).toHaveBeenCalledWith(120, true);
-    expect(invoke).toHaveBeenCalledWith("airplay_disengage", {
-      proxyToken: "air-fixture-session",
-    });
-  });
-
-  it("waits for a TV that takes a few seconds to take over", async () => {
-    vi.useFakeTimers();
-    const { result, onDisengage } = setup();
-    await act(async () => {});
-    await act(async () => {
-      emit("airplay:picker-closed");
-    });
-    // The Mac reads the start of the title meanwhile (not playing yet).
-    await act(async () => {
-      vi.advanceTimersByTime(6_500);
-      emit("airplay:status", status({ engaged: true, positionSec: 0 }));
-    });
-    expect(result.current.engaged).toBe(true);
-    expect(onDisengage).not.toHaveBeenCalled();
-    expect(invoke).not.toHaveBeenCalledWith("airplay_disengage", expect.anything());
-  });
-
-  it("shows Connecting until the TV takes over, and can be cancelled", async () => {
-    const { result, onDisengage } = setup();
-    await act(async () => {});
-    await act(async () => {
-      emit("airplay:picker-closed");
-    });
-    expect(result.current.connecting).toBe(true);
-    await act(async () => {
-      result.current.cancel();
-    });
-    expect(onDisengage).toHaveBeenCalledWith(120, true);
-    expect(result.current.connecting).toBe(false);
-    expect(invoke).toHaveBeenCalledWith("airplay_disengage", {
-      proxyToken: "air-fixture-session",
-    });
-  });
-
-  it("plays on the Mac again once it's clear no TV took the title", async () => {
-    const { result, onDisengage } = setup();
-    await act(async () => {});
-    await act(async () => {
-      emit("airplay:picker-closed");
-    });
-    // The Mac's player can start a moment before the TV takes over.
-    for (let poll = 0; poll < 11; poll += 1) {
-      await act(async () => {
-        emit("airplay:status", status({ playingLocally: true, positionSec: 121 + poll }));
-      });
-    }
-    expect(onDisengage).not.toHaveBeenCalled();
-    expect(result.current.connecting).toBe(true);
-    await act(async () => {
-      emit("airplay:status", status({ playingLocally: true, positionSec: 133 }));
-    });
-    expect(onDisengage).toHaveBeenCalledWith(120, true);
-    expect(result.current.connecting).toBe(false);
-    expect(result.current.engaged).toBe(false);
-  });
-
   it("says why AirPlay failed and plays on the Mac again", async () => {
     const { result, onDisengage } = setup();
-    await act(async () => {});
+    await openList(result);
     await act(async () => {
-      emit("airplay:picker-closed");
+      emit("airplay:status", status({ engaged: true }));
     });
     await act(async () => {
       emit(
@@ -196,17 +210,33 @@ describe("AirPlay lifetime", () => {
     expect(result.current.engaged).toBe(false);
   });
 
+  it("hands back at the TV's position when the TV goes away", async () => {
+    const { result, onDisengage } = setup();
+    await openList(result);
+    await act(async () => {
+      emit("airplay:status", status({ engaged: true, positionSec: 300, paused: false }));
+    });
+    await act(async () => {
+      emit("airplay:status", status({ engaged: false, positionSec: 340 }));
+    });
+    expect(onDisengage).toHaveBeenCalledWith(340, true);
+    expect(result.current.engaged).toBe(false);
+  });
+
+  it("drives the TV's volume", async () => {
+    const { result } = setup();
+    await act(async () => {
+      result.current.setVolume(0.4);
+    });
+    expect(invoke).toHaveBeenCalledWith("airplay_set_volume", { volume: 0.4 });
+  });
+
   it("keeps the Apple TV when the title changes", async () => {
     const { result, rerender, onDisengage } = setup();
-    await act(async () => {});
-    await act(async () => {
-      emit("airplay:picker-closed");
-    });
+    await openList(result);
     await act(async () => {
       emit("airplay:status", status({ engaged: true, positionSec: 125 }));
     });
-    expect(result.current.engaged).toBe(true);
-
     await act(async () => {
       rerender({ mediaKind: "episode", mediaId: 2 });
     });
@@ -216,6 +246,7 @@ describe("AirPlay lifetime", () => {
       mediaId: 2,
       positionSec: -1,
       title: "Fixture film",
+      autoplay: true,
     });
     expect(result.current.engaged).toBe(true);
     expect(onDisengage).not.toHaveBeenCalled();

@@ -1,13 +1,13 @@
-//! AirPlay UI components: the top-bar AirPlay button (it opens the system
-//! AirPlay list) and the "Playing on AirPlay" placeholder shown while
-//! engaged. The handoff logic lives in `useAirPlay`.
+//! AirPlay UI: the top-bar AirPlay button (it opens the system device list)
+//! and the TV remote shown while AirPlay connects and plays. The hand-off
+//! lives in `useAirPlay`.
 
 import { useEffect } from "react";
 
 import { cn } from "@/lib/utils";
 import { Airplay } from "lucide-react";
 
-import { RemotePlaybackScreen } from "./RemotePlayback";
+import { RemotePlaybackScreen, type RemoteNext, type RemoteState } from "./RemotePlayback";
 import type { AirPlayStatus } from "./useAirPlay";
 
 /// Top-bar AirPlay button: opens the system list of AirPlay devices.
@@ -59,37 +59,64 @@ export function AirPlayButton({
   );
 }
 
-/// "Playing on AirPlay" screen shown over the (paused, blanked) mpv surface
-/// while engaged. Transport drives the `airplay_*` commands and reads
-/// position/duration from the polled status.
+/// The TV remote shown while AirPlay connects and plays.
 export function AirPlayOverlay({
   title,
+  subtitle,
+  posterUrl,
   isLive,
   status,
-  connecting = false,
+  connecting,
+  next,
   onStop,
   onTogglePause,
   onSeek,
+  onSetVolume,
+  onToggleMute,
 }: {
   title: string;
+  subtitle?: string | null;
+  posterUrl?: string | null;
   isLive: boolean;
   status: AirPlayStatus | null;
-  /// Picked a device; the TV hasn't taken the title yet.
-  connecting?: boolean;
+  /// A TV was picked and hasn't taken the title yet.
+  connecting: boolean;
+  next?: RemoteNext | null;
   onStop: () => void;
   onTogglePause: () => void;
   onSeek: (positionSec: number) => void;
+  onSetVolume: (level: number) => void;
+  onToggleMute: () => void;
 }) {
+  const state: RemoteState = connecting
+    ? "connecting"
+    : status?.buffering
+      ? "buffering"
+      : status?.paused
+        ? "paused"
+        : "playing";
   return (
     <RemotePlaybackScreen
-      icon={<Airplay className="h-16 w-16 text-white/80" />}
-      label="Playing on AirPlay"
+      icon={<Airplay />}
+      deviceLabel="AirPlay"
       title={title}
+      subtitle={subtitle}
+      posterUrl={posterUrl}
       isLive={isLive}
+      state={state}
       positionSec={status?.positionSec ?? 0}
       durationSec={status?.durationSec ?? null}
-      paused={status?.paused ?? false}
-      note={connecting ? "Connecting to the TV…" : null}
+      volume={
+        status
+          ? {
+              level: status.volume,
+              muted: status.muted,
+              onChange: onSetVolume,
+              onToggleMute,
+            }
+          : null
+      }
+      next={next}
       stopLabel={connecting ? "Cancel" : "Stop AirPlay"}
       onTogglePause={onTogglePause}
       onSeek={onSeek}

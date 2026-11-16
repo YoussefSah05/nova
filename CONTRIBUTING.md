@@ -39,6 +39,20 @@ For anything visible or performance-related, also check a release build (`just b
 scrolling with the frame-rate overlay (⌘⌥F) and queries with the `live_perf` probe, and include
 before/after numbers; see [Performance engineering](docs/architecture/performance.md).
 
+## Quality bar: no scaffolds
+
+Nothing user-facing lands as a placeholder or a "baseline to polish later". A screen or control
+is done when:
+
+- it works end to end on the real path it serves (the TV, the device, the provider stream), not
+  only in tests;
+- its loading, connecting, error, empty and live/VOD states are designed;
+- it uses the design system (tokens, glass surfaces, motion, type scale, artwork);
+- every interactive element has hover, focus, disabled and keyboard behaviour.
+
+A control that only looks interactive is a bug. If part of a feature can't be finished in a
+change, say so in the pull request rather than shipping a stand-in.
+
 ## Conventions
 
 ### Rust
