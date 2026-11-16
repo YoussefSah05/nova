@@ -27,9 +27,8 @@ export interface RemoteReport {
 
 /// How long an asked-for state shows without the TV reporting it.
 export const INTENT_HOLD_MS = 3_000;
-/// A seek can take the TV longer: it fetches from the new position, and
-/// with a single-file title the engine may reload it there (≈1.5 s + load).
-export const SEEK_HOLD_MS = 9_000;
+/// A seek can take the TV longer (it fetches from the new position).
+export const SEEK_HOLD_MS = 6_000;
 /// A seek counts as done once the TV reports a time this close to it.
 const SEEK_MATCH_SEC = 2;
 

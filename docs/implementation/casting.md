@@ -610,18 +610,3 @@ Not established from documentation:
   refill and restart. Skips (buttons and keys) now show at once and reach the TV as one seek
   to the last target 350 ms after the last press (`createSeekSender`); a released drag seeks at
   once.
-- **Seeking in single-file titles (16:09, Apple TV):** pause and play confirmed in 0–45 ms.
-  A drag to 6:10 sent the seek, but the TV never asked for a later part of the 731 MB MP4: it
-  only ever requested `bytes=0-`, and its time stayed near 0:14. Small seeks back (inside what
-  it had downloaded) worked; every seek ahead failed. The provider serves ranges (the Mac's
-  player read mid-file ranges with 206 in under 0.6 s), so it isn't the provider.
-  - A seek the player's time doesn't show after 1.5 s is now retried by reloading the title at
-    the target on the same AVPlayer (the route stays; WWDC19: keep one AVPlayer across items).
-    A load at a position makes the TV open the file there, as at every hand-off. The reload
-    keeps the sound and play state and supersedes the original seek's completion handler.
-  - The proxy now logs each cast request on arrival, a warning when the provider hasn't
-    answered in 3 s, each reply's type and size, and a warning when the provider sends text
-    where media was expected.
-- **Live on the TV (16:01, reported: nothing on screen):** the TV fetched the playlist and six
-  segments, all 200 in under 0.1 s, yet showed nothing. Not diagnosed yet; the reply logging
-  above is to show what those replies carried.
