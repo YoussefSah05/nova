@@ -28,14 +28,32 @@ export function mergeJob(jobs: AiTitleJob[] | undefined, job: AiTitleJob): AiTit
   return [job, ...rest].sort((a, b) => b.jobId - a.jobId);
 }
 
-/** The newest job for this title and audio track. */
+const FINAL = new Set<AiTitleJob["state"]>(["done", "failed", "cancelled"]);
+
+/**
+ * A fetched list, keeping any job the cache already knows has finished: the
+ * list may have been read just before that job's last event.
+ */
+export function reconcile(cached: AiTitleJob[] | undefined, fetched: AiTitleJob[]) {
+  const known = new Map((cached ?? []).map((j) => [j.jobId, j]));
+  return fetched.map((job) => {
+    const seen = known.get(job.jobId);
+    return seen && FINAL.has(seen.state) && !FINAL.has(job.state) ? seen : job;
+  });
+}
+
+/**
+ * The job to show for this title and audio track: the newest one that was
+ * not cancelled. No track and the default track (0) are the same audio.
+ */
 export function jobFor(jobs: AiTitleJob[] | undefined, target: TitleJobTarget) {
-  const track = target.audioTrack?.index ?? null;
+  const track = target.audioTrack?.index ?? 0;
   return (jobs ?? []).find(
     (j) =>
+      j.state !== "cancelled" &&
       j.mediaKind === target.mediaKind &&
       j.mediaId === target.mediaId &&
-      (j.audioTrack ?? null) === track
+      (j.audioTrack ?? 0) === track
   );
 }
 
@@ -63,11 +81,18 @@ export function useTitleJob(target: TitleJobTarget | null) {
   const qc = useQueryClient();
   const profileId = target?.profileId ?? "";
   useJobEvents(qc, profileId);
+  // Read again whenever a title page opens: jobs finish while no page
+  // listens for their events.
   const jobs = useQuery({
     queryKey: titleJobsKey(profileId),
-    queryFn: () => invoke<AiTitleJob[]>("ai_title_jobs_list", { profileId }),
+    queryFn: async () => {
+      const fetched = await invoke<AiTitleJob[]>("ai_title_jobs_list", { profileId });
+      // Events may have landed while the list was read.
+      return reconcile(qc.getQueryData<AiTitleJob[]>(titleJobsKey(profileId)), fetched);
+    },
     enabled: !!target,
-    staleTime: Infinity,
+    staleTime: 0,
+    refetchOnMount: "always",
   });
   const refresh = () => void qc.invalidateQueries({ queryKey: titleJobsKey(profileId) });
 
@@ -90,6 +115,17 @@ export function useTitleJob(target: TitleJobTarget | null) {
     mutationFn: (jobId: number) => invoke<boolean>("ai_title_job_cancel", { profileId, jobId }),
     onSettled: refresh,
   });
+
+  // An error belongs to the title it was about.
+  const targetKey = target
+    ? `${target.profileId}:${target.mediaKind}:${target.mediaId}:${target.audioTrack?.index ?? 0}`
+    : "";
+  const { reset: resetPrepare } = prepare;
+  const { reset: resetCancel } = cancel;
+  useEffect(() => {
+    resetPrepare();
+    resetCancel();
+  }, [targetKey, resetPrepare, resetCancel]);
 
   return {
     job: target ? jobFor(jobs.data, target) : undefined,

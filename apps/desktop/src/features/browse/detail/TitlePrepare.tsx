@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from "react";
 import { AlertCircle, Check, ChevronDown, Subtitles } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -22,6 +23,23 @@ const active = (job: AiTitleJob | undefined) =>
  * so the player shows them at once. The job survives quitting the app and
  * pauses while anything plays.
  */
+/** What a screen reader hears: state changes only, not every progress tick. */
+function announcement(job: AiTitleJob | undefined) {
+  switch (job?.state) {
+    case "queued":
+      return "Captions queued";
+    case "running":
+    case "waiting":
+      return job.stage === "translate" ? "Translating captions" : "Preparing captions";
+    case "done":
+      return "Captions ready";
+    case "failed":
+      return "Couldn't prepare captions";
+    default:
+      return "";
+  }
+}
+
 export function TitlePrepare({
   target,
   noun = "film",
@@ -31,50 +49,99 @@ export function TitlePrepare({
   noun?: string;
 }) {
   const { job, prepare, cancel } = useTitleJob(target);
-  if (!target) return null;
+  const row = useRef<HTMLDivElement>(null);
   const running = active(job);
-  const status = job && job.state !== "cancelled" ? describeJob(job) : null;
-  const submitError = prepare.error ? errorMessage(prepare.error) : null;
+  // The row swaps its control (menu ↔ Cancel) when a job starts or ends;
+  // keep keyboard focus in the row rather than dropping it to the page.
+  const focusInRow = useRef(false);
+  useLayoutEffect(() => {
+    const lost = !document.activeElement || document.activeElement === document.body;
+    if (focusInRow.current && lost) {
+      row.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
+    }
+  }, [running]);
+  if (!target) return null;
+  const status = job ? describeJob(job) : null;
+  const error = prepare.error ?? cancel.error;
+  const errorText = error ? errorMessage(error) : null;
 
-  const statusLine = status && (
+  return (
     <div
-      role="status"
-      className={cn(
-        "flex min-w-0 items-center gap-2 text-sm transition-colors duration-200",
-        status.tone === "done" && "text-white/85",
-        status.tone === "failed" && "text-destructive",
-        status.tone === "active" && "text-white/75"
-      )}
+      ref={row}
+      onFocusCapture={() => {
+        focusInRow.current = true;
+      }}
+      onBlurCapture={(e) => {
+        // Focus moving elsewhere on the page; a control removed by the swap
+        // moves it nowhere, and the effect above brings it back.
+        if (e.relatedTarget && !row.current?.contains(e.relatedTarget as Node)) {
+          focusInRow.current = false;
+        }
+      }}
+      className="flex min-h-9 flex-wrap items-center gap-x-3 gap-y-2"
     >
-      {status.tone === "active" && (
-        <Subtitles className="h-4 w-4 shrink-0 text-primary" strokeWidth={1.5} aria-hidden />
+      <span role="status" className="sr-only">
+        {announcement(job)}
+      </span>
+      {!running && (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="secondary" size="sm" className="gap-2" disabled={prepare.isPending}>
+              <Subtitles className="h-4 w-4" strokeWidth={1.5} aria-hidden />
+              Prepare captions
+              <ChevronDown className="h-4 w-4 opacity-70" strokeWidth={1.5} aria-hidden />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="w-72">
+            <DropdownMenuLabel>Prepare the whole {noun}</DropdownMenuLabel>
+            <DropdownMenuItem onSelect={() => prepare.mutate(null)}>Captions only</DropdownMenuItem>
+            <DropdownMenuLabel>With a translation</DropdownMenuLabel>
+            {(Object.keys(LANGUAGES) as PrepareLanguage[]).map((code) => (
+              <DropdownMenuItem key={code} onSelect={() => prepare.mutate(code)}>
+                Captions + {LANGUAGES[code]}
+              </DropdownMenuItem>
+            ))}
+            <p className="px-2 py-2 text-xs text-muted-foreground">
+              Runs on this Mac in the background and pauses while something plays. The player then
+              shows captions at once.
+            </p>
+          </DropdownMenuContent>
+        </DropdownMenu>
       )}
-      {status.tone === "done" && (
-        <Check className="h-4 w-4 shrink-0 text-primary" strokeWidth={1.5} aria-hidden />
-      )}
-      {status.tone === "failed" && (
-        <AlertCircle className="h-4 w-4 shrink-0" strokeWidth={1.5} aria-hidden />
-      )}
-      <span className="truncate">{status.text}</span>
-      {status.progress !== null && (
-        <span
-          aria-hidden
-          className="h-1 w-40 shrink-0 overflow-hidden rounded-full bg-white/[0.18]"
+      {status && (
+        <div
+          data-testid="title-job-status"
+          className={cn(
+            "flex min-w-0 items-center gap-2 text-sm transition-colors duration-200",
+            status.tone === "done" && "text-white/85",
+            status.tone === "failed" && "text-destructive",
+            status.tone === "active" && "text-white/75"
+          )}
         >
-          <span
-            className="block h-full rounded-full bg-primary transition-[width] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)]"
-            style={{ width: `${Math.round(status.progress * 100)}%` }}
-          />
-        </span>
+          {status.tone === "active" && (
+            <Subtitles className="h-4 w-4 shrink-0 text-primary" strokeWidth={1.5} aria-hidden />
+          )}
+          {status.tone === "done" && (
+            <Check className="h-4 w-4 shrink-0 text-primary" strokeWidth={1.5} aria-hidden />
+          )}
+          {status.tone === "failed" && (
+            <AlertCircle className="h-4 w-4 shrink-0" strokeWidth={1.5} aria-hidden />
+          )}
+          <span className="truncate">{status.text}</span>
+          {status.progress !== null && (
+            <span
+              aria-hidden
+              className="h-1 w-40 shrink-0 overflow-hidden rounded-full bg-white/[0.18]"
+            >
+              <span
+                className="block h-full rounded-full bg-primary transition-[width] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)]"
+                style={{ width: `${Math.round(status.progress * 100)}%` }}
+              />
+            </span>
+          )}
+        </div>
       )}
-    </div>
-  );
-
-  if (running && job) {
-    // While it runs: what it is doing, then the way to stop it.
-    return (
-      <div className="flex min-h-9 flex-wrap items-center gap-x-3 gap-y-2" aria-live="polite">
-        {statusLine}
+      {running && job && (
         <Button
           variant="ghost"
           size="sm"
@@ -84,39 +151,10 @@ export function TitlePrepare({
         >
           Cancel
         </Button>
-      </div>
-    );
-  }
-
-  return (
-    <div className="flex min-h-9 flex-wrap items-center gap-x-3 gap-y-2" aria-live="polite">
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button variant="secondary" size="sm" className="gap-2" disabled={prepare.isPending}>
-            <Subtitles className="h-4 w-4" strokeWidth={1.5} aria-hidden />
-            Prepare captions
-            <ChevronDown className="h-4 w-4 opacity-70" strokeWidth={1.5} aria-hidden />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="start" className="w-72">
-          <DropdownMenuLabel>Prepare the whole {noun}</DropdownMenuLabel>
-          <DropdownMenuItem onSelect={() => prepare.mutate(null)}>Captions only</DropdownMenuItem>
-          <DropdownMenuLabel>With a translation</DropdownMenuLabel>
-          {(Object.keys(LANGUAGES) as PrepareLanguage[]).map((code) => (
-            <DropdownMenuItem key={code} onSelect={() => prepare.mutate(code)}>
-              Captions + {LANGUAGES[code]}
-            </DropdownMenuItem>
-          ))}
-          <p className="px-2 py-2 text-xs text-muted-foreground">
-            Runs on this Mac in the background and pauses while something plays. The player then
-            shows captions at once.
-          </p>
-        </DropdownMenuContent>
-      </DropdownMenu>
-      {statusLine}
-      {submitError && (
+      )}
+      {errorText && (
         <p role="alert" className="text-sm text-destructive">
-          {submitError}
+          {errorText}
         </p>
       )}
     </div>

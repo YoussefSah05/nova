@@ -244,3 +244,23 @@ action row itself, which already holds Play, Watchlist, Favourite, Trailer and A
   with mocked IPC (deleted after). The running state first showed Cancel before the
   status; it now comes after.
 - Vitest: 7 new tests, 426 in total; `tsc` and ESLint are clean.
+
+### E3b review (2026-11-16)
+
+Fixed:
+1. A job that finished while no title page was open still showed as running: the list is
+   now read again whenever a title page opens.
+2. A list read just before a job's last event could replace that final state; a cached
+   finished job now wins over an older running copy of it.
+3. A submit or cancel error stayed on screen after the page moved to another title; errors
+   are cleared per title, and cancel errors are now shown.
+4. Every progress step was announced to screen readers; one hidden status line now
+   announces state changes only (queued, preparing, translating, ready, failed).
+5. No audio track and the default track (0) were treated as different audio.
+6. A newer cancelled job hid an older finished one; the row shows the newest job that was
+   not cancelled.
+7. Keyboard focus fell to the page when the row swapped the menu for Cancel (or back); it
+   now moves to the row's new control.
+
+Not fixed: the backend does not report `waiting`, so a job paused for playback still
+reads as running.

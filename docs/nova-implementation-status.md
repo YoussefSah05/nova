@@ -18,7 +18,10 @@
 - It follows `ai:title:progress`, and shows a job resumed after a restart from
   `ai_title_jobs_list`.
 - Checked at 1024×600, 1280×720 and 1920×1080; 7 new Vitest tests.
-- **Not done:** episodes, which wait for the series page; the manual run on a real film.
+- Independent review: 7 findings fixed (stale finished jobs, refetch race, errors carried
+  across titles, noisy announcements, default track, cancelled jobs, focus); 12 tests.
+- **Not done:** episodes, which wait for the series page; the manual run on a real film; a
+  job paused for playback is not shown as paused.
 
 ### Whole-title AI jobs (E3a: backend and API) — 2026-11-16
 

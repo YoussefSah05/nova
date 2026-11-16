@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { AiTitleJob } from "@/types";
 import { TitlePrepare } from "./TitlePrepare";
 import { describeJob } from "./titleJobText";
-import { jobFor, mergeJob, type TitleJobTarget } from "./useTitleJob";
+import { jobFor, mergeJob, reconcile, type TitleJobTarget } from "./useTitleJob";
 
 const mocks = vi.hoisted(() => ({
   invoke: vi.fn(),
@@ -98,7 +98,7 @@ it("follows progress events and cancels a running job", async () => {
 
   emit(job({ state: "cancelled" }));
   expect(await screen.findByRole("button", { name: "Prepare captions" })).toBeInTheDocument();
-  expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  expect(screen.queryByTestId("title-job-status")).not.toBeInTheDocument();
 });
 
 it("ignores other titles, tracks and profiles", async () => {
@@ -108,7 +108,7 @@ it("ignores other titles, tracks and profiles", async () => {
   emit(job({ mediaId: 8, state: "running", stage: "transcribe" }));
   emit(job({ jobId: 2, audioTrack: 1, state: "running", stage: "transcribe" }));
   emit(job({ jobId: 4, profileId: "q", state: "running", stage: "transcribe" }));
-  expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  expect(screen.queryByTestId("title-job-status")).not.toBeInTheDocument();
 });
 
 it("shows a stored result and a failure with its reason", async () => {
@@ -165,4 +165,66 @@ it("keeps the newest job per title and track", () => {
   ]);
   expect(jobFor(updated, film)?.jobId).toBe(3);
   expect(jobFor(updated, { ...film, audioTrack: { index: 1, language: null } })).toBeUndefined();
+});
+
+it("announces state changes, not each progress step", async () => {
+  renderPrepare();
+  await screen.findByRole("button", { name: "Prepare captions" });
+  await waitFor(() => expect(mocks.handlers.has("ai:title:progress")).toBe(true));
+  emit(job({ state: "running", stage: "transcribe", coveredSec: 60, durationSec: 5520 }));
+  expect(await screen.findByRole("status")).toHaveTextContent("Preparing captions");
+  emit(job({ state: "running", stage: "transcribe", coveredSec: 1200, durationSec: 5520 }));
+  expect(screen.getByRole("status")).toHaveTextContent(/^Preparing captions$/);
+  emit(job({ state: "done" }));
+  expect(await screen.findByRole("status")).toHaveTextContent("Captions ready");
+});
+
+it("keeps keyboard focus in the row when a job starts and ends", async () => {
+  const user = userEvent.setup();
+  renderPrepare();
+  await user.click(await screen.findByRole("button", { name: "Prepare captions" }));
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(mocks.handlers.has("ai:title:progress")).toBe(true));
+  emit(job({ jobId: 3, state: "queued" }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus());
+  emit(job({ jobId: 3, state: "done" }));
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Prepare captions" })).toHaveFocus()
+  );
+});
+
+it("drops a submit error when the page moves to another title", async () => {
+  mocks.invoke.mockImplementation(async (command: string) => {
+    if (command === "ai_title_jobs_list") return [];
+    if (command === "ai_title_job_submit") throw { kind: "Internal", message: "Queue unavailable" };
+    return undefined;
+  });
+  const user = userEvent.setup();
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const view = (target: TitleJobTarget) => (
+    <QueryClientProvider client={client}>
+      <TitlePrepare target={target} />
+    </QueryClientProvider>
+  );
+  const { rerender } = render(view(film));
+  await user.click(await screen.findByRole("button", { name: "Prepare captions" }));
+  await user.click(screen.getByRole("menuitem", { name: "Captions only" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Queue unavailable");
+  rerender(view({ ...film, mediaId: 8 }));
+  await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+});
+
+it("treats no audio track as the default one and skips cancelled jobs", () => {
+  const jobs = [
+    job({ jobId: 3, state: "cancelled" }),
+    job({ jobId: 2, audioTrack: 0, state: "done" }),
+  ];
+  expect(jobFor(jobs, film)?.jobId).toBe(2);
+  expect(jobFor(jobs, { ...film, audioTrack: { index: 0, language: "en" } })?.jobId).toBe(2);
+});
+
+it("keeps a finished job over an older list read", () => {
+  const cached = [job({ jobId: 1, state: "cancelled" }), job({ jobId: 2, state: "running" })];
+  const fetched = [job({ jobId: 1, state: "running" }), job({ jobId: 2, state: "done" })];
+  expect(reconcile(cached, fetched).map((j) => j.state)).toEqual(["cancelled", "done"]);
 });
