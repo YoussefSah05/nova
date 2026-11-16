@@ -63,6 +63,9 @@ pub struct AirPlayStatus {
 pub struct AirPlayEngine {
     #[cfg(target_os = "macos")]
     inner: Mutex<Option<imp::AirPlayInner>>,
+    /// The title on AirPlay, for Now Playing (the TV and Control Center).
+    #[cfg(target_os = "macos")]
+    title: Mutex<String>,
     #[cfg(not(target_os = "macos"))]
     _unused: Mutex<()>,
 }
@@ -96,6 +99,7 @@ mod imp {
     use tauri::{AppHandle, Emitter};
 
     use super::AirPlayEngine;
+    use crate::airplay_remote::{NowPlaying, RemoteAction, RemoteCommands};
 
     /// CMTime timescale used when seeking; 600 is the AVFoundation convention
     /// (divisible by common frame rates).
@@ -112,6 +116,8 @@ mod imp {
         picker: usize,   // *const AVRoutePickerView
         /// The NSView the picker is a subview of — used to flip CSS rects.
         host_view: usize, // *const NSView
+        /// Remote-command handlers, registered while AirPlay plays.
+        remote: std::cell::RefCell<Option<RemoteCommands>>,
     }
 
     // SAFETY: the pointers are only dereferenced inside `run_on_main_thread`
@@ -275,6 +281,33 @@ mod imp {
             }
         }
 
+        /// Remote commands and Now Playing follow the route: on while AirPlay
+        /// plays, off otherwise.
+        fn sync_remote(&self, status: &AirPlayStatus, title: &str) {
+            let mut remote = self.remote.borrow_mut();
+            if !status.engaged {
+                remote.take();
+                return;
+            }
+            if remote.is_none() {
+                let player = self.player;
+                *remote = RemoteCommands::register(move |action| {
+                    // SAFETY: MediaPlayer delivers commands on the main
+                    // thread; the player lives for the app's lifetime.
+                    let player = unsafe { &*(player as *const AVPlayer) };
+                    act_on(player, action);
+                });
+            }
+            if let Some(remote) = remote.as_ref() {
+                remote.update(&NowPlaying {
+                    title,
+                    elapsed_sec: status.position_sec,
+                    duration_sec: status.duration_sec,
+                    playing: !status.paused,
+                });
+            }
+        }
+
         fn snapshot(&self) -> AirPlayStatus {
             // SAFETY: main-thread reads of AVPlayer/AVPlayerItem state.
             unsafe {
@@ -341,6 +374,32 @@ mod imp {
     /// Convert a CSS-pixel rect (window-relative, y-down from the top-left) into
     /// an NSView frame in the host view's coordinate space. When the host view
     /// is flipped (WKWebView is), CSS y maps directly; otherwise invert.
+    /// Apply a remote command to the AirPlay player (main thread).
+    fn act_on(player: &AVPlayer, action: RemoteAction) {
+        tracing::info!(?action, "airplay: remote command");
+        // SAFETY: main-thread AVPlayer calls.
+        unsafe {
+            match action {
+                RemoteAction::Play => player.play(),
+                RemoteAction::Pause => player.pause(),
+                RemoteAction::Toggle => {
+                    if player.timeControlStatus() == AVPlayerTimeControlStatus::Paused {
+                        player.play();
+                    } else {
+                        player.pause();
+                    }
+                }
+                RemoteAction::Skip(delta) => {
+                    let at = finite_seconds(player.currentTime().seconds());
+                    player.seekToTime(CMTime::with_seconds((at + delta).max(0.0), TIMESCALE));
+                }
+                RemoteAction::Seek(position) => {
+                    player.seekToTime(CMTime::with_seconds(position.max(0.0), TIMESCALE));
+                }
+            }
+        }
+    }
+
     /// The item's error, with the underlying reason when there is one.
     unsafe fn item_error(item: &AVPlayerItem) -> Option<String> {
         let error: Option<Retained<AnyObject>> = msg_send![item, error];
@@ -544,6 +603,7 @@ mod imp {
                     detector: detector_ptr,
                     picker: picker_ptr,
                     host_view: host_view as *const NSView as usize,
+                    remote: std::cell::RefCell::new(None),
                 });
             }
         }
@@ -570,6 +630,8 @@ mod imp {
                         return;
                     };
                     let status = inner.snapshot();
+                    let title = engine.title.lock().map(|t| t.clone()).unwrap_or_default();
+                    inner.sync_remote(&status, &title);
                     if status.active || status.engaged {
                         let note = inner.diagnose();
                         if let Ok(mut last) = logged.lock() {
@@ -625,7 +687,16 @@ mod imp {
         with_main(engine, app, |inner| inner.close_picker());
     }
 
-    pub fn engage(engine: &Arc<AirPlayEngine>, app: &AppHandle, url: String, position_sec: f64) {
+    pub fn engage(
+        engine: &Arc<AirPlayEngine>,
+        app: &AppHandle,
+        url: String,
+        position_sec: f64,
+        title: String,
+    ) {
+        if let Ok(mut current) = engine.title.lock() {
+            *current = title;
+        }
         with_main(engine, app, move |inner| {
             if let Some(mtm) = MainThreadMarker::new() {
                 inner.load(&url, position_sec, mtm);
@@ -681,9 +752,15 @@ impl AirPlayEngine {
         imp::close_picker(self, _app);
     }
 
-    pub fn engage(self: &Arc<Self>, _app: &tauri::AppHandle, _url: String, _position_sec: f64) {
+    pub fn engage(
+        self: &Arc<Self>,
+        _app: &tauri::AppHandle,
+        _url: String,
+        _position_sec: f64,
+        _title: String,
+    ) {
         #[cfg(target_os = "macos")]
-        imp::engage(self, _app, _url, _position_sec);
+        imp::engage(self, _app, _url, _position_sec, _title);
     }
 
     pub fn disengage(self: &Arc<Self>, _app: &tauri::AppHandle) {

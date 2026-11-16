@@ -49,7 +49,12 @@ export function RemotePlaybackScreen({
   const pct = duration && duration > 0 ? Math.min(100, (positionSec / duration) * 100) : 0;
 
   return (
-    <div className="absolute inset-0 z-30 flex flex-col items-center justify-center gap-6 bg-black text-white">
+    // `data-controls`: clicks here drive the device, never the paused local
+    // player under this screen (its surface gestures skip controls).
+    <div
+      data-controls
+      className="absolute inset-0 z-30 flex flex-col items-center justify-center gap-6 bg-black text-white"
+    >
       {icon}
       <div className="text-center">
         <p className="text-sm uppercase tracking-wide text-white/50">{label}</p>

@@ -2,10 +2,9 @@
 //! AirPlay list) and the "Playing on AirPlay" placeholder shown while
 //! engaged. The handoff logic lives in `useAirPlay`.
 
-import { useCallback, useEffect } from "react";
+import { useEffect } from "react";
 
 import { cn } from "@/lib/utils";
-import { invoke } from "@tauri-apps/api/core";
 import { Airplay } from "lucide-react";
 
 import { RemotePlaybackScreen } from "./RemotePlayback";
@@ -67,17 +66,20 @@ export function AirPlayOverlay({
   title,
   isLive,
   status,
+  connecting = false,
   onStop,
+  onTogglePause,
+  onSeek,
 }: {
   title: string;
   isLive: boolean;
   status: AirPlayStatus | null;
+  /// Picked a device; the TV hasn't taken the title yet.
+  connecting?: boolean;
   onStop: () => void;
+  onTogglePause: () => void;
+  onSeek: (positionSec: number) => void;
 }) {
-  const seekTo = useCallback((sec: number) => {
-    void invoke("airplay_seek_absolute", { positionSec: Math.max(0, sec) }).catch(() => undefined);
-  }, []);
-
   return (
     <RemotePlaybackScreen
       icon={<Airplay className="h-16 w-16 text-white/80" />}
@@ -87,9 +89,10 @@ export function AirPlayOverlay({
       positionSec={status?.positionSec ?? 0}
       durationSec={status?.durationSec ?? null}
       paused={status?.paused ?? false}
-      stopLabel="Stop AirPlay"
-      onTogglePause={() => void invoke("airplay_toggle_pause").catch(() => undefined)}
-      onSeek={seekTo}
+      note={connecting ? "Connecting to the TV…" : null}
+      stopLabel={connecting ? "Cancel" : "Stop AirPlay"}
+      onTogglePause={onTogglePause}
+      onSeek={onSeek}
       onStop={onStop}
     />
   );

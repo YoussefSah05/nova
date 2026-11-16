@@ -43,6 +43,7 @@ function setup(
         profileId: "fixture",
         mediaKind: props.mediaKind,
         mediaId: props.mediaId,
+        title: "Fixture film",
         getPosition: () => 120,
         getPlaying: () => true,
         onEngage,
@@ -108,9 +109,10 @@ describe("AirPlay lifetime", () => {
       mediaKind: "vod",
       mediaId: 1,
       positionSec: 120,
+      title: "Fixture film",
     });
     await act(async () => {
-      vi.advanceTimersByTime(20_000);
+      vi.advanceTimersByTime(30_000);
     });
     expect(onDisengage).toHaveBeenCalledWith(120, true);
     expect(invoke).toHaveBeenCalledWith("airplay_disengage", {
@@ -135,20 +137,42 @@ describe("AirPlay lifetime", () => {
     expect(invoke).not.toHaveBeenCalledWith("airplay_disengage", expect.anything());
   });
 
-  it("plays on the Mac again soon after the picker is dismissed", async () => {
+  it("shows Connecting until the TV takes over, and can be cancelled", async () => {
     const { result, onDisengage } = setup();
     await act(async () => {});
     await act(async () => {
       emit("airplay:picker-closed");
     });
+    expect(result.current.connecting).toBe(true);
     await act(async () => {
-      emit("airplay:status", status({ playingLocally: true, positionSec: 121 }));
-    });
-    expect(onDisengage).not.toHaveBeenCalled();
-    await act(async () => {
-      emit("airplay:status", status({ playingLocally: true, positionSec: 122 }));
+      result.current.cancel();
     });
     expect(onDisengage).toHaveBeenCalledWith(120, true);
+    expect(result.current.connecting).toBe(false);
+    expect(invoke).toHaveBeenCalledWith("airplay_disengage", {
+      proxyToken: "air-fixture-session",
+    });
+  });
+
+  it("plays on the Mac again once it's clear no TV took the title", async () => {
+    const { result, onDisengage } = setup();
+    await act(async () => {});
+    await act(async () => {
+      emit("airplay:picker-closed");
+    });
+    // The Mac's player can start a moment before the TV takes over.
+    for (let poll = 0; poll < 11; poll += 1) {
+      await act(async () => {
+        emit("airplay:status", status({ playingLocally: true, positionSec: 121 + poll }));
+      });
+    }
+    expect(onDisengage).not.toHaveBeenCalled();
+    expect(result.current.connecting).toBe(true);
+    await act(async () => {
+      emit("airplay:status", status({ playingLocally: true, positionSec: 133 }));
+    });
+    expect(onDisengage).toHaveBeenCalledWith(120, true);
+    expect(result.current.connecting).toBe(false);
     expect(result.current.engaged).toBe(false);
   });
 
@@ -191,6 +215,7 @@ describe("AirPlay lifetime", () => {
       mediaKind: "episode",
       mediaId: 2,
       positionSec: -1,
+      title: "Fixture film",
     });
     expect(result.current.engaged).toBe(true);
     expect(onDisengage).not.toHaveBeenCalled();

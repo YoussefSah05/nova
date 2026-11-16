@@ -538,6 +538,7 @@ pub async fn airplay_engage(
     media_kind: String,
     media_id: i64,
     position_sec: f64,
+    title: Option<String>,
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<AirPlayEngageResult, ApiError> {
@@ -603,7 +604,9 @@ pub async fn airplay_engage(
     }
     *state.airplay_activity.lock().await = Some(state.own_playback(info.token.clone(), epoch));
 
-    state.airplay.engage(&app, link.url, position_sec);
+    state
+        .airplay
+        .engage(&app, link.url, position_sec, title.unwrap_or_default());
     Ok(AirPlayEngageResult {
         proxy_token: info.token,
     })

@@ -512,6 +512,7 @@ export function PlayerModal({
     profileId,
     mediaKind: media.kind,
     mediaId: media.id,
+    title: media.title,
     getPosition: () => clock.get().positionSec,
     getPlaying: () => playingRef.current,
     onEngage: pauseLocal,
@@ -1559,11 +1560,34 @@ export function PlayerModal({
     () => (USE_MPV_ENGINE ? clock.get().durationSec : videoRef.current?.duration),
     [clock]
   );
+  // While a TV plays, the play/pause and seek keys drive the TV; the local
+  // player under the remote screen stays paused.
+  const remote =
+    cast.phase === "connected"
+      ? {
+          toggle: cast.togglePause,
+          seekTo: cast.seekTo,
+          position: () => cast.status?.positionSec ?? 0,
+          duration: () => cast.status?.durationSec ?? undefined,
+        }
+      : airplay.engaged
+        ? {
+            toggle: airplay.togglePause,
+            seekTo: airplay.seekTo,
+            position: () => airplay.status?.positionSec ?? 0,
+            duration: () => airplay.status?.durationSec ?? undefined,
+          }
+        : null;
+  const remoteActive = remote !== null || cast.phase !== "idle" || airplay.connecting;
   usePlayerKeyboard({
     onClose,
-    togglePlay,
-    seekStep: nudgeSeek,
-    seekTo: seekToNow,
+    togglePlay: remote ? remote.toggle : remoteActive ? () => undefined : togglePlay,
+    seekStep: remote
+      ? (delta: number) => remote.seekTo(remote.position() + delta)
+      : remoteActive
+        ? () => undefined
+        : nudgeSeek,
+    seekTo: remote ? remote.seekTo : remoteActive ? () => undefined : seekToNow,
     setVol: setVolWithNotice,
     getVolume,
     toggleMute: toggleMuteWithNotice,
@@ -1574,7 +1598,7 @@ export function PlayerModal({
     companionOpen,
     closeCompanion,
     togglePip,
-    frameStep: USE_MPV_ENGINE,
+    frameStep: USE_MPV_ENGINE && !remoteActive,
     stepFrame: stepFrameNow,
     flashSkip,
     revealControls,
@@ -1593,7 +1617,7 @@ export function PlayerModal({
     toggleGuide: guideAvailable ? toggleGuide : undefined,
     closeGuide,
     isLive,
-    getDuration,
+    getDuration: remote ? remote.duration : getDuration,
     playing,
   });
 
@@ -1954,12 +1978,15 @@ export function PlayerModal({
           {cast.phase !== "idle" && <CastScreen cast={cast} title={media.title} isLive={isLive} />}
 
           {/* AirPlay placeholder while streaming to an external device. */}
-          {airplay.engaged && (
+          {(airplay.engaged || airplay.connecting) && (
             <AirPlayOverlay
               title={media.title}
               isLive={isLive}
               status={airplay.status}
-              onStop={airplay.stop}
+              connecting={airplay.connecting && !airplay.engaged}
+              onStop={airplay.engaged ? airplay.stop : airplay.cancel}
+              onTogglePause={airplay.togglePause}
+              onSeek={airplay.seekTo}
             />
           )}
 

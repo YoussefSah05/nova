@@ -46,6 +46,8 @@ interface UseAirPlayArgs {
   profileId: string;
   mediaKind: "live" | "vod" | "episode";
   mediaId: number;
+  /// Shown on the TV and in Control Center while AirPlay plays.
+  title: string;
   /// Read the current mpv position (seconds) at engage time.
   getPosition: () => number;
   /// Read whether mpv is currently playing at engage time.
@@ -59,13 +61,13 @@ interface UseAirPlayArgs {
 type EngageState = "idle" | "attempting" | "engaged";
 
 /// The longest wait for `status.engaged` after the picker closes. The Mac
-/// reads the start of the title before the TV takes over, which took 6 s on
-/// an Apple TV, so this is only a backstop: a dismissed picker shows up
-/// sooner as the (muted) AVPlayer playing on the Mac.
-export const ENGAGE_TIMEOUT_MS = 20_000;
-/// Polls (≈0.8 s apart) of the title playing on the Mac before deciding no
-/// AirPlay device took it.
-const LOCAL_POLLS_TO_GIVE_UP = 2;
+/// reads the start of the title before the TV takes over (6 s on an Apple
+/// TV), and the Mac's muted player may start a moment before the TV takes
+/// it, so neither is a quick signal. The "Connecting…" screen has Cancel.
+export const ENGAGE_TIMEOUT_MS = 30_000;
+/// Polls (≈0.8 s apart) of the title playing on the Mac, not the TV, before
+/// deciding no AirPlay device took it (about 10 s).
+const LOCAL_POLLS_TO_GIVE_UP = 12;
 /// How long the native picker stays clickable when it couldn't be opened
 /// from code.
 export const PICKER_FALLBACK_MS = 8_000;
@@ -75,6 +77,7 @@ export function useAirPlay({
   profileId,
   mediaKind,
   mediaId,
+  title,
   getPosition,
   getPlaying,
   onEngage,
@@ -85,6 +88,8 @@ export function useAirPlay({
   const [status, setStatus] = useState<AirPlayStatus | null>(null);
   const [pickerFallback, setPickerFallback] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /// Between picking a device and the TV taking over.
+  const [connecting, setConnecting] = useState(false);
 
   // Mutable handoff state kept in refs so the event subscription stays stable.
   const engageRef = useRef<EngageState>("idle");
@@ -98,8 +103,8 @@ export function useAirPlay({
   // Latest prop callbacks, so handlers don't need them in their dep arrays.
   const cbRef = useRef({ getPosition, getPlaying, onEngage, onDisengage });
   cbRef.current = { getPosition, getPlaying, onEngage, onDisengage };
-  const mediaRef = useRef({ profileId, mediaKind, mediaId });
-  mediaRef.current = { profileId, mediaKind, mediaId };
+  const mediaRef = useRef({ profileId, mediaKind, mediaId, title });
+  mediaRef.current = { profileId, mediaKind, mediaId, title };
 
   const clearAttemptTimer = useCallback(() => {
     if (attemptTimerRef.current !== null) {
@@ -115,6 +120,7 @@ export function useAirPlay({
     engageRef.current = "idle";
     prevEngagedRef.current = false;
     resumeRef.current = null;
+    setConnecting(false);
     const token = proxyTokenRef.current;
     proxyTokenRef.current = null;
     setEngaged(false);
@@ -165,6 +171,7 @@ export function useAirPlay({
         // paused).
         engageRef.current = "engaged";
         clearAttemptTimer();
+        setConnecting(false);
         void invoke("airplay_set_mute", { muted: false }).catch(() => undefined);
         setEngaged(true);
         return;
@@ -186,12 +193,13 @@ export function useAirPlay({
       engageRef.current = "attempting";
       clearAttemptTimer();
       try {
-        const { profileId, mediaKind, mediaId } = mediaRef.current;
+        const { profileId, mediaKind, mediaId, title } = mediaRef.current;
         const res = (await invokeSession("airplay", "airplay_engage", {
           profileId,
           mediaKind,
           mediaId,
           positionSec,
+          title,
         })) as { proxyToken: string };
         if (generation !== generationRef.current) {
           // Stopped or replaced meanwhile: release this title only.
@@ -221,6 +229,7 @@ export function useAirPlay({
     // The Mac stops before AirPlay loads the title: one decoder, one
     // connection to the provider.
     cbRef.current.onEngage();
+    setConnecting(true);
     await engage(position);
   }, [enabled, engage]);
 
@@ -306,5 +315,32 @@ export function useAirPlay({
 
   const clearError = useCallback(() => setError(null), []);
 
-  return { available, engaged, status, error, clearError, openPicker, stop };
+  /// Give up connecting: the Mac plays again where it was.
+  const cancel = useCallback(() => {
+    void handBackToMpv(0);
+  }, [handBackToMpv]);
+
+  const togglePause = useCallback(() => {
+    void invoke("airplay_toggle_pause").catch(() => undefined);
+  }, []);
+
+  const seekTo = useCallback((positionSec: number) => {
+    void invoke("airplay_seek_absolute", { positionSec: Math.max(0, positionSec) }).catch(
+      () => undefined
+    );
+  }, []);
+
+  return {
+    available,
+    engaged,
+    connecting,
+    status,
+    error,
+    clearError,
+    openPicker,
+    stop,
+    cancel,
+    togglePause,
+    seekTo,
+  };
 }

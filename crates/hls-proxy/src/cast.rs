@@ -369,6 +369,11 @@ async fn only_the_receiver(
         return StatusCode::NOT_FOUND.into_response();
     };
     // What was asked for, without the token: "master.m3u8", "r/<id>", "file".
+    let request_range = request
+        .headers()
+        .get(axum::http::header::RANGE)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string);
     let asked: String = request
         .uri()
         .path()
@@ -376,12 +381,23 @@ async fn only_the_receiver(
         .skip(3)
         .collect::<Vec<_>>()
         .join("/");
+    let started = std::time::Instant::now();
     let response = match gate.links.admit(token, peer.ip(), gate.own).await {
         None => (StatusCode::NOT_FOUND, "unknown session").into_response(),
         Some(false) => (StatusCode::FORBIDDEN, "not this link's receiver").into_response(),
         Some(true) => next.run(request).await,
     };
-    tracing::info!(peer = %peer.ip(), %asked, status = response.status().as_u16(), "cast request");
+    // How long until the response started (mostly the provider's answer).
+    let ms = started.elapsed().as_millis() as u64;
+    let range = request_range.as_deref().unwrap_or("-");
+    tracing::info!(
+        peer = %peer.ip(),
+        %asked,
+        range,
+        status = response.status().as_u16(),
+        ms,
+        "cast request"
+    );
     response
 }
 

@@ -491,3 +491,40 @@ Not established from documentation:
   - The TV fetched the film three times (206) over 36 s, until playback was stopped.
 - **Tests:** frontend 434 (3 new: a slow TV takeover is kept, a dismissed picker hands back,
   failures are shown), desktop 257, proxy 32.
+
+## Controlling the TV — 2026-11-16
+
+- **Problems found on a device:**
+  - clicks on the AirPlay screen played or paused the Mac's player underneath, which kept
+    playing behind the screen;
+  - the Apple TV remote did nothing.
+- **Clicks:**
+  - The remote-playback screen (AirPlay and Cast) is inside the video region, and its buttons
+    weren't marked as controls. Every press bubbled to the surface's tap and double-tap handler,
+    which toggled, seeked or went fullscreen on the paused local player.
+  - The screen now carries `data-controls`, which the surface and wheel handlers skip.
+  - While a TV plays, Space/K and the arrow, J/L and number keys drive the TV. With nothing on a
+    TV yet (connecting), they do nothing, and frame stepping is off.
+- **TV remote:**
+  - Apple's guidance (WWDC23 "Add SharePlay to your app"; `MPRemoteCommandCenter`): the app
+    publishes Now Playing and handles remote commands.
+  - Nova did neither, and libmpv doesn't register remote commands (checked: no
+    MediaPlayer symbols in the Homebrew build).
+  - `airplay_remote.rs` registers play, pause, toggle, ±10 s skip and position commands while
+    AirPlay plays, and publishes the title, position, duration and rate to
+    `MPNowPlayingInfoCenter`. The handlers are removed when AirPlay ends.
+  - MediaPlayer is called through the Objective-C runtime, with the framework linked for its key
+    constants.
+  - Developer forum reports (not Apple statements) say these commands can be unreliable during
+    AirPlay. A pause made on the TV still shows on the Mac, because the screen follows
+    AVPlayer's rate.
+- **Hand-off:**
+  - The 14:33 try showed the Mac's muted player playing about 5 s in, just before the TV takes
+    over, so two polls of `playingLocally` handed back too early.
+  - Picking a device now shows "Connecting to the TV…" with Cancel.
+  - It hands back only after about 10 s of playing on the Mac, with a 30 s backstop.
+- **Slow start (about a minute, reported):** not diagnosed yet.
+  - Each cast request now logs its byte range and the time until the response started (mostly
+    the provider's answer), so the next run shows whether the minute is spent upstream.
+- **Not verified on a device yet:** the remote commands, the Connecting screen, and the click
+  and keyboard fixes in the real app.
