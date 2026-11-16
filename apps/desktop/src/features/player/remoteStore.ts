@@ -18,6 +18,9 @@ export interface RemoteReport {
   paused: boolean;
   /// Waiting for data (rebuffering, or catching up after a seek).
   buffering: boolean;
+  /// The TV says a seek is still on its way (AirPlay; Cast reports
+  /// buffering instead). `positionSec` is the target meanwhile.
+  seeking: boolean;
   /// Getting the title ready (Cast's "loading").
   loading: boolean;
   /// The TV's volume 0–1, or null when the route can't set it.
@@ -25,10 +28,17 @@ export interface RemoteReport {
   muted: boolean | null;
 }
 
+/// What the remote screen shows: the TV's report with held asks over it.
+export interface RemoteView extends RemoteReport {
+  /// Where a seek is going while the TV gets there, else null.
+  seekingSec: number | null;
+}
+
 /// How long an asked-for state shows without the TV reporting it.
 export const INTENT_HOLD_MS = 3_000;
-/// A seek can take the TV longer (it fetches from the new position).
-export const SEEK_HOLD_MS = 6_000;
+/// A seek can take the TV much longer: a far one on a film waits for the
+/// first segment there to be cut from the provider (about 5 s seen).
+export const SEEK_HOLD_MS = 15_000;
 /// A seek counts as done once the TV reports a time this close to it.
 const SEEK_MATCH_SEC = 2;
 
@@ -40,7 +50,7 @@ interface Intent<T> {
 export interface RemoteStore {
   subscribe: (listener: () => void) => () => void;
   /// The state to show: the TV's report with any held asks over it.
-  get: () => RemoteReport | null;
+  get: () => RemoteView | null;
   report: (next: RemoteReport) => void;
   askPaused: (paused: boolean) => void;
   askSeek: (positionSec: number) => void;
@@ -51,9 +61,9 @@ export interface RemoteStore {
 
 export function createRemoteStore(now: () => number = Date.now): RemoteStore {
   let truth: RemoteReport | null = null;
-  let shown: RemoteReport | null = null;
+  let shown: RemoteView | null = null;
   let paused: Intent<boolean> | null = null;
-  let seek: (Intent<number> & { at: number; wasPlaying: boolean }) | null = null;
+  let seek: Intent<number> | null = null;
   let volume: Intent<number> | null = null;
   let muted: Intent<boolean> | null = null;
   let expiry: ReturnType<typeof setTimeout> | null = null;
@@ -70,14 +80,15 @@ export function createRemoteStore(now: () => number = Date.now): RemoteStore {
       return;
     }
     const isPaused = paused ? paused.value : truth.paused;
-    // A held seek moves on with playback, as the TV will.
-    const position = seek
-      ? seek.value + (seek.wasPlaying && !isPaused ? (t - seek.at) / 1000 : 0)
-      : truth.positionSec;
+    // A held seek stays at its target: the TV isn't playing from there yet.
+    const position = seek ? seek.value : truth.positionSec;
+    const clamp = (sec: number) => (truth?.durationSec ? Math.min(sec, truth.durationSec) : sec);
+    const seekingSec = seek ? seek.value : truth.seeking ? truth.positionSec : null;
     shown = {
       ...truth,
       paused: isPaused,
-      positionSec: truth.durationSec ? Math.min(position, truth.durationSec) : position,
+      positionSec: clamp(position),
+      seekingSec: seekingSec === null ? null : clamp(seekingSec),
       volume: volume && truth.volume !== null ? volume.value : truth.volume,
       muted: muted && truth.muted !== null ? muted.value : truth.muted,
     };
@@ -108,7 +119,16 @@ export function createRemoteStore(now: () => number = Date.now): RemoteStore {
       truth = next;
       // The TV has done what was asked: its own reports take over.
       if (paused && next.paused === paused.value) paused = null;
-      if (seek && Math.abs(next.positionSec - seek.value) <= SEEK_MATCH_SEC) seek = null;
+      // A seek is done once the TV plays (or sits paused) from its target.
+      if (
+        seek &&
+        !next.seeking &&
+        !next.buffering &&
+        !next.loading &&
+        Math.abs(next.positionSec - seek.value) <= SEEK_MATCH_SEC
+      ) {
+        seek = null;
+      }
       if (volume && next.volume !== null && Math.abs(next.volume - volume.value) < 0.02) {
         volume = null;
       }
@@ -117,13 +137,10 @@ export function createRemoteStore(now: () => number = Date.now): RemoteStore {
     },
     askPaused(value) {
       paused = { value, until: now() + INTENT_HOLD_MS };
-      if (seek) seek = { ...seek, wasPlaying: !value };
       notify();
     },
     askSeek(value) {
-      const t = now();
-      const playing = !(shown?.paused ?? true);
-      seek = { value: Math.max(0, value), until: t + SEEK_HOLD_MS, at: t, wasPlaying: playing };
+      seek = { value: Math.max(0, value), until: now() + SEEK_HOLD_MS };
       notify();
     },
     askVolume(value) {
@@ -143,7 +160,7 @@ export function createRemoteStore(now: () => number = Date.now): RemoteStore {
 }
 
 /// The state to show, re-rendering the caller on each change.
-export function useRemoteState(store: RemoteStore): RemoteReport | null {
+export function useRemoteState(store: RemoteStore): RemoteView | null {
   return useSyncExternalStore(store.subscribe, store.get, store.get);
 }
 

@@ -1,7 +1,7 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { RemotePlaybackScreen } from "./RemotePlayback";
+import { NOTE_FLASH_MS, RemotePlaybackScreen } from "./RemotePlayback";
 import { createRemoteStore, type RemoteReport, type RemoteStore } from "./remoteStore";
 
 beforeEach(() => {
@@ -22,6 +22,7 @@ function report(overrides: Partial<RemoteReport> = {}): RemoteReport {
     durationSec: 600,
     paused: false,
     buffering: false,
+    seeking: false,
     loading: false,
     volume: 0.5,
     muted: false,
@@ -35,8 +36,11 @@ function setup(
     tv?: Partial<RemoteReport>;
     isLive?: boolean;
     connecting?: boolean;
+    starting?: boolean;
     withVolume?: boolean;
     next?: boolean;
+    posterUrl?: string | null;
+    volumeNudge?: number;
   } = {}
 ) {
   const store: RemoteStore = createRemoteStore();
@@ -49,15 +53,16 @@ function setup(
     stop: vi.fn(),
     next: vi.fn(),
   };
-  render(
+  const ui = (nudge = options.volumeNudge) => (
     <RemotePlaybackScreen
       icon={null}
       deviceLabel="Living Room"
       title="Fixture film"
       subtitle="2024 · Drama"
-      posterUrl={null}
+      posterUrl={options.posterUrl ?? null}
       isLive={options.isLive ?? false}
       connecting={options.connecting ?? false}
+      starting={options.starting ?? false}
       store={store}
       controls={{
         setPaused: sent.paused,
@@ -65,11 +70,14 @@ function setup(
         ...(options.withVolume === false ? {} : { setVolume: sent.volume, toggleMute: sent.mute }),
       }}
       next={options.next ? { label: "S01E02 — Two", onPlay: sent.next } : null}
+      volumeNote={options.withVolume === false ? "Volume: use the TV's remote" : undefined}
+      volumeNudge={nudge}
       stopLabel="Stop"
       onStop={sent.stop}
     />
   );
-  return { store, sent };
+  const view = render(ui());
+  return { store, sent, rerender: (nudge: number) => view.rerender(ui(nudge)) };
 }
 
 describe("RemotePlaybackScreen", () => {
@@ -98,7 +106,7 @@ describe("RemotePlaybackScreen", () => {
       </div>
     );
     fireEvent.pointerDown(screen.getByRole("button", { name: "Pause" }));
-    fireEvent.pointerDown(screen.getByText("Fixture film"));
+    fireEvent.pointerDown(screen.getByRole("heading", { name: "Fixture film" }));
     expect(onSurface).not.toHaveBeenCalled();
   });
 
@@ -142,10 +150,42 @@ describe("RemotePlaybackScreen", () => {
     expect(screen.getByRole("button", { name: "Unmute the TV" })).toBeInTheDocument();
   });
 
-  it("has no volume for a route that can't set it", () => {
-    setup({ tv: { volume: null, muted: null }, withVolume: false });
+  it("points at the TV's remote for a route that can't set the volume", () => {
+    vi.useFakeTimers();
+    const { rerender } = setup({ tv: { volume: null, muted: null }, withVolume: false });
     expect(screen.queryByRole("button", { name: /Mute the TV/ })).not.toBeInTheDocument();
     expect(screen.getAllByRole("slider")).toHaveLength(1);
+    const note = screen.getByText("Volume: use the TV's remote");
+    expect(note).not.toHaveAttribute("data-lit");
+    // A volume key was pressed: the note lights up, then settles.
+    rerender(1);
+    expect(note).toHaveAttribute("data-lit");
+    act(() => {
+      vi.advanceTimersByTime(NOTE_FLASH_MS);
+    });
+    expect(note).not.toHaveAttribute("data-lit");
+    vi.useRealTimers();
+  });
+
+  it("shows a channel's logo whole, and a designed tile without art", () => {
+    const { container } = render(
+      <RemotePlaybackScreen
+        icon={null}
+        deviceLabel="AirPlay"
+        title="News 24"
+        posterUrl="https://logos.test/news.png"
+        isLive
+        connecting={false}
+        store={createRemoteStore()}
+        controls={{ setPaused: vi.fn(), seekTo: vi.fn() }}
+        stopLabel="Stop"
+        onStop={vi.fn()}
+      />
+    );
+    const logo = container.querySelector("img.object-contain");
+    expect(logo).not.toBeNull();
+    // No poster backdrop for a logo.
+    expect(container.querySelector("img.blur-3xl")).toBeNull();
   });
 
   it("plays the next episode and stops", () => {
@@ -163,15 +203,55 @@ describe("RemotePlaybackScreen", () => {
     expect(screen.getByRole("button", { name: "Forward 10 seconds" })).toBeDisabled();
     expect(screen.getByRole("button", { name: /Next/ })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Mute the TV" })).toBeDisabled();
-    // Only the (disabled) volume: nothing to seek yet.
-    expect(screen.getAllByRole("slider")).toHaveLength(1);
+    // The bar keeps its place (no layout jump) but can't seek yet.
+    const [seekThumb] = screen.getAllByRole("slider");
+    expect(seekThumb).toHaveAttribute("data-disabled");
+    expect(screen.getByRole("button", { name: "Back 10 seconds" })).toBeDisabled();
+    // Focus is on the way out.
+    expect(screen.getByRole("button", { name: "Stop" })).toHaveFocus();
     fireEvent.click(screen.getByRole("button", { name: "Stop" }));
     expect(sent.stop).toHaveBeenCalledTimes(1);
   });
 
-  it("says when the TV is loading or buffering", () => {
+  it("shows how far the hand-off has got", () => {
+    setup({ connecting: true });
+    const steps = screen.getByRole("list", { name: "Hand-off" });
+    expect(steps).toHaveTextContent("Connect to Living Room");
+    expect(screen.getByText("Connect to Living Room").closest("li")).toHaveAttribute(
+      "aria-current",
+      "step"
+    );
+  });
+
+  it("moves focus to play/pause once the TV has the title", async () => {
     const { store } = setup({ tv: { loading: true } });
-    expect(screen.getByRole("status")).toHaveTextContent("Loading on the TV…");
+    expect(screen.getByRole("status")).toHaveTextContent("Starting on the TV…");
+    expect(screen.getByText("Start on the TV").closest("li")).toHaveAttribute(
+      "aria-current",
+      "step"
+    );
+    act(() => store.report(report()));
+    expect(screen.getByRole("button", { name: "Pause" })).toHaveFocus();
+    await waitFor(() =>
+      expect(screen.queryByRole("list", { name: "Hand-off" })).not.toBeInTheDocument()
+    );
+  });
+
+  it("says where a seek is going until the TV plays from there", () => {
+    const { store } = setup();
+    fireEvent.click(screen.getByRole("button", { name: "Forward 10 seconds" }));
+    expect(screen.getByRole("status")).toHaveTextContent("Going to 1:10…");
+    // The TV has the target and is fetching it (a far seek on a film).
+    act(() => store.report(report({ positionSec: 70, seeking: true, buffering: true })));
+    expect(screen.getByRole("status")).toHaveTextContent("Going to 1:10…");
+    expect(screen.getAllByRole("slider")[0]).toHaveAttribute("aria-valuetext", "1:10 of 10:00");
+    act(() => store.report(report({ positionSec: 70.3 })));
+    expect(screen.getByRole("status")).toHaveTextContent("Playing");
+  });
+
+  it("says when the TV is starting or buffering", () => {
+    const { store } = setup({ tv: { loading: true } });
+    expect(screen.getByRole("status")).toHaveTextContent("Starting on the TV…");
     act(() => store.report(report({ buffering: true })));
     expect(screen.getByRole("status")).toHaveTextContent("Buffering…");
     act(() => store.report(report({ paused: true })));

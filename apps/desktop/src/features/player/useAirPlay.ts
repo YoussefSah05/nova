@@ -42,6 +42,8 @@ export interface AirPlayStatus {
   active: boolean;
   playingLocally: boolean;
   buffering: boolean;
+  /// A seek is on its way to the TV (positionSec is its target meanwhile).
+  seeking: boolean;
   positionSec: number;
   durationSec: number | null;
   paused: boolean;
@@ -93,6 +95,7 @@ export function airPlayReport(s: AirPlayStatus): RemoteReport {
     durationSec: s.durationSec,
     paused: s.paused,
     buffering: s.buffering,
+    seeking: s.seeking,
     loading: false,
     volume: null,
     muted: null,

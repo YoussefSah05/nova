@@ -20,6 +20,7 @@ function status(overrides: Partial<AirPlayStatus> = {}): AirPlayStatus {
     active: true,
     playingLocally: false,
     buffering: false,
+    seeking: false,
     positionSec: 0,
     durationSec: null,
     paused: true,

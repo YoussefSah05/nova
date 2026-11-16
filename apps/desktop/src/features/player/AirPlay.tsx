@@ -9,6 +9,7 @@ import { Airplay } from "lucide-react";
 
 import { RemotePlaybackScreen, type RemoteNext } from "./RemotePlayback";
 import type { RemoteStore } from "./remoteStore";
+import type { AirPlayPhase } from "./useAirPlay";
 
 /// Top-bar AirPlay button: opens the system list of AirPlay devices.
 /// How long an AirPlay error stays next to the button.
@@ -61,15 +62,16 @@ export function AirPlayButton({
 
 /// The TV remote shown while AirPlay connects and plays. No volume: the
 /// TV plays the stream itself and its own remote sets the volume (see
-/// `useAirPlay`).
+/// `useAirPlay`), which the screen says.
 export function AirPlayOverlay({
   title,
   subtitle,
   posterUrl,
   isLive,
-  connecting,
+  phase,
   store,
   next,
+  volumeNudge,
   onStop,
   onSetPaused,
   onSeek,
@@ -78,14 +80,17 @@ export function AirPlayOverlay({
   subtitle?: string | null;
   posterUrl?: string | null;
   isLive: boolean;
-  /// A TV was picked and hasn't taken the title yet.
-  connecting: boolean;
+  /// "checking": confirming a TV was picked; "starting": the TV is loading.
+  phase: AirPlayPhase;
   store: RemoteStore;
   next?: RemoteNext | null;
+  /// Bumped by a volume key: the screen points at the TV's remote.
+  volumeNudge?: number;
   onStop: () => void;
   onSetPaused: (paused: boolean) => void;
   onSeek: (positionSec: number, now?: boolean) => void;
 }) {
+  const connecting = phase === "checking";
   return (
     <RemotePlaybackScreen
       icon={<Airplay />}
@@ -95,10 +100,13 @@ export function AirPlayOverlay({
       posterUrl={posterUrl}
       isLive={isLive}
       connecting={connecting}
+      starting={phase === "starting"}
       store={store}
       controls={{ setPaused: onSetPaused, seekTo: onSeek }}
       next={next}
-      stopLabel={connecting ? "Cancel" : "Stop AirPlay"}
+      volumeNote="Volume: use the TV's remote"
+      volumeNudge={volumeNudge}
+      stopLabel={connecting || phase === "starting" ? "Cancel" : "Stop AirPlay"}
       onStop={onStop}
     />
   );

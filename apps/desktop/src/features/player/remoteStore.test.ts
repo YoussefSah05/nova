@@ -18,6 +18,7 @@ function report(overrides: Partial<RemoteReport> = {}): RemoteReport {
     durationSec: 600,
     paused: false,
     buffering: false,
+    seeking: false,
     loading: false,
     volume: 0.5,
     muted: false,
@@ -59,18 +60,34 @@ describe("remote store", () => {
     expect(listener).toHaveBeenCalledTimes(3);
   });
 
-  it("holds a seek target, moving on with playback, until the TV gets there", () => {
+  it("holds a seek at its target until the TV plays from there", () => {
     const store = createRemoteStore(now);
     store.report(report({ positionSec: 100 }));
     store.askSeek(400);
-    expect(store.get()?.positionSec).toBe(400);
-    clock = 1_000;
-    store.report(report({ positionSec: 101 }));
-    expect(store.get()?.positionSec).toBe(401);
-    store.report(report({ positionSec: 400.5 }));
-    clock = 1_250;
-    store.report(report({ positionSec: 400.75 }));
-    expect(store.get()?.positionSec).toBe(400.75);
+    expect(store.get()).toMatchObject({ positionSec: 400, seekingSec: 400 });
+    // A report from before the TV took the seek.
+    clock = 300;
+    store.report(report({ positionSec: 100.3 }));
+    expect(store.get()).toMatchObject({ positionSec: 400, seekingSec: 400 });
+    // The TV has the target but is still fetching it (a far seek).
+    clock = 3_000;
+    store.report(report({ positionSec: 400, seeking: true, buffering: true }));
+    expect(store.get()).toMatchObject({ positionSec: 400, seekingSec: 400 });
+    clock = 5_000;
+    store.report(report({ positionSec: 400, buffering: true }));
+    expect(store.get()?.seekingSec).toBe(400);
+    // Playing from there: the TV's reports lead again.
+    clock = 5_600;
+    store.report(report({ positionSec: 400.4 }));
+    expect(store.get()).toMatchObject({ positionSec: 400.4, seekingSec: null });
+  });
+
+  it("shows a seek the TV reports even without a local ask", () => {
+    const store = createRemoteStore(now);
+    store.report(report({ positionSec: 250, seeking: true }));
+    expect(store.get()?.seekingSec).toBe(250);
+    store.report(report({ positionSec: 250.2 }));
+    expect(store.get()?.seekingSec).toBeNull();
   });
 
   it("accumulates repeated skips from the held target", () => {
@@ -87,7 +104,7 @@ describe("remote store", () => {
     store.askSeek(500);
     clock = SEEK_HOLD_MS + 1;
     vi.advanceTimersByTime(SEEK_HOLD_MS + 2);
-    expect(store.get()?.positionSec).toBe(100);
+    expect(store.get()).toMatchObject({ positionSec: 100, seekingSec: null });
   });
 
   it("holds volume and mute until the TV reports them", () => {

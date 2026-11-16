@@ -1588,6 +1588,11 @@ export function PlayerModal({
           }
         : null;
   const castOnTv = cast.phase === "connected";
+  // AirPlay has no volume the app can reach (the TV plays the stream): the
+  // volume keys point at the TV's remote instead of changing the Mac's.
+  const [airplayVolumeNudge, setAirplayVolumeNudge] = useState(0);
+  const airplayOnTv = airplay.engaged || airplay.connecting;
+  const nudgeAirplayVolume = useCallback(() => setAirplayVolumeNudge((n) => n + 1), []);
   const remoteActive = remote !== null || cast.phase !== "idle" || airplay.connecting;
   usePlayerKeyboard({
     onClose,
@@ -1599,10 +1604,14 @@ export function PlayerModal({
         : nudgeSeek,
     seekTo: remote ? remote.seekTo : remoteActive ? () => undefined : seekToNow,
     // ↑/↓ and M set the Cast TV's volume while it plays; AirPlay's is the
-    // TV remote's (no API reaches it), so the keys keep the Mac's there.
-    setVol: castOnTv ? cast.setVolume : setVolWithNotice,
+    // TV remote's (no API reaches it), so the screen says so.
+    setVol: castOnTv ? cast.setVolume : airplayOnTv ? nudgeAirplayVolume : setVolWithNotice,
     getVolume: castOnTv ? () => cast.remote.get()?.volume ?? 0 : getVolume,
-    toggleMute: castOnTv ? cast.toggleMute : toggleMuteWithNotice,
+    toggleMute: castOnTv
+      ? cast.toggleMute
+      : airplayOnTv
+        ? nudgeAirplayVolume
+        : toggleMuteWithNotice,
     toggleFullscreen,
     exitFullscreenIfActive,
     cinema,
@@ -2005,9 +2014,10 @@ export function PlayerModal({
               subtitle={media.subtitle}
               posterUrl={media.posterUrl}
               isLive={isLive}
-              connecting={airplay.connecting}
+              phase={airplay.phase}
               store={airplay.remote}
               next={remoteNext}
+              volumeNudge={airplayVolumeNudge}
               onStop={airplay.stop}
               onSetPaused={airplay.setPaused}
               onSeek={airplay.seekTo}

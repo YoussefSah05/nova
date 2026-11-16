@@ -44,7 +44,7 @@ use serde::Serialize;
 
 /// Snapshot of the AirPlay engine, emitted as `airplay:status` and returned by
 /// the engage/status commands. Mirrors the fields the frontend needs to drive
-/// the placeholder UI and decide when to hand mpv off / back.
+/// the TV remote screen and decide when to hand mpv off / back.
 #[derive(Debug, Clone, Serialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct AirPlayStatus {
@@ -59,6 +59,9 @@ pub struct AirPlayStatus {
     pub playing_locally: bool,
     /// Waiting for data before it can play (starting, or rebuffering).
     pub buffering: bool,
+    /// A seek was asked for and the TV isn't playing from there yet (it may
+    /// be fetching the new position). `position_sec` is the target meanwhile.
+    pub seeking: bool,
     pub position_sec: f64,
     pub duration_sec: Option<f64>,
     pub paused: bool,
@@ -235,7 +238,9 @@ mod imp {
 
     /// A seek the TV hasn't finished after this long is given up on (the
     /// status shows the real position again).
-    const SEEK_GIVE_UP: Duration = Duration::from_secs(8);
+    /// A far seek on a film waits for the proxy to cut the first segment
+    /// there from the provider (about 5 s seen on a real provider).
+    const SEEK_GIVE_UP: Duration = Duration::from_secs(15);
 
     // SAFETY: the pointers are only dereferenced inside `run_on_main_thread`
     // closures (i.e. on the main thread). The struct itself carries no thread
@@ -621,6 +626,7 @@ mod imp {
                         None => player_sec,
                     }
                 };
+                let seeking = self.seek.borrow().target.is_some();
                 let (duration_sec, error) = match item.as_deref() {
                     Some(item) => {
                         let dur = finite_seconds(item.duration().seconds());
@@ -646,6 +652,7 @@ mod imp {
                     active,
                     playing_locally,
                     buffering,
+                    seeking,
                     position_sec,
                     duration_sec,
                     paused,

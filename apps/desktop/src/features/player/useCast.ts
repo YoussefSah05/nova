@@ -52,6 +52,7 @@ export function castReport(s: CastStatus): RemoteReport {
     durationSec: s.durationSec,
     paused: s.state === "paused",
     buffering: s.state === "buffering",
+    seeking: false,
     loading: s.state === "loading" || s.state === "idle",
     volume: s.volume,
     muted: s.muted,
