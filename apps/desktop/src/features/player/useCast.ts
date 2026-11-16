@@ -21,6 +21,7 @@ import type { CastDeviceInfo } from "@/types/generated/CastDeviceInfo";
 import type { CastEngageResult } from "@/types/generated/CastEngageResult";
 import type { CastStatus } from "@/types/generated/CastStatus";
 import { errorMessage } from "./playerFormat";
+import { createRemoteStore, type RemoteReport } from "./remoteStore";
 import { invokeSession } from "./sessionCommands";
 
 export type CastPhase = "idle" | "connecting" | "connected";
@@ -44,6 +45,19 @@ interface UseCastArgs {
   onDisengage: (positionSec: number, wasPlaying: boolean) => void;
 }
 
+/// The remote screen's view of a Cast status.
+export function castReport(s: CastStatus): RemoteReport {
+  return {
+    positionSec: s.positionSec,
+    durationSec: s.durationSec,
+    paused: s.state === "paused",
+    buffering: s.state === "buffering",
+    loading: s.state === "loading" || s.state === "idle",
+    volume: s.volume,
+    muted: s.muted,
+  };
+}
+
 export function useCast({
   enabled,
   profileId,
@@ -61,7 +75,8 @@ export function useCast({
   const [searching, setSearching] = useState(false);
   const [phase, setPhase] = useState<CastPhase>("idle");
   const [deviceName, setDeviceName] = useState<string | null>(null);
-  const [status, setStatus] = useState<CastStatus | null>(null);
+  // The TV's state for the remote screen; reports don't re-render the player.
+  const [store] = useState(createRemoteStore);
   const [error, setError] = useState<string | null>(null);
 
   const phaseRef = useRef<CastPhase>("idle");
@@ -92,9 +107,9 @@ export function useCast({
     resumeRef.current = null;
     statusRef.current = null;
     setDeviceName(null);
-    setStatus(null);
+    store.reset();
     await invokeSession("cast", "cast_disengage", { proxyToken: token }).catch(() => undefined);
-  }, [setPhaseBoth]);
+  }, [setPhaseBoth, store]);
 
   /// Back to local playback at the TV's position, then release the cast.
   /// `play` overrides whether local playback runs (not after the TV
@@ -172,14 +187,14 @@ export function useCast({
     (next: CastStatus) => {
       if (phaseRef.current === "idle") return;
       statusRef.current = next;
-      setStatus(next);
+      store.report(castReport(next));
       if (phaseRef.current === "connected" && !next.connected) {
         if (next.error) setError(next.error);
         // Finished on the TV: local playback goes to the end, paused.
         void handBack(next.positionSec, next.finished ? false : undefined);
       }
     },
-    [handBack]
+    [handBack, store]
   );
 
   useEffect(() => {
@@ -247,27 +262,41 @@ export function useCast({
     void handBack(statusRef.current?.positionSec ?? 0);
   }, [handBack]);
 
+  const setPaused = useCallback(
+    (paused: boolean) => {
+      store.askPaused(paused);
+      void invoke("cast_set_paused", { paused }).catch(() => undefined);
+    },
+    [store]
+  );
+
   const togglePause = useCallback(() => {
-    void invoke("cast_toggle_pause").catch(() => undefined);
-  }, []);
+    setPaused(!(store.get()?.paused ?? false));
+  }, [setPaused, store]);
 
-  const seekTo = useCallback((positionSec: number) => {
-    void invoke("cast_seek_absolute", { positionSec: Math.max(0, positionSec) }).catch(
-      () => undefined
-    );
-  }, []);
+  const seekTo = useCallback(
+    (positionSec: number) => {
+      const target = Math.max(0, positionSec);
+      store.askSeek(target);
+      void invoke("cast_seek_absolute", { positionSec: target }).catch(() => undefined);
+    },
+    [store]
+  );
 
-  const setVolume = useCallback((volume: number) => {
-    void invoke("cast_set_volume", { volume: Math.min(1, Math.max(0, volume)) }).catch(
-      () => undefined
-    );
-  }, []);
+  const setVolume = useCallback(
+    (volume: number) => {
+      const level = Math.min(1, Math.max(0, volume));
+      store.askVolume(level);
+      void invoke("cast_set_volume", { volume: level }).catch(() => undefined);
+    },
+    [store]
+  );
 
   const toggleMute = useCallback(() => {
-    void invoke("cast_set_mute", { muted: !(statusRef.current?.muted ?? false) }).catch(
-      () => undefined
-    );
-  }, []);
+    const muted = !(store.get()?.muted ?? false);
+    store.askMuted(muted);
+    void invoke("cast_set_mute", { muted }).catch(() => undefined);
+  }, [store]);
 
   const clearError = useCallback(() => setError(null), []);
 
@@ -277,11 +306,13 @@ export function useCast({
     startDiscovery,
     phase,
     deviceName,
-    status,
+    /// What the TV is doing, for the remote screen and keyboard.
+    remote: store,
     error,
     clearError,
     connect,
     stop,
+    setPaused,
     togglePause,
     seekTo,
     setVolume,

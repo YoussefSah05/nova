@@ -1575,17 +1575,18 @@ export function PlayerModal({
       ? {
           toggle: cast.togglePause,
           seekTo: cast.seekTo,
-          position: () => cast.status?.positionSec ?? 0,
-          duration: () => cast.status?.durationSec ?? undefined,
+          position: () => cast.remote.get()?.positionSec ?? 0,
+          duration: () => cast.remote.get()?.durationSec ?? undefined,
         }
       : airplay.engaged
         ? {
             toggle: airplay.togglePause,
             seekTo: airplay.seekTo,
-            position: () => airplay.status?.positionSec ?? 0,
-            duration: () => airplay.status?.durationSec ?? undefined,
+            position: () => airplay.remote.get()?.positionSec ?? 0,
+            duration: () => airplay.remote.get()?.durationSec ?? undefined,
           }
         : null;
+  const castOnTv = cast.phase === "connected";
   const remoteActive = remote !== null || cast.phase !== "idle" || airplay.connecting;
   usePlayerKeyboard({
     onClose,
@@ -1596,9 +1597,11 @@ export function PlayerModal({
         ? () => undefined
         : nudgeSeek,
     seekTo: remote ? remote.seekTo : remoteActive ? () => undefined : seekToNow,
-    setVol: setVolWithNotice,
-    getVolume,
-    toggleMute: toggleMuteWithNotice,
+    // ↑/↓ and M set the Cast TV's volume while it plays; AirPlay's is the
+    // TV remote's (no API reaches it), so the keys keep the Mac's there.
+    setVol: castOnTv ? cast.setVolume : setVolWithNotice,
+    getVolume: castOnTv ? () => cast.remote.get()?.volume ?? 0 : getVolume,
+    toggleMute: castOnTv ? cast.toggleMute : toggleMuteWithNotice,
     toggleFullscreen,
     exitFullscreenIfActive,
     cinema,
@@ -2001,14 +2004,12 @@ export function PlayerModal({
               subtitle={media.subtitle}
               posterUrl={media.posterUrl}
               isLive={isLive}
-              status={airplay.status}
               connecting={airplay.connecting}
+              store={airplay.remote}
               next={remoteNext}
               onStop={airplay.stop}
-              onTogglePause={airplay.togglePause}
+              onSetPaused={airplay.setPaused}
               onSeek={airplay.seekTo}
-              onSetVolume={airplay.setVolume}
-              onToggleMute={airplay.toggleMute}
             />
           )}
 

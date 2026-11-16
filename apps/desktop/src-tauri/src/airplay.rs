@@ -22,7 +22,16 @@
 //!   picker is left visible over the button for a direct click.
 //! - All AVFoundation objects are touched **only on the main thread**. The
 //!   engine stores raw pointers and marshals every operation through
-//!   `AppHandle::run_on_main_thread`. A light poll loop emits `airplay:status`.
+//!   `AppHandle::run_on_main_thread`. The main thread also delivers the
+//!   page's input, so the status tick is kept cheap: plain property reads
+//!   every 250 ms, Now Playing republished only when something the system
+//!   can't extrapolate changed, and the full diagnosis only when the route or
+//!   item state changes. Every command also publishes a fresh status at once,
+//!   so the screen never waits for the next tick.
+//! - Play/pause is an explicit state, never a toggle: `timeControlStatus`
+//!   can lag during external playback, and a toggle read from it can go the
+//!   wrong way. Each command logs when the TV confirms it (or that it
+//!   didn't, after 3 s), so every control can be checked from the log.
 //!
 //! Handoff is orchestrated by the frontend (which already owns the mpv token,
 //! current media identity, and position): on `airplay:picker-closed` it calls
@@ -58,6 +67,73 @@ pub struct AirPlayStatus {
     pub error: Option<String>,
 }
 
+/// What Now Playing last published.
+#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) struct NowPlayingMark {
+    pub title: String,
+    pub paused: bool,
+    pub duration_sec: Option<f64>,
+    pub position_sec: f64,
+}
+
+/// Whether Now Playing needs publishing again. The system advances the
+/// elapsed time from the rate itself (WWDC19 "Reaching the Big Screen with
+/// AirPlay 2": update playback state on significant changes), so only a
+/// changed title, state or duration, or a jump (seek), needs a new one.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn now_playing_due(
+    last: Option<&NowPlayingMark>,
+    next: &NowPlayingMark,
+    elapsed_sec: f64,
+) -> bool {
+    let Some(last) = last else {
+        return true;
+    };
+    if last.title != next.title
+        || last.paused != next.paused
+        || last.duration_sec != next.duration_sec
+    {
+        return true;
+    }
+    let expected = if last.paused {
+        last.position_sec
+    } else {
+        last.position_sec + elapsed_sec
+    };
+    (next.position_sec - expected).abs() > 2.0
+}
+
+/// How long the TV gets to show a play or pause before it's logged as not
+/// confirmed.
+pub(crate) const CONFIRM_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
+
+#[derive(Debug, PartialEq)]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) enum Confirmation {
+    Waiting,
+    Confirmed,
+    TimedOut,
+}
+
+/// Whether a play (`want_paused` false) or pause the player was told has
+/// shown up. Waiting to play counts as playing: the rate is set and the TV
+/// is fetching.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn confirmation(
+    want_paused: bool,
+    status: &AirPlayStatus,
+    elapsed: std::time::Duration,
+) -> Confirmation {
+    if status.paused == want_paused {
+        Confirmation::Confirmed
+    } else if elapsed >= CONFIRM_TIMEOUT {
+        Confirmation::TimedOut
+    } else {
+        Confirmation::Waiting
+    }
+}
+
 /// AirPlay engine handle stored in `AppState`. Platform-neutral surface; the
 /// real AVFoundation work lives in the macOS `imp` module. On other platforms
 /// every method is a no-op and `available()` is always false.
@@ -80,9 +156,13 @@ impl AirPlayEngine {
 
 #[cfg(target_os = "macos")]
 mod imp {
-    use super::AirPlayStatus;
+    use super::{confirmation, now_playing_due, AirPlayStatus, Confirmation, NowPlayingMark};
+    use std::cell::RefCell;
     use std::sync::Arc;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
+
+    use block2::RcBlock;
+    use objc2::runtime::Bool;
 
     use nova_mpv_player::VideoRect;
     use objc2::rc::Retained;
@@ -119,8 +199,32 @@ mod imp {
         /// The NSView the picker is a subview of — used to flip CSS rects.
         host_view: usize, // *const NSView
         /// Remote-command handlers, registered while AirPlay plays.
-        remote: std::cell::RefCell<Option<RemoteCommands>>,
+        remote: RefCell<Option<RemoteCommands>>,
+        /// A play or pause waiting for the TV to show it.
+        pending: RefCell<Option<(bool, Instant)>>,
+        /// The seek in flight: its number, target and start. While it runs
+        /// the status reports the target, not the old position.
+        seek: RefCell<SeekState>,
+        /// What was last logged and published, to skip repeats.
+        published: RefCell<Published>,
     }
+
+    #[derive(Default)]
+    struct SeekState {
+        generation: u64,
+        target: Option<(f64, Instant)>,
+    }
+
+    #[derive(Default)]
+    struct Published {
+        diagnosis_key: String,
+        now_playing: Option<(NowPlayingMark, Instant)>,
+        available: Option<bool>,
+    }
+
+    /// A seek the TV hasn't finished after this long is given up on (the
+    /// status shows the real position again).
+    const SEEK_GIVE_UP: Duration = Duration::from_secs(8);
 
     // SAFETY: the pointers are only dereferenced inside `run_on_main_thread`
     // closures (i.e. on the main thread). The struct itself carries no thread
@@ -173,17 +277,79 @@ mod imp {
             }
         }
 
-        fn play(&self) {
-            // SAFETY: main-thread AVPlayer call.
-            unsafe { self.player().play() }
+        /// Play or pause, as asked; the TV's confirmation is logged.
+        fn set_paused(&self, paused: bool) {
+            // SAFETY: main-thread AVPlayer calls.
+            unsafe {
+                if paused {
+                    self.player().pause();
+                } else {
+                    self.player().play();
+                }
+            }
+            *self.pending.borrow_mut() = Some((paused, Instant::now()));
         }
 
-        fn set_volume(&self, volume: f64) {
-            // SAFETY: main-thread setter; AVPlayer volume is 0.0..=1.0.
+        /// Seek to `position_sec`. The status reports the target until
+        /// AVFoundation says the seek finished; a newer seek supersedes it.
+        fn seek_to(&self, position_sec: f64, engine: &Arc<AirPlayEngine>, app: &AppHandle) {
+            let target = position_sec.max(0.0);
+            let generation = {
+                let mut seek = self.seek.borrow_mut();
+                seek.generation += 1;
+                seek.target = Some((target, Instant::now()));
+                seek.generation
+            };
+            let engine = engine.clone();
+            let app = app.clone();
+            // The handler may run on any queue, even inside this call, so it
+            // only queues the follow-up on the main thread from a task.
+            let done = RcBlock::new(move |finished: Bool| {
+                let engine = engine.clone();
+                let app = app.clone();
+                let finished = finished.as_bool();
+                tauri::async_runtime::spawn(async move {
+                    let app2 = app.clone();
+                    let _ = app.run_on_main_thread(move || {
+                        let Ok(guard) = engine.inner.lock() else {
+                            return;
+                        };
+                        if let Some(inner) = guard.as_ref() {
+                            inner.finish_seek(generation, finished, &engine, &app2);
+                        }
+                    });
+                });
+            });
+            // SAFETY: main-thread seek; the block is 'static and Send-safe
+            // (it only holds Arc/AppHandle clones).
             unsafe {
                 self.player()
-                    .setVolume(volume.clamp(0.0, 1.0) as core::ffi::c_float);
+                    .seekToTime_completionHandler(CMTime::with_seconds(target, TIMESCALE), &done);
             }
+        }
+
+        fn finish_seek(
+            &self,
+            generation: u64,
+            finished: bool,
+            engine: &Arc<AirPlayEngine>,
+            app: &AppHandle,
+        ) {
+            {
+                let mut seek = self.seek.borrow_mut();
+                if seek.generation != generation {
+                    return; // A newer seek owns the status.
+                }
+                if let Some((target, since)) = seek.target.take() {
+                    let ms = since.elapsed().as_millis() as u64;
+                    if finished {
+                        tracing::info!(target, ms, "airplay: seek confirmed");
+                    } else {
+                        tracing::warn!(target, ms, "airplay: seek interrupted");
+                    }
+                }
+            }
+            self.publish(engine, app);
         }
 
         fn clear(&self) {
@@ -192,26 +358,6 @@ mod imp {
                 let player = self.player();
                 player.pause();
                 player.replaceCurrentItemWithPlayerItem(None);
-            }
-        }
-
-        fn toggle_pause(&self) {
-            // SAFETY: main-thread reads/writes of timeControlStatus.
-            unsafe {
-                let player = self.player();
-                if player.timeControlStatus() == AVPlayerTimeControlStatus::Paused {
-                    player.play();
-                } else {
-                    player.pause();
-                }
-            }
-        }
-
-        fn seek_absolute(&self, position_sec: f64) {
-            // SAFETY: main-thread seek.
-            unsafe {
-                self.player()
-                    .seekToTime(CMTime::with_seconds(position_sec.max(0.0), TIMESCALE));
             }
         }
 
@@ -317,14 +463,97 @@ mod imp {
                     act_on(player, action);
                 });
             }
-            if let Some(remote) = remote.as_ref() {
+            let Some(remote) = remote.as_ref() else {
+                return;
+            };
+            let mark = NowPlayingMark {
+                title: title.to_string(),
+                paused: status.paused,
+                duration_sec: status.duration_sec,
+                position_sec: status.position_sec,
+            };
+            let mut published = self.published.borrow_mut();
+            let due = match published.now_playing.as_ref() {
+                None => true,
+                Some((last, at)) => now_playing_due(Some(last), &mark, at.elapsed().as_secs_f64()),
+            };
+            if due {
                 remote.update(&NowPlaying {
                     title,
                     elapsed_sec: status.position_sec,
                     duration_sec: status.duration_sec,
                     playing: !status.paused,
                 });
+                published.now_playing = Some((mark, Instant::now()));
             }
+        }
+
+        /// The cheap part of the state that decides whether to log a new
+        /// diagnosis: route, playback state and item status.
+        fn diagnosis_key(&self) -> String {
+            // SAFETY: main-thread property reads.
+            unsafe {
+                let player = self.player();
+                let item = player.currentItem().map(|i| i.status().0).unwrap_or(-1);
+                format!(
+                    "{}|{}|{}",
+                    player.isExternalPlaybackActive(),
+                    player.timeControlStatus().0,
+                    item
+                )
+            }
+        }
+
+        /// Read the state and send it to the page: logs changes, confirms
+        /// pending commands, keeps Now Playing in step. Main thread only.
+        fn publish(&self, engine: &Arc<AirPlayEngine>, app: &AppHandle) {
+            let status = self.snapshot();
+            let title = engine.title.lock().map(|t| t.clone()).unwrap_or_default();
+            self.sync_remote(&status, &title);
+
+            if status.active || status.engaged {
+                let key = self.diagnosis_key();
+                let changed = {
+                    let mut published = self.published.borrow_mut();
+                    let changed = published.diagnosis_key != key;
+                    if changed {
+                        published.diagnosis_key = key;
+                    }
+                    changed
+                };
+                if changed {
+                    tracing::info!("airplay: {}", self.diagnose());
+                }
+            }
+
+            let pending = *self.pending.borrow();
+            if let Some((want_paused, since)) = pending {
+                let ms = since.elapsed().as_millis() as u64;
+                let what = if want_paused { "pause" } else { "play" };
+                match confirmation(want_paused, &status, since.elapsed()) {
+                    Confirmation::Waiting => {}
+                    Confirmation::Confirmed => {
+                        tracing::info!(ms, "airplay: {what} confirmed");
+                        self.pending.borrow_mut().take();
+                    }
+                    Confirmation::TimedOut => {
+                        tracing::warn!(ms, "airplay: {what} not confirmed by the player");
+                        self.pending.borrow_mut().take();
+                    }
+                }
+            }
+
+            // Idle with nothing reachable: only a change is worth sending.
+            if !status.active {
+                let mut published = self.published.borrow_mut();
+                if published.available == Some(status.available) {
+                    return;
+                }
+                published.available = Some(status.available);
+            } else {
+                self.published.borrow_mut().available = Some(status.available);
+            }
+            let _ = app.emit("airplay:status", status);
         }
 
         fn snapshot(&self) -> AirPlayStatus {
@@ -347,7 +576,18 @@ mod imp {
                         .as_deref()
                         .is_some_and(|item| item.status() == AVPlayerItemStatus::ReadyToPlay);
 
-                let position_sec = finite_seconds(player.currentTime().seconds());
+                let position_sec = {
+                    let mut seek = self.seek.borrow_mut();
+                    match seek.target {
+                        Some((_, since)) if since.elapsed() > SEEK_GIVE_UP => {
+                            tracing::warn!("airplay: seek not finished, showing the player's time");
+                            seek.target = None;
+                            finite_seconds(player.currentTime().seconds())
+                        }
+                        Some((target, _)) => target,
+                        None => finite_seconds(player.currentTime().seconds()),
+                    }
+                };
                 let (duration_sec, error) = match item.as_deref() {
                     Some(item) => {
                         let dur = finite_seconds(item.duration().seconds());
@@ -624,7 +864,10 @@ mod imp {
                     detector: detector_ptr,
                     picker: picker_ptr,
                     host_view: host_view as *const NSView as usize,
-                    remote: std::cell::RefCell::new(None),
+                    remote: RefCell::new(None),
+                    pending: RefCell::new(None),
+                    seek: RefCell::new(SeekState::default()),
+                    published: RefCell::new(Published::default()),
                 });
             }
         }
@@ -632,42 +875,22 @@ mod imp {
         spawn_status_loop(engine.clone(), app.clone());
     }
 
-    /// Emit `airplay:status` periodically. Stays quiet while nothing is
-    /// reachable and nothing is loaded, so an idle app doesn't spam events.
+    /// Publish `airplay:status` every 250 ms. Each tick is a few property
+    /// reads on the main thread (see `publish`); an idle app with no route
+    /// sends nothing.
     fn spawn_status_loop(engine: Arc<AirPlayEngine>, app: AppHandle) {
-        // The last state logged, so the log shows each change once.
-        let logged = Arc::new(std::sync::Mutex::new(String::new()));
         tauri::async_runtime::spawn(async move {
             loop {
-                tokio::time::sleep(Duration::from_millis(400)).await;
+                tokio::time::sleep(Duration::from_millis(250)).await;
                 let engine = engine.clone();
                 let app2 = app.clone();
-                let logged = logged.clone();
                 let res = app.run_on_main_thread(move || {
                     let Ok(guard) = engine.inner.lock() else {
                         return;
                     };
-                    let Some(inner) = guard.as_ref() else {
-                        return;
-                    };
-                    let status = inner.snapshot();
-                    let title = engine.title.lock().map(|t| t.clone()).unwrap_or_default();
-                    inner.sync_remote(&status, &title);
-                    if status.active || status.engaged {
-                        let note = inner.diagnose();
-                        if let Ok(mut last) = logged.lock() {
-                            if *last != note {
-                                tracing::info!("airplay: {note}");
-                                *last = note;
-                            }
-                        }
+                    if let Some(inner) = guard.as_ref() {
+                        inner.publish(&engine, &app2);
                     }
-                    // Skip emitting when fully idle (no route, nothing loaded)
-                    // to avoid a steady event drip on the home screen.
-                    if !status.available && !status.active {
-                        return;
-                    }
-                    let _ = app2.emit("airplay:status", status);
                 });
                 if res.is_err() {
                     // App is shutting down (main thread gone) — stop polling.
@@ -726,28 +949,34 @@ mod imp {
         });
     }
 
-    pub fn play(engine: &Arc<AirPlayEngine>, app: &AppHandle) {
-        with_main(engine, app, |inner| inner.play());
-    }
-
-    pub fn set_volume(engine: &Arc<AirPlayEngine>, app: &AppHandle, volume: f64) {
-        with_main(engine, app, move |inner| inner.set_volume(volume));
+    /// Play or pause, then publish the new state at once.
+    pub fn set_paused(engine: &Arc<AirPlayEngine>, app: &AppHandle, paused: bool) {
+        let (engine2, app2) = (engine.clone(), app.clone());
+        with_main(engine, app, move |inner| {
+            inner.set_paused(paused);
+            inner.publish(&engine2, &app2);
+        });
     }
 
     pub fn disengage(engine: &Arc<AirPlayEngine>, app: &AppHandle) {
         with_main(engine, app, |inner| inner.clear());
     }
 
-    pub fn toggle_pause(engine: &Arc<AirPlayEngine>, app: &AppHandle) {
-        with_main(engine, app, |inner| inner.toggle_pause());
-    }
-
+    /// Seek, then publish the target at once.
     pub fn seek_absolute(engine: &Arc<AirPlayEngine>, app: &AppHandle, position_sec: f64) {
-        with_main(engine, app, move |inner| inner.seek_absolute(position_sec));
+        let (engine2, app2) = (engine.clone(), app.clone());
+        with_main(engine, app, move |inner| {
+            inner.seek_to(position_sec, &engine2, &app2);
+            inner.publish(&engine2, &app2);
+        });
     }
 
     pub fn set_muted(engine: &Arc<AirPlayEngine>, app: &AppHandle, muted: bool) {
-        with_main(engine, app, move |inner| inner.set_muted(muted));
+        let (engine2, app2) = (engine.clone(), app.clone());
+        with_main(engine, app, move |inner| {
+            inner.set_muted(muted);
+            inner.publish(&engine2, &app2);
+        });
     }
 
     /// Whether an AirPlay engine was installed (always true on macOS once
@@ -794,24 +1023,14 @@ impl AirPlayEngine {
         imp::engage(self, _app, _url, _position_sec, _title, _autoplay);
     }
 
-    pub fn play(self: &Arc<Self>, _app: &tauri::AppHandle) {
+    pub fn set_paused(self: &Arc<Self>, _app: &tauri::AppHandle, _paused: bool) {
         #[cfg(target_os = "macos")]
-        imp::play(self, _app);
-    }
-
-    pub fn set_volume(self: &Arc<Self>, _app: &tauri::AppHandle, _volume: f64) {
-        #[cfg(target_os = "macos")]
-        imp::set_volume(self, _app, _volume);
+        imp::set_paused(self, _app, _paused);
     }
 
     pub fn disengage(self: &Arc<Self>, _app: &tauri::AppHandle) {
         #[cfg(target_os = "macos")]
         imp::disengage(self, _app);
-    }
-
-    pub fn toggle_pause(self: &Arc<Self>, _app: &tauri::AppHandle) {
-        #[cfg(target_os = "macos")]
-        imp::toggle_pause(self, _app);
     }
 
     pub fn seek_absolute(self: &Arc<Self>, _app: &tauri::AppHandle, _position_sec: f64) {
@@ -833,5 +1052,76 @@ impl AirPlayEngine {
         {
             false
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    fn mark(paused: bool, position_sec: f64) -> NowPlayingMark {
+        NowPlayingMark {
+            title: "Fixture film".into(),
+            paused,
+            duration_sec: Some(600.0),
+            position_sec,
+        }
+    }
+
+    #[test]
+    fn now_playing_is_published_only_on_real_changes() {
+        // First publish.
+        assert!(now_playing_due(None, &mark(false, 10.0), 0.0));
+        // Playing on: the system extrapolates, nothing to send.
+        assert!(!now_playing_due(
+            Some(&mark(false, 10.0)),
+            &mark(false, 11.0),
+            1.0
+        ));
+        // Paused, resumed, or a seek: send.
+        assert!(now_playing_due(
+            Some(&mark(false, 10.0)),
+            &mark(true, 10.2),
+            0.2
+        ));
+        assert!(now_playing_due(
+            Some(&mark(false, 10.0)),
+            &mark(false, 70.0),
+            1.0
+        ));
+        // Paused and still: nothing.
+        assert!(!now_playing_due(
+            Some(&mark(true, 10.0)),
+            &mark(true, 10.0),
+            5.0
+        ));
+        // A new title.
+        let mut next = mark(false, 0.0);
+        next.title = "Next episode".into();
+        assert!(now_playing_due(Some(&mark(false, 0.0)), &next, 0.0));
+    }
+
+    #[test]
+    fn play_and_pause_are_confirmed_or_timed_out() {
+        let paused = AirPlayStatus {
+            paused: true,
+            ..Default::default()
+        };
+        let playing = AirPlayStatus::default();
+        let waiting = AirPlayStatus {
+            buffering: true,
+            ..Default::default()
+        };
+        let soon = Duration::from_millis(200);
+        assert_eq!(confirmation(true, &paused, soon), Confirmation::Confirmed);
+        assert_eq!(confirmation(false, &playing, soon), Confirmation::Confirmed);
+        // Waiting to play counts as playing.
+        assert_eq!(confirmation(false, &waiting, soon), Confirmation::Confirmed);
+        assert_eq!(confirmation(true, &playing, soon), Confirmation::Waiting);
+        assert_eq!(
+            confirmation(true, &playing, CONFIRM_TIMEOUT),
+            Confirmation::TimedOut
+        );
     }
 }

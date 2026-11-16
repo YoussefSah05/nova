@@ -8,8 +8,8 @@ use serde::Serialize;
 use tauri::{AppHandle, State};
 
 use crate::cast_session::{
-    describe_error, load_request, needs_transcode, ActiveCast, CastDeviceInfo, CastState,
-    CastStatus, ProgressTarget,
+    describe_error, load_request, needs_transcode, ActiveCast, CastDeviceInfo, CastStatus,
+    ProgressTarget,
 };
 use crate::ipc::ApiError;
 use crate::state::AppState;
@@ -252,18 +252,15 @@ fn control_error(e: nova_cast::CastError) -> ApiError {
     ApiError::Internal(format!("the TV didn't take the command: {e}"))
 }
 
+/// Play (`paused: false`) or pause on the TV. Explicit rather than a toggle:
+/// the last status can be a moment behind the TV.
 #[tauri::command]
-pub async fn cast_toggle_pause(state: State<'_, AppState>) -> Result<(), ApiError> {
+pub async fn cast_set_paused(paused: bool, state: State<'_, AppState>) -> Result<(), ApiError> {
     let client = active_client(&state).await?;
-    let paused = state
-        .casting
-        .with_active(|active| active.status().state == CastState::Paused)
-        .await
-        .unwrap_or(false);
     if paused {
-        client.play().await.map_err(control_error)?;
-    } else {
         client.pause().await.map_err(control_error)?;
+    } else {
+        client.play().await.map_err(control_error)?;
     }
     Ok(())
 }

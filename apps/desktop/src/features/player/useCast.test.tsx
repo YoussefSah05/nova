@@ -5,6 +5,7 @@ import { listen } from "@tauri-apps/api/event";
 
 import type { CastStatus } from "@/types/generated/CastStatus";
 import { CAST_HINT_DELAY_MS, CastButton } from "./Cast";
+import { createRemoteStore } from "./remoteStore";
 import { useCast, type CastController } from "./useCast";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
@@ -96,7 +97,28 @@ describe("Cast hand-off", () => {
     await act(async () => {
       emit("cast:status", status({ positionSec: 300 }));
     });
-    expect(result.current.status?.positionSec).toBe(300);
+    expect(result.current.remote.get()?.positionSec).toBe(300);
+
+    // Every control sends an explicit command and shows at once.
+    vi.mocked(invoke).mockClear();
+    await act(async () => {
+      result.current.togglePause();
+    });
+    expect(invoke).toHaveBeenCalledWith("cast_set_paused", { paused: true });
+    expect(result.current.remote.get()?.paused).toBe(true);
+    await act(async () => {
+      result.current.seekTo(420);
+      result.current.setVolume(0.8);
+      result.current.toggleMute();
+    });
+    expect(invoke).toHaveBeenCalledWith("cast_seek_absolute", { positionSec: 420 });
+    expect(invoke).toHaveBeenCalledWith("cast_set_volume", { volume: 0.8 });
+    expect(invoke).toHaveBeenCalledWith("cast_set_mute", { muted: true });
+    expect(result.current.remote.get()).toMatchObject({
+      positionSec: 420,
+      volume: 0.8,
+      muted: true,
+    });
 
     await act(async () => {
       emit(
@@ -226,11 +248,12 @@ function controller(overrides: Partial<CastController>): CastController {
     startDiscovery: vi.fn(),
     phase: "idle",
     deviceName: null,
-    status: null,
+    remote: createRemoteStore(),
     error: null,
     clearError: vi.fn(),
     connect: vi.fn(async () => {}),
     stop: vi.fn(),
+    setPaused: vi.fn(),
     togglePause: vi.fn(),
     seekTo: vi.fn(),
     setVolume: vi.fn(),

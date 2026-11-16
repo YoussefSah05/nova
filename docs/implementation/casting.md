@@ -564,3 +564,40 @@ Not established from documentation:
     `airplay_set_volume`.
 - **Not verified on a device yet:** AirPlay volume reaching the TV (AVPlayer volume during
   external playback), the redesigned screen in the real app, and Cast volume.
+
+### Responsive TV controls (2026-11-16)
+
+- **Reported:** the remote screen's controls still lagged.
+- **Causes found in the code:**
+  - the AirPlay status tick ran on the main thread (which also delivers the page's input) every
+    0.4 s, and each tick republished Now Playing (a call to another process) and built a full
+    diagnosis, including the item's error log;
+  - each status report re-rendered the whole player (about 2,000 lines) to move one bar;
+  - presses showed nothing until the TV's change came back on the next tick;
+  - play/pause was a toggle read from `timeControlStatus`, which can lag during external
+    playback (developer forum reports), so a press could go the wrong way; Cast's toggle read
+    the last status the same way;
+  - the glass control bar's live `backdrop-filter` was recomputed on every time update under it.
+- **Backend:**
+  - the tick (250 ms) is plain property reads. Now Playing is republished only when the title,
+    state or duration changes or the position jumps (the system extrapolates elapsed time from
+    the rate; WWDC19 "Reaching the Big Screen with AirPlay 2"). The diagnosis is logged only
+    when the route, playback state or item status changes;
+  - every command publishes a fresh status at once;
+  - `airplay_set_paused` and `cast_set_paused` replace the toggles;
+  - seeks use `seekToTime:completionHandler:`, report the target until they finish, and log
+    `airplay: seek confirmed` with the time taken; play/pause logs `airplay: play|pause
+    confirmed` or `not confirmed by the player` after 3 s.
+- **Frontend:**
+  - `remoteStore.ts` holds the TV's state outside React state; only the remote screen
+    subscribes (`useSyncExternalStore`);
+  - a press shows at once: the store holds the asked-for state over the TV's reports until the
+    TV reports it, or 3 s (seeks 6 s), then shows the TV's own state again; quick ±10 s presses
+    add up from the held target;
+  - Cast volume drags send at most every 150 ms, plus the final value; ↑/↓ and M set the Cast
+    TV's volume;
+  - the control bar is a plain translucent surface over the once-blurred backdrop.
+- **AirPlay volume removed:** Apple documents `AVPlayer.volume` as the player's level relative to
+  other audio, not a user volume, and during AirPlay video the TV plays the stream itself;
+  there's no documented API for a Mac app to set the TV's volume. The TV's remote sets it.
+- **Not verified on a device yet:** the confirmation times on the Apple TV, and Cast.

@@ -19,6 +19,13 @@
 //! - **Ending.** Stop, the TV going away, or an error hands back to local
 //!   playback at the TV's position. A new title while on AirPlay (next
 //!   episode, another channel) plays on the same TV.
+//! - **Control.** The TV's state lives in a `RemoteStore`, so its reports
+//!   re-render only the remote screen. Play/pause and seeks are explicit
+//!   (`airplay_set_paused`, `airplay_seek_absolute`) and show at once; the
+//!   store reconciles them with what the TV then reports. The TV's volume
+//!   isn't offered: during AirPlay video the TV plays the stream itself and
+//!   AVFoundation has no API to set its volume (`AVPlayer.volume` only
+//!   scales the player's own output); the TV's remote controls it.
 //! - The system device list is opened from the player's own button
 //!   (`airplay_open_picker`); if it can't be (`airplay:picker-unavailable`),
 //!   the native picker shows over the button for a direct click.
@@ -26,6 +33,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { createRemoteStore, type RemoteReport } from "./remoteStore";
 import { invokeSession } from "./sessionCommands";
 
 export interface AirPlayStatus {
@@ -76,6 +84,19 @@ const LOCAL_POLLS_TO_GIVE_UP = 10;
 /// from code.
 export const PICKER_FALLBACK_MS = 8_000;
 
+/// The remote screen's view of an AirPlay status.
+export function airPlayReport(s: AirPlayStatus): RemoteReport {
+  return {
+    positionSec: s.positionSec,
+    durationSec: s.durationSec,
+    paused: s.paused,
+    buffering: s.buffering,
+    loading: false,
+    volume: null,
+    muted: null,
+  };
+}
+
 export function useAirPlay({
   enabled,
   profileId,
@@ -89,11 +110,13 @@ export function useAirPlay({
 }: UseAirPlayArgs) {
   const [available, setAvailable] = useState(false);
   const [phase, setPhaseState] = useState<AirPlayPhase>("idle");
-  const [status, setStatus] = useState<AirPlayStatus | null>(null);
+  const [store] = useState(createRemoteStore);
   const [pickerFallback, setPickerFallback] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const phaseRef = useRef<AirPlayPhase>("idle");
+  /// The last status, for reads that shouldn't re-render (stop position).
+  const statusRef = useRef<AirPlayStatus | null>(null);
   const generationRef = useRef(0);
   const tokenRef = useRef<string | null>(null);
   const prevEngagedRef = useRef(false);
@@ -127,12 +150,13 @@ export function useAirPlay({
     prevEngagedRef.current = false;
     localPollsRef.current = 0;
     resumeRef.current = null;
+    store.reset();
     const token = tokenRef.current;
     tokenRef.current = null;
     await invokeSession("airplay", "airplay_disengage", { proxyToken: token }).catch(
       () => undefined
     );
-  }, [clearTimer, setPhase]);
+  }, [clearTimer, setPhase, store]);
 
   /// AirPlay ended after the TV took over: local playback resumes at the
   /// TV's position.
@@ -201,12 +225,16 @@ export function useAirPlay({
       cbRef.current.onEngage();
       setPhase("engaged");
       if (!live && position > 0 && Math.abs(position - s.positionSec) > 1) {
+        store.askSeek(position);
         void invoke("airplay_seek_absolute", { positionSec: position }).catch(() => undefined);
       }
       void invoke("airplay_set_mute", { muted: false }).catch(() => undefined);
-      if (s.paused) void invoke("airplay_play").catch(() => undefined);
+      if (s.paused) {
+        store.askPaused(false);
+        void invoke("airplay_set_paused", { paused: false }).catch(() => undefined);
+      }
     },
-    [clearTimer, setPhase]
+    [clearTimer, setPhase, store]
   );
 
   /// No route yet: start the prepared item muted (some routes need a
@@ -214,7 +242,7 @@ export function useAirPlay({
   const startMuted = useCallback(() => {
     if (phaseRef.current !== "checking") return;
     setPhase("starting");
-    void invoke("airplay_play").catch(() => undefined);
+    void invoke("airplay_set_paused", { paused: false }).catch(() => undefined);
     clearTimer();
     timerRef.current = window.setTimeout(() => {
       if (phaseRef.current === "starting") void teardown();
@@ -223,12 +251,13 @@ export function useAirPlay({
 
   const handleStatus = useCallback(
     (s: AirPlayStatus) => {
-      setStatus(s);
+      statusRef.current = s;
       setAvailable(s.available);
       const wasEngaged = prevEngagedRef.current;
       prevEngagedRef.current = s.engaged;
       const current = phaseRef.current;
       if (current === "idle") return;
+      store.report(airPlayReport(s));
 
       if (s.error) {
         setError(s.error);
@@ -252,7 +281,7 @@ export function useAirPlay({
         void handBack(s.positionSec);
       }
     },
-    [end, handBack, takeOver, teardown]
+    [end, handBack, store, takeOver, teardown]
   );
 
   /// Open the system device list from `button`, preparing the title meanwhile.
@@ -340,28 +369,29 @@ export function useAirPlay({
   }, [teardown]);
 
   const stop = useCallback(() => {
-    void end(status?.positionSec ?? 0);
-  }, [end, status]);
+    void end(store.get()?.positionSec ?? statusRef.current?.positionSec ?? 0);
+  }, [end, store]);
+
+  const setPaused = useCallback(
+    (paused: boolean) => {
+      store.askPaused(paused);
+      void invoke("airplay_set_paused", { paused }).catch(() => undefined);
+    },
+    [store]
+  );
 
   const togglePause = useCallback(() => {
-    void invoke("airplay_toggle_pause").catch(() => undefined);
-  }, []);
+    setPaused(!(store.get()?.paused ?? false));
+  }, [setPaused, store]);
 
-  const seekTo = useCallback((positionSec: number) => {
-    void invoke("airplay_seek_absolute", { positionSec: Math.max(0, positionSec) }).catch(
-      () => undefined
-    );
-  }, []);
-
-  const setVolume = useCallback((volume: number) => {
-    void invoke("airplay_set_volume", { volume: Math.min(1, Math.max(0, volume)) }).catch(
-      () => undefined
-    );
-  }, []);
-
-  const toggleMute = useCallback(() => {
-    void invoke("airplay_set_mute", { muted: !(status?.muted ?? false) }).catch(() => undefined);
-  }, [status]);
+  const seekTo = useCallback(
+    (positionSec: number) => {
+      const target = Math.max(0, positionSec);
+      store.askSeek(target);
+      void invoke("airplay_seek_absolute", { positionSec: target }).catch(() => undefined);
+    },
+    [store]
+  );
 
   const clearError = useCallback(() => setError(null), []);
 
@@ -371,14 +401,14 @@ export function useAirPlay({
     engaged: phase === "engaged",
     /// A TV was picked (or may have been) and hasn't taken over yet.
     connecting: phase === "checking" || phase === "starting",
-    status,
+    /// What the TV is doing, for the remote screen and keyboard.
+    remote: store,
     error,
     clearError,
     openPicker,
     stop,
+    setPaused,
     togglePause,
     seekTo,
-    setVolume,
-    toggleMute,
   };
 }

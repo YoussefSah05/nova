@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { Cast, Loader2, Tv } from "lucide-react";
 
 import { cn } from "@/lib/utils";
-import { RemotePlaybackScreen, type RemoteNext, type RemoteState } from "./RemotePlayback";
+import { RemotePlaybackScreen, type RemoteNext } from "./RemotePlayback";
 import type { CastController } from "./useCast";
 
 /// How long the list searches before suggesting what to check.
@@ -196,42 +196,25 @@ export function CastScreen({
   isLive: boolean;
   next?: RemoteNext | null;
 }) {
-  const { status, deviceName } = cast;
-  const state: RemoteState =
-    cast.phase === "connecting"
-      ? "connecting"
-      : status?.state === "loading" || status?.state === "idle"
-        ? "loading"
-        : status?.state === "buffering"
-          ? "buffering"
-          : status?.state === "paused"
-            ? "paused"
-            : "playing";
+  const connecting = cast.phase === "connecting";
   return (
     <RemotePlaybackScreen
       icon={<Cast />}
-      deviceLabel={deviceName ?? "a Cast device"}
+      deviceLabel={cast.deviceName ?? "a Cast device"}
       title={title}
       subtitle={subtitle}
       posterUrl={posterUrl}
       isLive={isLive}
-      state={state}
-      positionSec={status?.positionSec ?? 0}
-      durationSec={status?.durationSec ?? null}
-      volume={
-        status
-          ? {
-              level: status.volume,
-              muted: status.muted,
-              onChange: cast.setVolume,
-              onToggleMute: cast.toggleMute,
-            }
-          : null
-      }
+      connecting={connecting}
+      store={cast.remote}
+      controls={{
+        setPaused: cast.setPaused,
+        seekTo: cast.seekTo,
+        setVolume: cast.setVolume,
+        toggleMute: cast.toggleMute,
+      }}
       next={next}
-      stopLabel={cast.phase === "connecting" ? "Cancel" : "Stop casting"}
-      onTogglePause={cast.togglePause}
-      onSeek={cast.seekTo}
+      stopLabel={connecting ? "Cancel" : "Stop casting"}
       onStop={cast.stop}
     />
   );

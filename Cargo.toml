@@ -143,6 +143,7 @@ objc2-quartz-core = { version = "0.3", default-features = false, features = [
 ] }
 objc2-av-foundation = { version = "0.3", default-features = false, features = [
     "std",
+    "block2",
     "AVAsset",
     "AVPlayer",
     "AVPlayerItem",

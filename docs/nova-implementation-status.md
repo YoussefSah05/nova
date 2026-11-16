@@ -31,8 +31,12 @@ Details: [`implementation/casting.md`](implementation/casting.md).
   - the screen shown while a TV plays (AirPlay and Cast) is now a full remote: artwork, device
     and state, draggable seek bar, ±10 s, play/pause, next episode, TV volume and mute, Stop;
   - `airplay_play` and `airplay_set_volume` were added; Cast gained volume and mute.
-- **Open:** writing watch progress during AirPlay; AirPlay volume and the redesigned screen
-  still need a check on the TV.
+- **Responsive controls (2026-11-16):** a cheap status tick, explicit play/pause, seeks with
+  completion, a shared store so presses show at once and only the remote screen re-renders, and
+  per-command confirmation logging. AirPlay volume was removed (no documented API reaches the
+  TV's volume).
+- **Open:** writing watch progress during AirPlay; the controls' confirmation times on the TV;
+  Cast on a device.
 
 ### Google Cast in the player (casting C2b) — 2026-11-16
 

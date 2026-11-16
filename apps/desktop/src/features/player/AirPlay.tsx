@@ -7,8 +7,8 @@ import { useEffect } from "react";
 import { cn } from "@/lib/utils";
 import { Airplay } from "lucide-react";
 
-import { RemotePlaybackScreen, type RemoteNext, type RemoteState } from "./RemotePlayback";
-import type { AirPlayStatus } from "./useAirPlay";
+import { RemotePlaybackScreen, type RemoteNext } from "./RemotePlayback";
+import type { RemoteStore } from "./remoteStore";
 
 /// Top-bar AirPlay button: opens the system list of AirPlay devices.
 /// How long an AirPlay error stays next to the button.
@@ -59,42 +59,33 @@ export function AirPlayButton({
   );
 }
 
-/// The TV remote shown while AirPlay connects and plays.
+/// The TV remote shown while AirPlay connects and plays. No volume: the
+/// TV plays the stream itself and its own remote sets the volume (see
+/// `useAirPlay`).
 export function AirPlayOverlay({
   title,
   subtitle,
   posterUrl,
   isLive,
-  status,
   connecting,
+  store,
   next,
   onStop,
-  onTogglePause,
+  onSetPaused,
   onSeek,
-  onSetVolume,
-  onToggleMute,
 }: {
   title: string;
   subtitle?: string | null;
   posterUrl?: string | null;
   isLive: boolean;
-  status: AirPlayStatus | null;
   /// A TV was picked and hasn't taken the title yet.
   connecting: boolean;
+  store: RemoteStore;
   next?: RemoteNext | null;
   onStop: () => void;
-  onTogglePause: () => void;
+  onSetPaused: (paused: boolean) => void;
   onSeek: (positionSec: number) => void;
-  onSetVolume: (level: number) => void;
-  onToggleMute: () => void;
 }) {
-  const state: RemoteState = connecting
-    ? "connecting"
-    : status?.buffering
-      ? "buffering"
-      : status?.paused
-        ? "paused"
-        : "playing";
   return (
     <RemotePlaybackScreen
       icon={<Airplay />}
@@ -103,23 +94,11 @@ export function AirPlayOverlay({
       subtitle={subtitle}
       posterUrl={posterUrl}
       isLive={isLive}
-      state={state}
-      positionSec={status?.positionSec ?? 0}
-      durationSec={status?.durationSec ?? null}
-      volume={
-        status
-          ? {
-              level: status.volume,
-              muted: status.muted,
-              onChange: onSetVolume,
-              onToggleMute,
-            }
-          : null
-      }
+      connecting={connecting}
+      store={store}
+      controls={{ setPaused: onSetPaused, seekTo: onSeek }}
       next={next}
       stopLabel={connecting ? "Cancel" : "Stop AirPlay"}
-      onTogglePause={onTogglePause}
-      onSeek={onSeek}
       onStop={onStop}
     />
   );

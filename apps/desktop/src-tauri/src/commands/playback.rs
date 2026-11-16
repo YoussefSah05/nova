@@ -651,32 +651,16 @@ pub async fn airplay_disengage(
     Ok(())
 }
 
-/// Start the prepared AirPlay item (loaded with `autoplay: false`).
+/// Play (`paused: false`) or pause AirPlay. Explicit rather than a toggle:
+/// the player's reported state can lag behind the TV.
 #[tauri::command]
-pub async fn airplay_play(app: AppHandle, state: State<'_, AppState>) -> Result<(), ApiError> {
-    tracing::info!("airplay: play");
-    state.airplay.play(&app);
-    Ok(())
-}
-
-/// AirPlay volume, 0–1.
-#[tauri::command]
-pub async fn airplay_set_volume(
-    volume: f64,
+pub async fn airplay_set_paused(
+    paused: bool,
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<(), ApiError> {
-    state.airplay.set_volume(&app, volume);
-    Ok(())
-}
-
-#[tauri::command]
-pub async fn airplay_toggle_pause(
-    app: AppHandle,
-    state: State<'_, AppState>,
-) -> Result<(), ApiError> {
-    tracing::info!("airplay: toggle pause (player)");
-    state.airplay.toggle_pause(&app);
+    tracing::info!(paused, "airplay: set paused (player)");
+    state.airplay.set_paused(&app, paused);
     Ok(())
 }
 

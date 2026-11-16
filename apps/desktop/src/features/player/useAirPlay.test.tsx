@@ -110,7 +110,7 @@ describe("AirPlay hand-off", () => {
     expect(onEngage).toHaveBeenCalledTimes(1);
     expect(invoke).toHaveBeenCalledWith("airplay_seek_absolute", { positionSec: 120 });
     expect(invoke).toHaveBeenCalledWith("airplay_set_mute", { muted: false });
-    expect(invoke).toHaveBeenCalledWith("airplay_play");
+    expect(invoke).toHaveBeenCalledWith("airplay_set_paused", { paused: false });
   });
 
   it("releases the prepared title quietly when the list closes with nothing picked", async () => {
@@ -124,7 +124,7 @@ describe("AirPlay hand-off", () => {
     await act(async () => {
       vi.advanceTimersByTime(ROUTE_CHECK_MS);
     });
-    expect(invoke).toHaveBeenCalledWith("airplay_play");
+    expect(invoke).toHaveBeenCalledWith("airplay_set_paused", { paused: false });
     // It plays on the Mac, not a TV: nothing was picked.
     for (let poll = 0; poll < 10; poll += 1) {
       await act(async () => {
@@ -223,12 +223,29 @@ describe("AirPlay hand-off", () => {
     expect(result.current.engaged).toBe(false);
   });
 
-  it("drives the TV's volume", async () => {
+  it("controls the TV with explicit commands that show at once", async () => {
     const { result } = setup();
+    await openList(result);
     await act(async () => {
-      result.current.setVolume(0.4);
+      emit("airplay:status", status({ engaged: true, positionSec: 300, paused: false }));
     });
-    expect(invoke).toHaveBeenCalledWith("airplay_set_volume", { volume: 0.4 });
+    vi.mocked(invoke).mockClear();
+    await act(async () => {
+      result.current.togglePause();
+    });
+    expect(invoke).toHaveBeenCalledWith("airplay_set_paused", { paused: true });
+    expect(result.current.remote.get()?.paused).toBe(true);
+    await act(async () => {
+      result.current.togglePause();
+    });
+    expect(invoke).toHaveBeenLastCalledWith("airplay_set_paused", { paused: false });
+    await act(async () => {
+      result.current.seekTo(500);
+    });
+    expect(invoke).toHaveBeenLastCalledWith("airplay_seek_absolute", { positionSec: 500 });
+    expect(result.current.remote.get()?.positionSec).toBe(500);
+    // AirPlay offers no TV volume.
+    expect(result.current.remote.get()?.volume).toBeNull();
   });
 
   it("keeps the Apple TV when the title changes", async () => {
