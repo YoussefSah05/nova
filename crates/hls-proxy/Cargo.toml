@@ -16,3 +16,6 @@ serde = { workspace = true }
 tracing = { workspace = true }
 uuid = { workspace = true }
 tokio-util = { version = "0.7", features = ["io"] }
+
+[dev-dependencies]
+tempfile = { workspace = true }

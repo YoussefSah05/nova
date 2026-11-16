@@ -14,12 +14,16 @@
 //! `PATH` or standard macOS Homebrew locations (overrideable via
 //! `NOVA_FFMPEG_BIN` / `NOVA_FFPROBE_BIN`).
 //!
+//! [`vod_hls::VodHls`] serves a title as seekable VOD HLS, cutting segments on
+//! demand (AirPlay, where a single file can't be seeked ahead).
+//!
 //! See `docs/reference/ffmpeg.md` for canonical FFmpeg invocations.
 
 pub mod audio;
 pub mod probe;
 pub mod remux;
 pub mod thumbnail;
+pub mod vod_hls;
 
 pub use audio::{extract_audio_16k_mono, extract_audio_window, read_wav_16k_mono, AudioError};
 pub use probe::{
@@ -30,6 +34,7 @@ pub use remux::{RemuxError, RemuxSession};
 pub use thumbnail::{
     coarse_to_fine, extract_thumbnail, tile_count, tile_time, ThumbnailError, TILE_WIDTH,
 };
+pub use vod_hls::{VodHls, VodHlsError};
 
 /// Resolve ffmpeg without requiring a GUI launch to inherit the shell PATH.
 pub fn ffmpeg_bin() -> String {

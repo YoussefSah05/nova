@@ -622,3 +622,65 @@ Not established from documentation:
   text where media was expected.
 - **Live on the TV (16:01, reported: nothing on screen):** the TV fetched the playlist and six
   segments, all 200 in under 0.1 s, yet showed nothing. Not diagnosed yet.
+
+## Contract: seekable films over AirPlay (VOD HLS), 2026-11-16
+
+**Why.** On an Apple TV, a single-file title (one MP4) can't be seeked ahead over AirPlay: the
+TV only ever requested `bytes=0-` and seeked within what it had downloaded; a reload at the
+target restarted the film from 0 (16:09 and 16:13 runs). Apple's format for AirPlay video is
+HLS, which the TV seeks by fetching the segment at the new position (seen working for live).
+
+**Verified before building (scratchpad, 2026-11-16).**
+- ffmpeg restarted at segment 15 of a 2-minute test film (keyframes every 10 s) produced
+  segments of exactly 4.0 s whose timestamps continue the first run's (61.38 s vs 61.42 s).
+- AVFoundation on the Mac (the media stack the Apple TV uses) loaded a full-length VOD
+  playlist of those segments (duration 120 s), seeked to 90 s in 0.07 s and played on from
+  89.95 s.
+
+**Reuse.** `SessionRegistry` sessions and cast links (token, first-peer receiver, link close);
+`probe_stream` for the duration; `ffmpeg_bin`; the proxy's local-file serving; the AirPlay
+engine (unchanged: it gets a different URL).
+
+**Missing behaviour.**
+- `nova_media::vod_hls::VodHls`: a playlist covering the whole title in 4 s segments
+  (`#EXT-X-PLAYLIST-TYPE:VOD`, exact durations, `#EXT-X-ENDLIST`), and segments made on demand
+  by one ffmpeg that starts at the requested segment (`-ss`, `-output_ts_offset`, keyframes
+  forced every 4 s, H.264 on VideoToolbox capped at 1080p, stereo AAC, MPEG-TS):
+  - a segment already made is served from disk;
+  - one just ahead of the encoder is waited for;
+  - anything else restarts the encoder there;
+  - the encoder pauses when it is 20 segments ahead of the player and resumes at 10 (no
+    whole-film encode); segments more than 10 behind are deleted.
+- Proxy routes `/stream/{token}/vod.m3u8` and `/stream/{token}/vod/{n}.ts` on the local and
+  cast listeners; a cast link for a session with VOD HLS points at `vod.m3u8`.
+- `airplay_engage` for a non-live title: registers the session without a remux and enables
+  VOD HLS. If the provider's own stream is HLS, or the duration can't be read, it keeps
+  today's link.
+
+**Lifecycle.** The `VodHls` lives in the session; releasing the session kills ffmpeg
+(`kill_on_drop`) and removes its temp dir. The session lock isn't held while waiting for a
+segment.
+
+**Resources.** One ffmpeg reading the provider (one upstream connection), hardware H.264
+encode, at most about 30 segments on disk.
+
+**UX.** Seeking and ±10 s on the TV remote screen reach the TV in about one segment fetch;
+nothing changes for local playback.
+
+**Tests.** Playlist shape and segment plan (pure); decisions (serve, wait, restart, pause,
+resume); ffmpeg integration on a generated file (segment durations and timestamps); proxy
+routes and the cast link URL; AVFoundation playing and seeking through the real proxy route.
+
+**Non-goals.** Chromecast (MP4 seeking by ranges works there), multiple audio tracks,
+subtitles on the TV, HDR passthrough.
+
+**Results (2026-11-16).**
+- Apple TV, real provider film (75 min): the TV fetched `vod.m3u8` and segments on demand. A
+  drag to 5:50 asked for segment 87 directly and was confirmed at 349.9 s; a drag back to 5:31
+  restarted the encoder at 82 and played on into segments already made (served in 0–1 ms).
+- A far seek's first segment took 4.7–4.9 s on the provider. Measured locally against a
+  throttled range server (25 Mbit/s, 150 ms per request): 3.45 s with and without a smaller
+  probe; ffmpeg reads about 8.7 MB from the keyframe before the target, so the wait is the
+  provider's throughput, not the probe. Segments within the encoder's lead come in 0–500 ms.
+- AVFoundation on the Mac through the proxy route (1080p, 10 min): seeks ahead, back and to the
+  end finished in 0.06–1.0 s, playing within about 1 s.

@@ -541,6 +541,7 @@ pub async fn airplay_engage(
     position_sec: f64,
     title: Option<String>,
     autoplay: Option<bool>,
+    duration_sec: Option<f64>,
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<AirPlayEngageResult, ApiError> {
@@ -578,15 +579,32 @@ pub async fn airplay_engage(
         state.release_stream_activity(&previous.token).await;
     }
 
-    let info = state
-        .hls_sessions
-        .register(resolved.upstream_url.clone(), is_live, None)
-        .await
-        .map_err(|e| {
-            ApiError::Internal(nova_core::redact_urls(&format!(
-                "airplay session failed: {e}"
-            )))
-        })?;
+    // A film goes to the TV as VOD HLS made on demand: an Apple TV can't
+    // seek a single file ahead over AirPlay (it only reads it from the
+    // start), but seeks HLS by fetching the segment at the new position.
+    let vod = if is_live {
+        None
+    } else {
+        state
+            .hls_sessions
+            .register_vod_hls(resolved.upstream_url.clone(), duration_sec)
+            .await
+    };
+    let info = match vod {
+        Some(info) => {
+            tracing::info!(duration_sec = ?info.duration_sec, "airplay: film sent as VOD HLS");
+            info
+        }
+        None => state
+            .hls_sessions
+            .register(resolved.upstream_url.clone(), is_live, None)
+            .await
+            .map_err(|e| {
+                ApiError::Internal(nova_core::redact_urls(&format!(
+                    "airplay session failed: {e}"
+                )))
+            })?,
+    };
 
     let link = match proxy.open_cast_first_peer(&info.token).await {
         Ok(link) => link,

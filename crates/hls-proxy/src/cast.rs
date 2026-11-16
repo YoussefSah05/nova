@@ -204,8 +204,12 @@ impl CastServer {
                 .get(session_token)
                 .await
                 .ok_or(CastError::UnknownSession)?;
-            let route = session.lock().await.route;
-            playback_kind_for_route(route)
+            let session = session.lock().await;
+            if session.vod.is_some() {
+                None
+            } else {
+                Some(playback_kind_for_route(session.route))
+            }
         };
 
         let mut listener = self.listener.lock().await;
@@ -232,8 +236,9 @@ impl CastServer {
         );
         let origin = origin(ip, port);
         let url = match kind {
-            PlaybackKind::Hls => format!("{origin}/stream/{token}/master.m3u8"),
-            PlaybackKind::File => format!("{origin}/stream/{token}/file"),
+            None => format!("{origin}/stream/{token}/vod.m3u8"),
+            Some(PlaybackKind::Hls) => format!("{origin}/stream/{token}/master.m3u8"),
+            Some(PlaybackKind::File) => format!("{origin}/stream/{token}/file"),
         };
         tracing::info!(%ip, port, "cast link opened");
         Ok(CastLink { token, url })
@@ -314,6 +319,11 @@ impl CastServer {
             .route("/stream/{token}/r/{id}", get(routes::stream_resource))
             .route("/stream/{token}/file", get(routes::stream_file))
             .route("/stream/{token}/local/{file}", get(routes::stream_local))
+            .route("/stream/{token}/vod.m3u8", get(routes::stream_vod_playlist))
+            .route(
+                "/stream/{token}/vod/{segment}",
+                get(routes::stream_vod_segment),
+            )
             .route_layer(middleware::from_fn_with_state(
                 Gate {
                     links: self.links.clone(),

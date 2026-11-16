@@ -59,6 +59,8 @@ interface UseAirPlayArgs {
   title: string;
   /// The local position (seconds) now.
   getPosition: () => number;
+  /// The current title's length (seconds), when the local player knows it.
+  getDuration?: () => number | null;
   /// Whether local playback is running now.
   getPlaying: () => boolean;
   /// Pause local playback: the TV took over.
@@ -104,6 +106,7 @@ export function useAirPlay({
   mediaId,
   title,
   getPosition,
+  getDuration,
   getPlaying,
   onEngage,
   onDisengage,
@@ -129,8 +132,8 @@ export function useAirPlay({
   const timerRef = useRef<number | null>(null);
   const localPollsRef = useRef(0);
 
-  const cbRef = useRef({ getPosition, getPlaying, onEngage, onDisengage });
-  cbRef.current = { getPosition, getPlaying, onEngage, onDisengage };
+  const cbRef = useRef({ getPosition, getDuration, getPlaying, onEngage, onDisengage });
+  cbRef.current = { getPosition, getDuration, getPlaying, onEngage, onDisengage };
   const mediaRef = useRef({ profileId, mediaKind, mediaId, title });
   mediaRef.current = { profileId, mediaKind, mediaId, title };
 
@@ -187,34 +190,39 @@ export function useAirPlay({
   );
 
   /// Load the current title in the AirPlay player. Resolves to whether this
-  /// is still the current attempt.
-  const load = useCallback(async (positionSec: number, autoplay: boolean) => {
-    const generation = ++generationRef.current;
-    try {
-      const { profileId, mediaKind, mediaId, title } = mediaRef.current;
-      const res = (await invokeSession("airplay", "airplay_engage", {
-        profileId,
-        mediaKind,
-        mediaId,
-        positionSec,
-        title,
-        autoplay,
-      })) as { proxyToken: string };
-      if (generation !== generationRef.current) {
-        // Stopped or replaced meanwhile: release this title only.
-        await invokeSession("airplay", "airplay_disengage", {
-          proxyToken: res.proxyToken,
-        }).catch(() => undefined);
+  /// is still the current attempt. `durationSec` is its length when known
+  /// (the backend reads it from the provider otherwise).
+  const load = useCallback(
+    async (positionSec: number, autoplay: boolean, durationSec: number | null = null) => {
+      const generation = ++generationRef.current;
+      try {
+        const { profileId, mediaKind, mediaId, title } = mediaRef.current;
+        const res = (await invokeSession("airplay", "airplay_engage", {
+          profileId,
+          mediaKind,
+          mediaId,
+          positionSec,
+          title,
+          autoplay,
+          durationSec,
+        })) as { proxyToken: string };
+        if (generation !== generationRef.current) {
+          // Stopped or replaced meanwhile: release this title only.
+          await invokeSession("airplay", "airplay_disengage", {
+            proxyToken: res.proxyToken,
+          }).catch(() => undefined);
+          return false;
+        }
+        tokenRef.current = res.proxyToken;
+        return true;
+      } catch (err) {
+        if (generation !== generationRef.current) return false;
+        setError(err instanceof Error ? err.message : String(err));
         return false;
       }
-      tokenRef.current = res.proxyToken;
-      return true;
-    } catch (err) {
-      if (generation !== generationRef.current) return false;
-      setError(err instanceof Error ? err.message : String(err));
-      return false;
-    }
-  }, []);
+    },
+    []
+  );
 
   /// The TV has the route: local playback stops and the TV continues from
   /// where local playback is.
@@ -303,7 +311,9 @@ export function useAirPlay({
       const position = cbRef.current.getPosition();
       resumeRef.current = { position, wasPlaying: cbRef.current.getPlaying() };
       setPhase("preparing");
-      void load(mediaRef.current.mediaKind === "live" ? 0 : position, false);
+      const live = mediaRef.current.mediaKind === "live";
+      const duration = live ? null : (cbRef.current.getDuration?.() ?? null);
+      void load(live ? 0 : position, false, duration && duration > 0 ? duration : null);
     },
     [enabled, load, setPhase]
   );

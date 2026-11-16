@@ -14,7 +14,7 @@ use std::time::Duration;
 use nova_media::{
     probe_stream, url_looks_like_browser_file, url_looks_like_hls_playlist,
     url_looks_like_transport_stream, PlaybackRoute, ProbeError, RemuxError, RemuxSession,
-    StreamProbe,
+    StreamProbe, VodHls,
 };
 use thiserror::Error;
 use tokio::sync::Mutex;
@@ -26,6 +26,8 @@ const PROBE_DEADLINE: Duration = Duration::from_secs(2);
 /// Time we give ffmpeg to write `master.m3u8` before declaring the remux
 /// failed.
 const REMUX_STARTUP: Duration = Duration::from_secs(8);
+/// Budget for reading a title's duration when the caller doesn't know it.
+const VOD_PROBE_DEADLINE: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Error)]
 pub enum SessionError {
@@ -73,6 +75,9 @@ pub(crate) struct Session {
     pub route: PlaybackRoute,
     pub fallback_reason: Option<String>,
     pub remux: Option<RemuxSession>,
+    /// The title as seekable VOD HLS made on demand (`/vod.m3u8`). Shared so
+    /// a request waiting for a segment doesn't hold the session lock.
+    pub vod: Option<Arc<VodHls>>,
     /// Upstream URLs this session's manifests named, by opaque id.
     pub resources: crate::resources::ResourceTable,
 }
@@ -188,6 +193,7 @@ impl SessionRegistry {
             route,
             fallback_reason: fallback_reason.clone(),
             remux,
+            vod: None,
             resources: crate::resources::ResourceTable::new(),
         }));
         self.sessions.lock().await.insert(token.clone(), session);
@@ -205,6 +211,78 @@ impl SessionRegistry {
             height,
             fallback_reason,
         })
+    }
+
+    /// Register a single-file title to be served as seekable VOD HLS
+    /// (`/stream/{token}/vod.m3u8`, segments made on demand), for players
+    /// that can't seek such a file ahead (an Apple TV over AirPlay).
+    ///
+    /// `duration_hint` is the title's length when the caller knows it (the
+    /// local player does); otherwise it's probed. `None` when VOD HLS doesn't
+    /// fit: the upstream is already HLS, or its length can't be read. The
+    /// caller then registers it the usual way.
+    pub async fn register_vod_hls(
+        &self,
+        upstream_url: String,
+        duration_hint: Option<f64>,
+    ) -> Option<SessionInfo> {
+        if url_looks_like_hls_playlist(&upstream_url) {
+            return None;
+        }
+        let (probe, duration_sec) = match duration_hint.filter(|d| d.is_finite() && *d > 0.0) {
+            Some(duration) => {
+                let mut probe = fast_probe_from_url(&upstream_url).unwrap_or_else(|| {
+                    forced_probe_from_url(&upstream_url, PlaybackRoute::FilePassthrough)
+                });
+                probe.duration_sec = Some(duration);
+                (probe, duration)
+            }
+            None => match probe_stream(&upstream_url, VOD_PROBE_DEADLINE).await {
+                Ok(probe) if !probe.is_playlist_hls => {
+                    let duration = probe.duration_sec.filter(|d| d.is_finite() && *d > 0.0)?;
+                    (probe, duration)
+                }
+                Ok(_) => return None,
+                Err(e) => {
+                    tracing::warn!(error = %e, "vod-hls: couldn't read the title's length");
+                    return None;
+                }
+            },
+        };
+        let vod = match VodHls::new(upstream_url.clone(), duration_sec, probe.height) {
+            Ok(vod) => vod,
+            Err(e) => {
+                tracing::warn!(error = %e, "vod-hls: couldn't set up");
+                return None;
+            }
+        };
+
+        let token = Uuid::new_v4().to_string();
+        let info = SessionInfo {
+            token: token.clone(),
+            kind: PlaybackKind::Hls,
+            route: probe.route,
+            supports_seek: true,
+            duration_sec: Some(duration_sec),
+            container: probe.container.clone(),
+            video_codec: probe.video_codec.clone(),
+            audio_codec: probe.audio_codec.clone(),
+            width: probe.width,
+            height: probe.height,
+            fallback_reason: None,
+        };
+        let route = probe.route;
+        let session = Arc::new(Mutex::new(Session {
+            upstream_url,
+            probe,
+            route,
+            fallback_reason: None,
+            remux: None,
+            vod: Some(Arc::new(vod)),
+            resources: crate::resources::ResourceTable::new(),
+        }));
+        self.sessions.lock().await.insert(token, session);
+        Some(info)
     }
 
     /// Drop the session keyed by `token`; the contained [`RemuxSession`]'s

@@ -514,6 +514,7 @@ export function PlayerModal({
     mediaId: media.id,
     title: media.title,
     getPosition: () => clock.get().positionSec,
+    getDuration: () => clock.get().durationSec,
     getPlaying: () => playingRef.current,
     onEngage: pauseLocal,
     onDisengage: resumeLocal,

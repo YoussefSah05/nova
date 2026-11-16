@@ -199,6 +199,11 @@ async fn start_with(allow_loopback_upstream: bool) -> Result<ProxyHandle, ProxyE
         .route("/stream/{token}/r/{id}", get(routes::stream_resource))
         .route("/stream/{token}/file", get(routes::stream_file))
         .route("/stream/{token}/local/{file}", get(routes::stream_local))
+        .route("/stream/{token}/vod.m3u8", get(routes::stream_vod_playlist))
+        .route(
+            "/stream/{token}/vod/{segment}",
+            get(routes::stream_vod_segment),
+        )
         // Both "source-only" and "translated" caption URLs share the same
         // {spec} segment. Spec is `<lang>.vtt` for source captions and
         // `<src>-to-<tgt>.vtt` for translated; the handler parses the form.
@@ -725,6 +730,88 @@ mod tests {
             .unwrap();
         assert!(link.url.ends_with(&format!("/stream/{}/file", link.token)));
         assert_eq!(text(&link.url).await, (200, "MP4BYTES".to_string()));
+    }
+
+    /// A 30 s test film made with ffmpeg, or `None` without libx264.
+    async fn test_film(dir: &std::path::Path) -> Option<String> {
+        let path = dir.join("film.mp4");
+        let status = tokio::process::Command::new(nova_media::ffmpeg_bin())
+            .args(["-v", "error", "-y", "-f", "lavfi", "-i"])
+            .arg("testsrc2=size=640x360:rate=24")
+            .args(["-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000"])
+            .args(["-t", "30", "-c:v", "libx264", "-g", "240", "-c:a", "aac"])
+            .arg(&path)
+            .status()
+            .await
+            .ok()?;
+        status
+            .success()
+            .then(|| path.to_string_lossy().into_owned())
+    }
+
+    #[tokio::test]
+    async fn a_film_is_cast_as_seekable_vod_hls_made_on_demand() {
+        let work = tempfile::tempdir().unwrap();
+        let Some(film) = test_film(work.path()).await else {
+            eprintln!("ffmpeg with libx264 isn't available; skipping");
+            return;
+        };
+        let proxy = start_with(true).await.unwrap();
+        let movie = proxy
+            .sessions()
+            .register_vod_hls(film, Some(30.0))
+            .await
+            .expect("a single file with a length gets VOD HLS");
+        assert!(movie.supports_seek);
+        let link = proxy
+            .cast
+            .open_on(&movie.token, LOOPBACK, LOOPBACK)
+            .await
+            .unwrap();
+        assert!(link
+            .url
+            .ends_with(&format!("/stream/{}/vod.m3u8", link.token)));
+
+        let (status, playlist) = text(&link.url).await;
+        assert_eq!(status, 200);
+        assert!(playlist.contains("#EXT-X-PLAYLIST-TYPE:VOD"));
+        assert!(playlist.trim_end().ends_with("#EXT-X-ENDLIST"));
+        assert_eq!(playlist.matches("#EXTINF:").count(), 8);
+        assert!(!playlist.contains("film.mp4"), "the source isn't named");
+
+        // A segment deep into the title, fetched first, as after a seek.
+        let segment = link.url.replace("vod.m3u8", "vod/6.ts");
+        let reply = reqwest::get(&segment).await.unwrap();
+        assert_eq!(reply.status(), 200);
+        assert_eq!(reply.headers()[reqwest::header::CONTENT_TYPE], "video/mp2t");
+        let bytes = reply.bytes().await.unwrap();
+        assert!(
+            bytes.len() > 10_000 && bytes[0] == 0x47,
+            "an MPEG-TS segment"
+        );
+
+        let past = link.url.replace("vod.m3u8", "vod/8.ts");
+        assert_eq!(reqwest::get(&past).await.unwrap().status(), 404);
+        let bad = link.url.replace("vod.m3u8", "vod/x.ts");
+        assert_eq!(reqwest::get(&bad).await.unwrap().status(), 400);
+
+        // Releasing the session ends it.
+        proxy.sessions().release(&movie.token).await;
+        assert_eq!(text(&link.url).await.0, 404);
+    }
+
+    #[tokio::test]
+    async fn an_hls_title_or_one_without_a_length_keeps_its_usual_route() {
+        let proxy = start().await.unwrap();
+        let sessions = proxy.sessions();
+        assert!(sessions
+            .register_vod_hls("https://provider.test/movie/1.m3u8".into(), Some(60.0))
+            .await
+            .is_none());
+        let work = tempfile::tempdir().unwrap();
+        let missing = work.path().join("none.mp4").to_string_lossy().into_owned();
+        assert!(sessions.register_vod_hls(missing, None).await.is_none());
+        proxy.shutdown();
     }
 
     #[tokio::test]

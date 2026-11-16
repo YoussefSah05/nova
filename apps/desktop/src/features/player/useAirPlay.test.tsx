@@ -49,6 +49,7 @@ function setup(
         mediaId: props.mediaId,
         title: "Fixture film",
         getPosition: () => 120,
+        getDuration: () => 5400,
         getPlaying: () => true,
         onEngage,
         onDisengage,
@@ -96,6 +97,8 @@ describe("AirPlay hand-off", () => {
       positionSec: 120,
       title: "Fixture film",
       autoplay: false,
+      // The local player's length, so the TV gets a seekable film at once.
+      durationSec: 5400,
     });
     expect(onEngage).not.toHaveBeenCalled();
     expect(result.current.phase).toBe("preparing");
@@ -278,6 +281,8 @@ describe("AirPlay hand-off", () => {
       positionSec: -1,
       title: "Fixture film",
       autoplay: true,
+      // The local clock still has the previous title's length.
+      durationSec: null,
     });
     expect(result.current.engaged).toBe(true);
     expect(onDisengage).not.toHaveBeenCalled();
