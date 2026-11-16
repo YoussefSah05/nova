@@ -3,4 +3,19 @@
 /**
  * Secret-free history row. `media_id` is absent while an item is unavailable.
  */
-export type LibraryHistoryItem = { key: string, mediaKind: 'vod' | 'episode' | 'live', mediaId: number | null, entityId: string | null, title: string, posterUrl: string | null, season: number | null, episode: number | null, episodeTitle: string | null, numbered: boolean, positionSec: number, durationSec: number | null, watchedAt: number, completed: boolean, };
+export type LibraryHistoryItem = {
+  key: string;
+  mediaKind: "vod" | "episode" | "live";
+  mediaId: number | null;
+  entityId: string | null;
+  title: string;
+  posterUrl: string | null;
+  season: number | null;
+  episode: number | null;
+  episodeTitle: string | null;
+  numbered: boolean;
+  positionSec: number;
+  durationSec: number | null;
+  watchedAt: number;
+  completed: boolean;
+};

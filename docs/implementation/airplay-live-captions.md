@@ -1,6 +1,6 @@
 # Captions on the TV for live channels (AirPlay, part 3)
 
-Status: in progress, 2026-11-16.
+Status: merged 2026-11-16 for live channels the TV already gets through the remux (HEVC); HLS channels pending.
 
 ## Why
 
@@ -82,3 +82,21 @@ one in its place; the next title needs a TV picked again.
 - decode time per chunk, which sets the hold-back;
 - whether cue times line up with speech on a real channel;
 - the TV's pause when captions turn on.
+
+## Results (2026-11-16, Samsung QRQ60)
+
+- First build (every live channel forced through the remux): live channels stalled on the TV
+  after 1 to 3 segments, and pause or resume then buffered without recovering. Reverted: live
+  channels keep their route.
+- After the revert: live channels play and pause or resume on the TV, and Stop or closing a
+  title takes the TV off Nova's AirPlay screen (user: "it's working").
+- Not measured yet: captions on a live HEVC channel (timing, decode time per chunk, hold
+  length).
+
+## Next
+
+- Find why the remux stalls on the provider's HLS channels: the ffmpeg messages are now
+  logged (debug, URLs redacted).
+- Then switch a live HLS channel to the remux only when captions are turned on (reloading the
+  TV's item), so channels without captions keep their working route.
+- Re-detect the language now and then rather than once per channel.

@@ -3,8 +3,14 @@
 /**
  * Effective model location and activity, without filesystem paths or access grants.
  */
-export type LocalModelStatus = { modelId: string, capability: string, availability: string, library: string, enabled: boolean, 
-/**
- * idle | loading | prepared (Whisper adapter only) | loaded | inUse
- */
-activity: string, };
+export type LocalModelStatus = {
+  modelId: string;
+  capability: string;
+  availability: string;
+  library: string;
+  enabled: boolean;
+  /**
+   * idle | loading | prepared (Whisper adapter only) | loaded | inUse
+   */
+  activity: string;
+};

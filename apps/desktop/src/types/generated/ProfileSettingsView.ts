@@ -3,8 +3,10 @@
 /**
  * What the webview may see: every setting except the credential itself.
  */
-export type ProfileSettingsView = { tmdbCredentialConfigured: boolean, 
-/**
- * Last 4 characters, so the user can tell which token is saved.
- */
-tmdbCredentialHint: string | null, };
+export type ProfileSettingsView = {
+  tmdbCredentialConfigured: boolean;
+  /**
+   * Last 4 characters, so the user can tell which token is saved.
+   */
+  tmdbCredentialHint: string | null;
+};

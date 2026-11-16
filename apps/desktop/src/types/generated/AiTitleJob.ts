@@ -4,16 +4,29 @@
  * A title job as the UI sees it, in `ai_title_jobs_list` and on the
  * `ai:title:progress` event.
  */
-export type AiTitleJob = { jobId: number, profileId: string, mediaKind: string, mediaId: number, audioTrack: number | null, services: Array<"transcribe" | "translate">, targetLang: string | null, state: "queued" | "running" | "waiting" | "done" | "failed" | "cancelled", 
-/**
- * The stage running now (running jobs only).
- */
-stage: "transcribe" | "translate" | null, 
-/**
- * Seconds of the title transcribed (running jobs only).
- */
-coveredSec: number | null, durationSec: number | null, translatedLines: number | null, totalLines: number | null, 
-/**
- * Why a `waiting` job waits.
- */
-waitReason: "playback" | "memory" | "busy" | null, error: string | null, };
+export type AiTitleJob = {
+  jobId: number;
+  profileId: string;
+  mediaKind: string;
+  mediaId: number;
+  audioTrack: number | null;
+  services: Array<"transcribe" | "translate">;
+  targetLang: string | null;
+  state: "queued" | "running" | "waiting" | "done" | "failed" | "cancelled";
+  /**
+   * The stage running now (running jobs only).
+   */
+  stage: "transcribe" | "translate" | null;
+  /**
+   * Seconds of the title transcribed (running jobs only).
+   */
+  coveredSec: number | null;
+  durationSec: number | null;
+  translatedLines: number | null;
+  totalLines: number | null;
+  /**
+   * Why a `waiting` job waits.
+   */
+  waitReason: "playback" | "memory" | "busy" | null;
+  error: string | null;
+};

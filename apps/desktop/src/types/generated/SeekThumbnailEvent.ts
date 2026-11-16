@@ -3,12 +3,16 @@
 /**
  * One tile, sent as soon as it exists.
  */
-export type SeekThumbnailEvent = { sessionId: string, 
-/**
- * Tiles in the full set; tile `index` covers the `index`-th share.
- */
-count: number, index: number, timeSec: number, 
-/**
- * `data:image/jpeg;base64,...`
- */
-dataUrl: string, };
+export type SeekThumbnailEvent = {
+  sessionId: string;
+  /**
+   * Tiles in the full set; tile `index` covers the `index`-th share.
+   */
+  count: number;
+  index: number;
+  timeSec: number;
+  /**
+   * `data:image/jpeg;base64,...`
+   */
+  dataUrl: string;
+};

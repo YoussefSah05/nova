@@ -8,6 +8,26 @@
 
 ## Bootstrap reconciliation — 2026-09-28
 
+### Captions on the TV over AirPlay (part 3, live) and AirPlay stop — 2026-11-16
+
+Details: [`implementation/airplay-live-captions.md`](implementation/airplay-live-captions.md).
+
+- **Live captions, HEVC channels only.** A live channel that the TV already gets through the remux
+  (HEVC repackaged to `hvc1`) offers an "Original" caption track. Turning it on starts an audio
+  tap: a second ffmpeg that reads the remux's local output, never the provider. Its chunks are
+  transcribed in `live_captions.rs` with the film caption engine. The TV's playlist is held
+  10 s behind the newest segment; it pauses while the delay builds and never shrinks.
+- **Not for HLS channels yet.** All of the user's 8,658 live channels are HLS, which the TV plays
+  as they are. Sending them through the remux stalled them on the TV after 1 to 3 segments, so
+  they keep their route and have no live captions. The remux's ffmpeg messages are now logged at
+  debug with URLs redacted, to find the cause.
+- **Stop ends the TV's AirPlay session.** An emptied player kept the TV's route: the TV stayed
+  on Nova's AirPlay screen. Stop and closing a title now release that AVPlayer and install a
+  fresh one; the next title needs the TV picked again. Checked on the TV (user: "it's working").
+- **Not yet measured on the TV:** live caption timing, decode time per chunk and the hold
+  length, because no HEVC channel has been tested with captions.
+- **Validation:** 1002 Rust tests and 482 Vitest pass; clippy, fmt, tsc and ESLint clean.
+
 ### Captions on the TV over AirPlay (parts 1–2) — 2026-11-16
 
 Details: [`implementation/airplay-captions.md`](implementation/airplay-captions.md).

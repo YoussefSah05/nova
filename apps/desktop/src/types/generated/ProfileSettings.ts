@@ -5,52 +5,53 @@
  * blob in the profile DB's `profile_settings` table. Defaults are applied when
  * no row exists yet.
  */
-export type ProfileSettings = { 
-/**
- * Auto-advance to the next episode when one finishes.
- */
-autoplayNext: boolean, 
-/**
- * Permit new seek-preview frames to use an additional upstream connection.
- * Cached frames remain available when false.
- */
-generateSeekPreviews: boolean, 
-/**
- * Caption mode applied when a media item opens: `off` | `source` |
- * `translation` | `dual`.
- */
-defaultCaptionMode: string, 
-/**
- * Preferred audio-track language (BCP-47 / ISO code), if any.
- */
-preferredAudioLang: string | null, 
-/**
- * Preferred subtitle/caption language, if any.
- */
-preferredSubtitleLang: string | null, 
-/**
- * Default playback route: `auto` | `remux_hls` | `transcode_hls`.
- */
-defaultPlaybackRoute: "auto" | "remux_hls" | "transcode_hls", 
-/**
- * Catalog enrichment (Phase C): use TMDB to fill canonical titles, posters,
- * backdrops, overviews and genres. Offline-first — nothing calls TMDB unless
- * this is on *and* a key is set.
- */
-tmdbEnabled: boolean, 
-/**
- * Language of TMDB titles and overviews (BCP-47, e.g. `en-US`, `fr-FR`).
- * Presentation only: identity never depends on it.
- */
-metadataLanguage: string, 
-/**
- * Artwork v1: fill channel logos the provider and EPG did not supply from
- * the public iptv-org channel directory (downloaded whole about once a
- * week and matched on device). Off by default: offline-first.
- */
-logoDirectoryEnabled: boolean, 
-/**
- * UI accent theme id: `amber` | `teal` | `rose` | `violet` | `blue`.
- * `#[serde(default)]` on the container → old blobs without it load fine.
- */
-accentColor: string, };
+export type ProfileSettings = {
+  /**
+   * Auto-advance to the next episode when one finishes.
+   */
+  autoplayNext: boolean;
+  /**
+   * Permit new seek-preview frames to use an additional upstream connection.
+   * Cached frames remain available when false.
+   */
+  generateSeekPreviews: boolean;
+  /**
+   * Caption mode applied when a media item opens: `off` | `source` |
+   * `translation` | `dual`.
+   */
+  defaultCaptionMode: string;
+  /**
+   * Preferred audio-track language (BCP-47 / ISO code), if any.
+   */
+  preferredAudioLang: string | null;
+  /**
+   * Preferred subtitle/caption language, if any.
+   */
+  preferredSubtitleLang: string | null;
+  /**
+   * Default playback route: `auto` | `remux_hls` | `transcode_hls`.
+   */
+  defaultPlaybackRoute: "auto" | "remux_hls" | "transcode_hls";
+  /**
+   * Catalog enrichment (Phase C): use TMDB to fill canonical titles, posters,
+   * backdrops, overviews and genres. Offline-first — nothing calls TMDB unless
+   * this is on *and* a key is set.
+   */
+  tmdbEnabled: boolean;
+  /**
+   * Language of TMDB titles and overviews (BCP-47, e.g. `en-US`, `fr-FR`).
+   * Presentation only: identity never depends on it.
+   */
+  metadataLanguage: string;
+  /**
+   * Artwork v1: fill channel logos the provider and EPG did not supply from
+   * the public iptv-org channel directory (downloaded whole about once a
+   * week and matched on device). Off by default: offline-first.
+   */
+  logoDirectoryEnabled: boolean;
+  /**
+   * UI accent theme id: `amber` | `teal` | `rose` | `violet` | `blue`.
+   * `#[serde(default)]` on the container → old blobs without it load fine.
+   */
+  accentColor: string;
+};

@@ -76,7 +76,7 @@ TypeScript bindings are generated from Rust types via `ts-rs` and placed in `app
 | `airplay_set_picker_rect` | `{ rect: { x, y, width, height } \| null }` | `void` | 5 |
 | `airplay_engage` | `{ profileId, mediaKind, mediaId, positionSec, title?, autoplay?, durationSec?, audioTrackIndex?, captionTrack? }` | `{ proxyToken, captionTracks: { id, name }[] }` | 5 |
 | `airplay_disengage` | `{ proxyToken? }` | `void` | 5 |
-| `airplay_set_captions` | `{ track: number \| null }` (index into `captionTracks`) | `void` | 5 |
+| `airplay_set_captions` | `{ track: number \| null }` (index into `captionTracks`) | `void`; for a live channel it also starts or stops its transcription (and the 10 s hold) | 5 |
 | `airplay_reload_captions` | — | `void` (the TV fetches its captions again, after a style change) | 5 |
 | `airplay_toggle_pause` | `{}` | `void` | 5 |
 | `airplay_seek_absolute` | `{ positionSec }` | `void` | 5 |
