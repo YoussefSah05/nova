@@ -703,3 +703,5 @@ ffmpeg's `-hls_base_url` doesn't apply to `#EXT-X-MAP`, so a player that fetches
 first got a 404 and never started (the Samsung only ever re-fetched the playlist). Through the
 proxy's AirPlay route, AVFoundation now plays the channel with a 1920×1080 video track and
 decoded frames.
+- Verified on the Samsung (17:05): the TV fetched `local/init.mp4` (was a 404) and the fMP4
+  segments, and the user confirmed picture and sound on BEINSPORTS 2.
