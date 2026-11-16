@@ -90,7 +90,8 @@ export function AirPlayOverlay({
   onStop: () => void;
   onSetPaused: (paused: boolean) => void;
   onSeek: (positionSec: number, now?: boolean) => void;
-  /// Captions on the TV (films only).
+  /// Captions on the TV, when its stream carries them (films and live
+  /// channels).
   captions?: RemoteCaptions | null;
 }) {
   const connecting = phase === "checking";
@@ -111,7 +112,7 @@ export function AirPlayOverlay({
       volumeNudge={volumeNudge}
       stopLabel={connecting || phase === "starting" ? "Cancel" : "Stop AirPlay"}
       onStop={onStop}
-      captions={isLive ? null : captions}
+      captions={captions}
     />
   );
 }

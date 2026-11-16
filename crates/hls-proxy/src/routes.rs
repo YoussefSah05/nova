@@ -117,7 +117,7 @@ pub(crate) async fn stream_master(
         Some(s) => s,
         None => return (StatusCode::NOT_FOUND, "unknown session").into_response(),
     };
-    let session = session_arc.lock().await;
+    let mut session = session_arc.lock().await;
     let route = session.route;
     let fallback_reason = session.fallback_reason.clone();
     let is_transport_stream = session.probe.is_transport_stream;
@@ -138,7 +138,16 @@ pub(crate) async fn stream_master(
         );
         headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
         add_cors(&mut headers);
-        return (headers, remux_playlist(&playlist)).into_response();
+        let playlist = remux_playlist(&playlist);
+        if session.captions.is_empty() {
+            return (headers, playlist).into_response();
+        }
+        // A captioned live channel: listed behind its newest segment while
+        // held back, and never shrinking; its subtitle list follows it.
+        let live = crate::captions::LivePlaylist::parse(&playlist);
+        let listed = live.held_count(session.hold_sec, session.listed);
+        session.listed = listed;
+        return (headers, live.render(listed)).into_response();
     }
 
     match route {
@@ -291,19 +300,32 @@ pub(crate) async fn stream_vod_segment(
 
 /// The master playlist naming the session's subtitle renditions and its
 /// VOD HLS video (see `captions`).
-pub(crate) async fn stream_vod_master(
+/// The master naming a session's subtitle renditions, then its video: the
+/// VOD HLS of a film, or a live channel's remux playlist.
+pub(crate) async fn stream_captioned_master(
     State(state): State<AppState>,
     Path(token): Path<String>,
 ) -> Response {
-    let Some((vod, tracks)) = captions_of(&state, &token).await else {
-        return (StatusCode::NOT_FOUND, "no VOD HLS for this session").into_response();
+    let Some((media, tracks)) = captions_of(&state, &token).await else {
+        return (
+            StatusCode::NOT_FOUND,
+            "no captioned stream for this session",
+        )
+            .into_response();
     };
-    playlist_response(crate::captions::master(
-        &tracks,
-        "vod.m3u8",
-        vod.bandwidth(),
-    ))
+    let body = match media {
+        CaptionMedia::Vod(vod) => crate::captions::master(&tracks, "vod.m3u8", vod.bandwidth()),
+        // The remux copies the provider's video: its rate isn't known, and
+        // the one variant makes the figure informational.
+        CaptionMedia::Live { .. } => {
+            crate::captions::master(&tracks, "master.m3u8", LIVE_BANDWIDTH)
+        }
+    };
+    playlist_response(body)
 }
+
+/// Informational bandwidth of a live channel's one variant.
+const LIVE_BANDWIDTH: u32 = 8_000_000;
 
 /// A subtitle rendition's playlist (`subs/<track>.m3u8`).
 pub(crate) async fn stream_subtitle_playlist(
@@ -313,13 +335,21 @@ pub(crate) async fn stream_subtitle_playlist(
     let Some(id) = file.strip_suffix(".m3u8") else {
         return (StatusCode::NOT_FOUND, "no such subtitle playlist").into_response();
     };
-    let Some((vod, tracks)) = captions_of(&state, &token).await else {
-        return (StatusCode::NOT_FOUND, "no VOD HLS for this session").into_response();
+    let Some((media, tracks)) = captions_of(&state, &token).await else {
+        return (
+            StatusCode::NOT_FOUND,
+            "no captioned stream for this session",
+        )
+            .into_response();
     };
     if !tracks.iter().any(|t| t.id == id) {
         return (StatusCode::NOT_FOUND, "no such subtitle track").into_response();
     }
-    playlist_response(crate::captions::subtitle_playlist(vod.duration_sec(), id))
+    playlist_response(match media {
+        CaptionMedia::Vod(vod) => crate::captions::subtitle_playlist(vod.duration_sec(), id),
+        // The segments the TV's video list shows, no more.
+        CaptionMedia::Live { playlist, listed } => playlist.subtitles(listed, id),
+    })
 }
 
 /// One WebVTT segment of a subtitle rendition, once its span is transcribed
@@ -334,19 +364,33 @@ pub(crate) async fn stream_subtitle_segment(
     else {
         return (StatusCode::BAD_REQUEST, "bad segment").into_response();
     };
-    let Some((vod, tracks)) = captions_of(&state, &token).await else {
-        return (StatusCode::NOT_FOUND, "no VOD HLS for this session").into_response();
+    let Some((media, tracks)) = captions_of(&state, &token).await else {
+        return (
+            StatusCode::NOT_FOUND,
+            "no captioned stream for this session",
+        )
+            .into_response();
     };
     let Some(track) = tracks.into_iter().find(|t| t.id == track) else {
         return (StatusCode::NOT_FOUND, "no such subtitle track").into_response();
     };
-    let Some(span) = crate::captions::segment_span(vod.duration_sec(), n) else {
+    let (span, wait, map) = match &media {
+        CaptionMedia::Vod(vod) => (
+            crate::captions::segment_span(vod.duration_sec(), n),
+            crate::captions::SEGMENT_WAIT,
+            crate::captions::TIMESTAMP_MAP,
+        ),
+        CaptionMedia::Live { playlist, .. } => (
+            playlist.span(n),
+            crate::captions::LIVE_SEGMENT_WAIT,
+            crate::captions::LIVE_TIMESTAMP_MAP,
+        ),
+    };
+    let Some(span) = span else {
         return (StatusCode::NOT_FOUND, "segment out of range").into_response();
     };
     let started = std::time::Instant::now();
-    let window =
-        crate::captions::segment_cues(track.source.as_ref(), span, crate::captions::SEGMENT_WAIT)
-            .await;
+    let window = crate::captions::segment_cues(track.source.as_ref(), span, wait).await;
     tracing::debug!(
         track = %track.id,
         segment = n,
@@ -361,7 +405,7 @@ pub(crate) async fn stream_subtitle_segment(
     add_cors(&mut headers);
     (
         headers,
-        crate::captions::vtt(&window.cues, window.style.as_ref()),
+        crate::captions::vtt(&window.cues, window.style.as_ref(), map),
     )
         .into_response()
 }
@@ -377,14 +421,38 @@ fn playlist_response(body: String) -> Response {
     (headers, body).into_response()
 }
 
-/// The session's VOD HLS and subtitle renditions, without holding its lock.
+/// What a captioned session's subtitles follow.
+enum CaptionMedia {
+    Vod(Arc<nova_media::VodHls>),
+    /// The live remux playlist, and how many of its segments the receiver
+    /// has been listed.
+    Live {
+        playlist: crate::captions::LivePlaylist,
+        listed: usize,
+    },
+}
+
+/// The session's captioned stream and subtitle renditions, without holding
+/// its lock across a wait.
 async fn captions_of(
     state: &AppState,
     token: &str,
-) -> Option<(Arc<nova_media::VodHls>, Vec<crate::captions::CaptionTrack>)> {
+) -> Option<(CaptionMedia, Vec<crate::captions::CaptionTrack>)> {
     let session = state.session(token).await?;
     let session = session.lock().await;
-    Some((session.vod.clone()?, session.captions.clone()))
+    if session.captions.is_empty() {
+        return None;
+    }
+    let tracks = session.captions.clone();
+    if let Some(vod) = &session.vod {
+        return Some((CaptionMedia::Vod(Arc::clone(vod)), tracks));
+    }
+    let path = session.remux.as_ref()?.dir().join("master.m3u8");
+    let listed = session.listed;
+    drop(session);
+    let text = tokio::fs::read_to_string(path).await.ok()?;
+    let playlist = crate::captions::LivePlaylist::parse(&remux_playlist(&text));
+    Some((CaptionMedia::Live { playlist, listed }, tracks))
 }
 
 /// The session's VOD HLS, without holding its lock past the lookup.

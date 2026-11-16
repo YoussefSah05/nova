@@ -1033,7 +1033,7 @@ async fn run_session_inner(ctx: &StartCtx, handle: &SessionHandle) -> Result<(),
             failures.engine_for(gap_start)
         };
         let result = recognize(
-            ctx,
+            ctx.models(),
             &model,
             lease,
             class,
@@ -1212,18 +1212,19 @@ fn set_language(handle: &SessionHandle, language: &str) {
 }
 
 /// One extracted audio window. `work` owns the temporary directory.
-struct Window {
-    work: tempfile::TempDir,
-    wav: PathBuf,
+pub(crate) struct Window {
+    /// Removed once the window is recognized (holds `wav`).
+    pub work: tempfile::TempDir,
+    pub wav: PathBuf,
     /// Media time of the window's first sample.
-    audio_start: f64,
+    pub audio_start: f64,
 }
 
 /// The caption timing models available right now, leased for one decode so
 /// they cannot be removed underneath it. Missing or disabled ones are left
 /// out: timing then falls back to Whisper's own (DTW) word times.
 async fn timing_models(
-    ctx: &StartCtx,
+    place: Models<'_>,
     class: WorkClass,
     cancel: &RuntimeCancellation,
 ) -> (Vec<ModelLease>, Option<TimingModels>) {
@@ -1236,9 +1237,9 @@ async fn timing_models(
         let Some(entry) = manifest.models.iter().find(|e| e.capability == capability) else {
             continue;
         };
-        let Ok(lease) = ctx
+        let Ok(lease) = place
             .runtime
-            .acquire_at(&ctx.model_root, &entry.id, class, cancel)
+            .acquire_at(place.root, &entry.id, class, cancel)
             .await
         else {
             continue;
@@ -1261,7 +1262,7 @@ async fn timing_models(
 /// [`WindowFailures::engine_for`]), so a recurring fault in the aligner, the
 /// VAD or the worker does not end captions.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-enum Engine {
+pub(crate) enum Engine {
     /// The resident worker with the caption timing stage (VAD + aligner).
     #[default]
     WorkerTimed,
@@ -1284,19 +1285,35 @@ impl Engine {
 }
 
 /// Why a window could not be recognized.
-enum RecognizeError {
+pub(crate) enum RecognizeError {
     /// The recognizer ran and failed: retry one step down the ladder.
     Decode(String),
     /// Anything else (reading audio, leases): retry as it was.
     Other(String),
 }
 
+/// Where the models are: what [`recognize`] needs besides its window.
+#[derive(Clone, Copy)]
+pub(crate) struct Models<'a> {
+    pub runtime: &'a ModelRuntimeManager,
+    pub root: &'a Path,
+}
+
+impl StartCtx {
+    fn models(&self) -> Models<'_> {
+        Models {
+            runtime: &self.runtime,
+            root: &self.model_root,
+        }
+    }
+}
+
 /// Recognize one window, in absolute media time, with `engine`. A worker that
 /// cannot start sets `worker_unavailable`, and this and later windows use
 /// `whisper-cli`.
 #[allow(clippy::too_many_arguments)]
-async fn recognize(
-    ctx: &StartCtx,
+pub(crate) async fn recognize(
+    models: Models<'_>,
     model: &WhisperModel,
     lease: ModelLease,
     class: WorkClass,
@@ -1313,7 +1330,7 @@ async fn recognize(
             .map_err(|e| other(format!("reading audio: {e}")))?;
         let language = opts.language.as_deref().and_then(normalize_whisper_lang);
         let (timing_leases, timing) = if engine == Engine::WorkerTimed {
-            timing_models(ctx, class, cancel).await
+            timing_models(models, class, cancel).await
         } else {
             (Vec::new(), None)
         };
@@ -1385,9 +1402,9 @@ async fn recognize(
                 *worker_unavailable = true;
             }
         }
-        let lease = ctx
+        let lease = models
             .runtime
-            .acquire_at(&ctx.model_root, model.id, class, cancel)
+            .acquire_at(models.root, model.id, class, cancel)
             .await
             .map_err(|e| other(e.to_string()))?;
         return recognize_cli(lease, class, window, opts, cancel)
@@ -1402,10 +1419,10 @@ async fn recognize(
 }
 
 /// One recognized window.
-struct Recognized {
-    raw: RawTranscript,
+pub(crate) struct Recognized {
+    pub raw: RawTranscript,
     /// VAD speech regions (absolute seconds) when the timing stage ran.
-    speech: Option<Vec<(f64, f64)>>,
+    pub speech: Option<Vec<(f64, f64)>>,
 }
 
 impl Recognized {

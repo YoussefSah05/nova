@@ -497,6 +497,18 @@ pub async fn get_resume_position(
 
 // -- AirPlay (parallel AVPlayer route) ---------------------------------------
 
+/// How far behind its newest segment a live channel plays on the TV once
+/// captions are on: an audio chunk (5 s), its recognition, and the subtitle
+/// segment's margin.
+const LIVE_HOLD_SEC: f64 = 10.0;
+
+/// Stop transcribing a live channel for the TV.
+pub(crate) async fn end_live_captions(state: &AppState) {
+    if let Some((_, live)) = state.airplay_live_captions.lock().await.take() {
+        live.stop();
+    }
+}
+
 /// Returned by [`airplay_engage`]. `proxy_token` lets the frontend release the
 /// proxy session (via [`airplay_disengage`]) when AirPlay ends.
 #[derive(Debug, Clone, Serialize)]
@@ -589,6 +601,7 @@ pub async fn airplay_engage(
     // One title on AirPlay at a time: a new one releases the old stream
     // (the Apple TV stays selected and switches to the new item).
     end_airplay_progress(&state).await;
+    end_live_captions(&state).await;
     let previous = state.airplay_activity.lock().await.take();
     if let Some(previous) = previous {
         proxy.close_casts_of(&previous.token).await;
@@ -706,6 +719,48 @@ pub async fn airplay_engage(
             })?,
     };
 
+    // A live channel's captions come from the remux's audio tap (one
+    // upstream connection), transcribed while they are on.
+    if is_live {
+        if let Some(asr_dir) = state.hls_sessions.asr_dir(&info.token).await {
+            let root = tauri::Manager::path(&app)
+                .app_data_dir()
+                .map_err(|e| ApiError::Internal(format!("app data folder: {e}")))?;
+            let live = crate::live_captions::LiveCaptions::start(
+                asr_dir,
+                Arc::clone(&state.model_runtime),
+                root,
+                Arc::clone(&pool),
+            );
+            let track = nova_hls_proxy::CaptionTrack {
+                id: "source".into(),
+                name: "Original".into(),
+                language: None,
+                source: Arc::new(live.clone()),
+            };
+            if state
+                .hls_sessions
+                .set_captions(&info.token, vec![track])
+                .await
+            {
+                caption_tracks = vec![AirPlayCaptionTrack {
+                    id: "source".into(),
+                    name: "Original".into(),
+                }];
+                if caption_track.is_some() {
+                    live.set_on(true);
+                    state
+                        .hls_sessions
+                        .set_hold(&info.token, LIVE_HOLD_SEC)
+                        .await;
+                }
+                *state.airplay_live_captions.lock().await = Some((info.token.clone(), live));
+            } else {
+                live.stop();
+            }
+        }
+    }
+
     let link = match proxy.open_cast_first_peer(&info.token).await {
         Ok(link) => link,
         Err(e) => {
@@ -780,6 +835,7 @@ pub async fn airplay_disengage(
     if current {
         // The last write, while the engine still reports this title.
         end_airplay_progress(&state).await;
+        end_live_captions(&state).await;
         state.playback.set_remote(false);
         state.airplay.disengage(&app);
     }
@@ -804,6 +860,14 @@ pub async fn airplay_set_captions(
 ) -> Result<(), ApiError> {
     tracing::info!(?track, "airplay: set captions (player)");
     state.airplay.set_captions(&app, track.map(|t| t as usize));
+    // A live channel transcribes only while its captions show, and from
+    // then on the TV plays far enough behind for them.
+    if let Some((token, live)) = state.airplay_live_captions.lock().await.as_ref() {
+        live.set_on(track.is_some());
+        if track.is_some() {
+            state.hls_sessions.set_hold(token, LIVE_HOLD_SEC).await;
+        }
+    }
     Ok(())
 }
 

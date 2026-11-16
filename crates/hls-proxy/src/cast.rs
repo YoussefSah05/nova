@@ -205,8 +205,10 @@ impl CastServer {
                 .await
                 .ok_or(CastError::UnknownSession)?;
             let session = session.lock().await;
-            if session.vod.is_some() {
-                Err(!session.captions.is_empty())
+            if !session.captions.is_empty() {
+                Err(true)
+            } else if session.vod.is_some() {
+                Err(false)
             } else {
                 Ok(playback_kind_for_route(session.route))
             }
@@ -235,9 +237,10 @@ impl CastServer {
             },
         );
         let origin = origin(ip, port);
-        // `Err(captions)`: VOD HLS, behind a master when it has captions.
+        // `Err(true)`: behind a master naming its captions (a film's VOD HLS
+        // or a live channel); `Err(false)`: VOD HLS without them.
         let url = match kind {
-            Err(true) => format!("{origin}/stream/{token}/vod-master.m3u8"),
+            Err(true) => format!("{origin}/stream/{token}/captioned.m3u8"),
             Err(false) => format!("{origin}/stream/{token}/vod.m3u8"),
             Ok(PlaybackKind::Hls) => format!("{origin}/stream/{token}/master.m3u8"),
             Ok(PlaybackKind::File) => format!("{origin}/stream/{token}/file"),
@@ -327,8 +330,8 @@ impl CastServer {
                 get(routes::stream_vod_segment),
             )
             .route(
-                "/stream/{token}/vod-master.m3u8",
-                get(routes::stream_vod_master),
+                "/stream/{token}/captioned.m3u8",
+                get(routes::stream_captioned_master),
             )
             .route(
                 "/stream/{token}/subs/{file}",

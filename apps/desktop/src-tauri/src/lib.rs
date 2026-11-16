@@ -13,6 +13,7 @@ pub mod desktop_jobs;
 pub mod display_refresh;
 pub mod ipc;
 pub mod lifecycle;
+pub mod live_captions;
 pub mod log_redaction;
 #[cfg(target_os = "macos")]
 pub mod mac_model_library;

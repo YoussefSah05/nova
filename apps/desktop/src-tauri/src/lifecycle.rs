@@ -98,6 +98,7 @@ pub async fn release_for_page(state: &AppState, app: Option<&AppHandle>, epoch: 
     };
     if let Some(owned) = stale_airplay {
         crate::commands::playback::end_airplay_progress(state).await;
+        crate::commands::playback::end_live_captions(state).await;
         state.playback.set_remote(false);
         if let Some(app) = app {
             state.airplay.disengage(app);
@@ -150,6 +151,7 @@ pub async fn release_for_exit(state: &AppState) {
     // The TV's last position first; the native session holds while a TV
     // has playback, so its own final write doesn't overwrite it.
     crate::commands::playback::end_airplay_progress(state).await;
+    crate::commands::playback::end_live_captions(state).await;
     finish_native(state, None).await;
     state.mpv_activity.lock().await.take();
     state.airplay_activity.lock().await.take();

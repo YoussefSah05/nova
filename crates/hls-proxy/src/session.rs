@@ -79,8 +79,15 @@ pub(crate) struct Session {
     /// The title as seekable VOD HLS made on demand (`/vod.m3u8`). Shared so
     /// a request waiting for a segment doesn't hold the session lock.
     pub vod: Option<Arc<VodHls>>,
-    /// Subtitle renditions of the VOD HLS (`/vod-master.m3u8`).
+    /// Subtitle renditions (`/captioned.m3u8`): of the VOD HLS, or of a live
+    /// channel's remux with an audio tap.
     pub captions: Vec<CaptionTrack>,
+    /// A captioned live channel is listed this far behind its newest segment
+    /// (0: not held back).
+    pub hold_sec: f64,
+    /// Segments of the live playlist already listed to the receiver: the
+    /// list never shrinks below it.
+    pub listed: usize,
     /// Upstream URLs this session's manifests named, by opaque id.
     pub resources: crate::resources::ResourceTable,
 }
@@ -184,6 +191,12 @@ impl SessionRegistry {
             tracing::info!(from = ?route, "airplay: HEVC repackaged to fMP4 (hvc1)");
             route = PlaybackRoute::RemuxHls;
         }
+        // A live channel on the TV goes through the local remux, which also
+        // taps its audio for captions: one upstream connection for both.
+        let audio_tap = receiver == Receiver::AirPlay && is_live;
+        if audio_tap && route != PlaybackRoute::TranscodeHls {
+            route = PlaybackRoute::RemuxHls;
+        }
 
         let remux = if route_requires_remux(route) {
             match RemuxSession::start(
@@ -191,6 +204,7 @@ impl SessionRegistry {
                 route,
                 REMUX_STARTUP,
                 probe.video_codec.as_deref(),
+                audio_tap,
             )
             .await
             {
@@ -233,6 +247,8 @@ impl SessionRegistry {
             remux,
             vod: None,
             captions: Vec::new(),
+            hold_sec: 0.0,
+            listed: 0,
             resources: crate::resources::ResourceTable::new(),
         }));
         self.sessions.lock().await.insert(token.clone(), session);
@@ -320,6 +336,8 @@ impl SessionRegistry {
             remux: None,
             vod: Some(Arc::new(vod)),
             captions: Vec::new(),
+            hold_sec: 0.0,
+            listed: 0,
             resources: crate::resources::ResourceTable::new(),
         }));
         self.sessions.lock().await.insert(token, session);
@@ -348,11 +366,32 @@ impl SessionRegistry {
             return false;
         };
         let mut session = session.lock().await;
-        if session.vod.is_none() {
+        let live_tap = session
+            .remux
+            .as_ref()
+            .is_some_and(|r| r.asr_dir().is_some());
+        if session.vod.is_none() && !live_tap {
             return false;
         }
         session.captions = tracks;
         true
+    }
+
+    /// Hold a captioned live channel `hold_sec` behind its newest segment
+    /// (see [`crate::captions::LivePlaylist::held_count`]).
+    pub async fn set_hold(&self, token: &str, hold_sec: f64) -> bool {
+        let Some(session) = self.get(token).await else {
+            return false;
+        };
+        session.lock().await.hold_sec = hold_sec.max(0.0);
+        true
+    }
+
+    /// The folder a live channel's audio tap writes its chunks into.
+    pub async fn asr_dir(&self, token: &str) -> Option<std::path::PathBuf> {
+        let session = self.get(token).await?;
+        let session = session.lock().await;
+        session.remux.as_ref()?.asr_dir()
     }
 
     pub(crate) async fn get(&self, token: &str) -> Option<Arc<Mutex<Session>>> {

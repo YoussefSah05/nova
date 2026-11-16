@@ -37,7 +37,9 @@ use thiserror::Error;
 use tokio::net::TcpListener;
 use tokio::sync::oneshot;
 
-pub use captions::{CaptionFuture, CaptionSource, CaptionTrack, CaptionWindow, Cue, CueStyle};
+pub use captions::{
+    CaptionFuture, CaptionSource, CaptionTrack, CaptionWindow, Cue, CueStyle, LivePlaylist,
+};
 pub use cast::{CastError, CastLink};
 pub use manifest::{inject_subtitles, rewrite_manifest, SubtitleTrack};
 pub use nova_media::PlaybackRoute;
@@ -207,8 +209,8 @@ async fn start_with(allow_loopback_upstream: bool) -> Result<ProxyHandle, ProxyE
             get(routes::stream_vod_segment),
         )
         .route(
-            "/stream/{token}/vod-master.m3u8",
-            get(routes::stream_vod_master),
+            "/stream/{token}/captioned.m3u8",
+            get(routes::stream_captioned_master),
         )
         .route(
             "/stream/{token}/subs/{file}",
@@ -840,6 +842,124 @@ mod tests {
         }
     }
 
+    /// A live channel on the TV: one remux with an audio tap, behind a master
+    /// naming its captions, held back while they are on.
+    #[tokio::test]
+    async fn a_captioned_live_channel_is_held_back_and_mirrored() {
+        use axum::response::IntoResponse;
+        let ffmpeg = nova_media::ffmpeg_bin();
+        if tokio::process::Command::new(&ffmpeg)
+            .arg("-version")
+            .output()
+            .await
+            .is_err()
+        {
+            eprintln!("ffmpeg not available on PATH; skipping");
+            return;
+        }
+        let work = tempfile::tempdir().unwrap();
+        let channel = work.path().join("channel.ts");
+        let made = tokio::process::Command::new(&ffmpeg)
+            .args(["-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i"])
+            .arg("testsrc=size=320x240:rate=25:duration=20")
+            .args(["-f", "lavfi", "-i", "sine=frequency=440:duration=20"])
+            .args([
+                "-c:v",
+                "libx264",
+                "-preset",
+                "ultrafast",
+                "-g",
+                "25",
+                "-c:a",
+                "aac",
+            ])
+            .arg(&channel)
+            .status()
+            .await
+            .unwrap();
+        assert!(made.success());
+        let body = std::fs::read(&channel).unwrap();
+        let app = Router::new().route(
+            "/live/ch.ts",
+            get(move || {
+                let body = body.clone();
+                async move { ([("content-type", "video/mp2t")], body).into_response() }
+            }),
+        );
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let provider = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+        let proxy = start_with(true).await.unwrap();
+        let sessions = proxy.sessions();
+        let live = sessions
+            .register_for_airplay(format!("{provider}/live/ch.ts"), true)
+            .await
+            .unwrap();
+        assert_eq!(live.route, PlaybackRoute::RemuxHls);
+        assert!(sessions.asr_dir(&live.token).await.is_some());
+        let track = crate::CaptionTrack {
+            id: "source".into(),
+            name: "Original".into(),
+            language: None,
+            source: std::sync::Arc::new(Transcribed { covered: 1e9 }),
+        };
+        assert!(sessions.set_captions(&live.token, vec![track]).await);
+
+        let link = proxy
+            .cast
+            .open_on(&live.token, LOOPBACK, LOOPBACK)
+            .await
+            .unwrap();
+        assert!(link.url.ends_with("/captioned.m3u8"), "{}", link.url);
+        let (status, master) = text(&link.url).await;
+        assert_eq!(status, 200);
+        assert!(
+            master.contains("SUBTITLES=\"subs\"\nmaster.m3u8\n"),
+            "{master}"
+        );
+        let base = link.url.replace("captioned.m3u8", "");
+
+        // Read the remux to its end (20 s of 1 s segments, not real time).
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        let full = loop {
+            let (_, video) = text(&format!("{base}master.m3u8")).await;
+            let count = video.matches("#EXTINF:").count();
+            if count >= 15 || std::time::Instant::now() > deadline {
+                break count;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        };
+        assert!(full >= 15, "{full} segments");
+
+        // Captions on: 5 s behind, but what the TV has seen stays listed.
+        assert!(sessions.set_hold(&live.token, 5.0).await);
+        let (_, video) = text(&format!("{base}master.m3u8")).await;
+        let listed = video.matches("#EXTINF:").count();
+        assert!(listed >= full, "{listed} < {full}: the list shrank");
+        let (_, subs) = text(&format!("{base}subs/source.m3u8")).await;
+        assert_eq!(subs.matches("#EXTINF:").count(), listed, "{subs}");
+
+        let (status, vtt) = text(&format!("{base}subs/source/3.vtt")).await;
+        assert_eq!(status, 200);
+        assert!(
+            vtt.starts_with("WEBVTT\nX-TIMESTAMP-MAP=MPEGTS:0,"),
+            "{vtt}"
+        );
+        assert_eq!(text(&format!("{base}subs/source/9999.vtt")).await.0, 404);
+        proxy.shutdown();
+    }
+
+    #[tokio::test]
+    async fn a_live_hold_back_lists_segments_behind_the_newest() {
+        let live = crate::captions::LivePlaylist::parse(
+            "#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:0\n#EXTINF:1.0,\nlocal/seg_00000.m4s\n\
+             #EXTINF:1.0,\nlocal/seg_00001.m4s\n#EXTINF:1.0,\nlocal/seg_00002.m4s\n",
+        );
+        // Held 1 s behind from the start: the newest segment isn't listed.
+        assert_eq!(live.held_count(1.0, 0), 2);
+    }
+
     #[tokio::test]
     async fn a_film_with_captions_is_cast_behind_a_master_naming_them() {
         let proxy = start_with(true).await.unwrap();
@@ -870,7 +990,7 @@ mod tests {
             .unwrap();
         assert!(link
             .url
-            .ends_with(&format!("/stream/{}/vod-master.m3u8", link.token)));
+            .ends_with(&format!("/stream/{}/captioned.m3u8", link.token)));
         let (status, master) = text(&link.url).await;
         assert_eq!(status, 200);
         assert!(master.contains("URI=\"subs/source.m3u8\""), "{master}");
@@ -879,7 +999,7 @@ mod tests {
             "{master}"
         );
 
-        let base = link.url.replace("vod-master.m3u8", "");
+        let base = link.url.replace("captioned.m3u8", "");
         let (status, subs) = text(&format!("{base}subs/source.m3u8")).await;
         assert_eq!(status, 200);
         assert_eq!(subs.matches("#EXTINF:").count(), 3);
@@ -909,7 +1029,7 @@ mod tests {
             assert_eq!(text(&format!("{base}{path}")).await.0, code, "{path}");
         }
         // On the local listener too.
-        let local = format!("{}/stream/{}/vod-master.m3u8", proxy.origin(), movie.token);
+        let local = format!("{}/stream/{}/captioned.m3u8", proxy.origin(), movie.token);
         assert_eq!(text(&local).await.0, 200);
         proxy.shutdown();
     }

@@ -25,6 +25,9 @@ use nova_media::vod_hls::{segment_count, SEGMENT_SEC};
 /// (ffmpeg's MPEG-TS mux delay, at 90 kHz), also after a seek restart; the
 /// subtitles' times are title times.
 pub const TIMESTAMP_MAP: &str = "X-TIMESTAMP-MAP=MPEGTS:126000,LOCAL:00:00:00.000";
+/// The live remux's fMP4 media time is stream time (verified on the TV with
+/// a synthetic live stream), and cue times are on that timeline.
+pub const LIVE_TIMESTAMP_MAP: &str = "X-TIMESTAMP-MAP=MPEGTS:0,LOCAL:00:00:00.000";
 /// Longest wait for a subtitle segment's span to be transcribed.
 pub const SEGMENT_WAIT: Duration = Duration::from_secs(15);
 /// How often a waiting segment looks again.
@@ -134,8 +137,8 @@ pub fn segment_span(duration_sec: f64, n: u32) -> Option<(f64, f64)> {
 
 /// A WebVTT segment. A cue crossing a segment boundary is in both segments
 /// with the same times, as HLS asks; the receiver shows it once.
-pub fn vtt(cues: &[Cue], style: Option<&CueStyle>) -> String {
-    let mut out = format!("WEBVTT\n{TIMESTAMP_MAP}\n");
+pub fn vtt(cues: &[Cue], style: Option<&CueStyle>, timestamp_map: &str) -> String {
+    let mut out = format!("WEBVTT\n{timestamp_map}\n");
     if let Some(style) = style {
         let _ = write!(
             out,
@@ -181,6 +184,150 @@ pub async fn segment_cues(
         }
         tokio::time::sleep(POLL).await;
     }
+}
+
+// -- Live channels ----------------------------------------------------------
+//
+// A live channel on the TV is the local remux's growing fMP4 playlist. Its
+// subtitle rendition mirrors that playlist segment for segment. The TV asks
+// for subtitle segment N as soon as video segment N is listed and never
+// again, so while captions are on the playlist is held back behind the live
+// edge, long enough for N's speech to be transcribed by then.
+
+/// Longest wait for a live subtitle segment: the hold-back should already
+/// have covered the transcription, and a live picture can't wait long.
+pub const LIVE_SEGMENT_WAIT: Duration = Duration::from_secs(4);
+/// A live subtitle segment also carries cues this close outside its span:
+/// segment times count from the playlist's start, not from the stream's
+/// first timestamp (about a second later). A cue in two segments is shown
+/// once.
+const LIVE_SPAN_MARGIN: f64 = 1.5;
+
+/// One segment of the live remux playlist.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LiveSegment {
+    /// The number in its file name (`seg_00012.m4s` is 12).
+    pub index: u32,
+    pub duration: f64,
+    /// Seconds from the playlist's first segment.
+    pub start: f64,
+    /// Its `#EXTINF` line and URI line, as listed.
+    lines: [String; 2],
+}
+
+/// The live remux playlist: its header lines and segments.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct LivePlaylist {
+    header: Vec<String>,
+    pub segments: Vec<LiveSegment>,
+}
+
+impl LivePlaylist {
+    pub fn parse(text: &str) -> Self {
+        let mut playlist = Self::default();
+        let mut start = 0.0;
+        let mut pending: Option<(f64, String)> = None;
+        for line in text.lines() {
+            let line = line.trim_end();
+            if let Some(rest) = line.strip_prefix("#EXTINF:") {
+                let duration = rest
+                    .split(',')
+                    .next()
+                    .and_then(|d| d.trim().parse::<f64>().ok())
+                    .unwrap_or(0.0);
+                pending = Some((duration, line.to_string()));
+            } else if line.is_empty() {
+                continue;
+            } else if line.starts_with('#') {
+                if pending.is_none() && playlist.segments.is_empty() {
+                    playlist.header.push(line.to_string());
+                }
+            } else if let Some((duration, extinf)) = pending.take() {
+                let Some(index) = segment_index(line) else {
+                    continue;
+                };
+                playlist.segments.push(LiveSegment {
+                    index,
+                    duration,
+                    start,
+                    lines: [extinf, line.to_string()],
+                });
+                start += duration;
+            }
+        }
+        playlist
+    }
+
+    /// How many segments to list with the TV `hold_sec` behind the newest,
+    /// never fewer than `listed` (what the TV has already seen: the list
+    /// pauses rather than shrinks).
+    pub fn held_count(&self, hold_sec: f64, listed: usize) -> usize {
+        let end = self.segments.last().map_or(0.0, |s| s.start + s.duration);
+        let held = self
+            .segments
+            .iter()
+            .take_while(|s| s.start + s.duration <= end - hold_sec + 1e-6)
+            .count();
+        held.max(listed).min(self.segments.len())
+    }
+
+    /// The playlist with its first `count` segments.
+    pub fn render(&self, count: usize) -> String {
+        let mut out = self.header.join("\n");
+        out.push('\n');
+        for segment in self.segments.iter().take(count) {
+            out.push_str(&segment.lines[0]);
+            out.push('\n');
+            out.push_str(&segment.lines[1]);
+            out.push('\n');
+        }
+        out
+    }
+
+    /// A subtitle rendition's playlist for the first `count` segments.
+    pub fn subtitles(&self, count: usize, track_id: &str) -> String {
+        let target = self
+            .segments
+            .iter()
+            .map(|s| s.duration.ceil() as u64)
+            .max()
+            .unwrap_or(1)
+            .max(1);
+        let sequence = self
+            .header
+            .iter()
+            .find_map(|l| l.strip_prefix("#EXT-X-MEDIA-SEQUENCE:"))
+            .unwrap_or("0");
+        let mut out = format!(
+            "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:{target}\n#EXT-X-MEDIA-SEQUENCE:{sequence}\n"
+        );
+        for segment in self.segments.iter().take(count) {
+            let _ = write!(
+                out,
+                "#EXTINF:{:.3},\n{track_id}/{}.vtt\n",
+                segment.duration, segment.index
+            );
+        }
+        out
+    }
+
+    /// The span live subtitle segment `index` covers, with its margin.
+    pub fn span(&self, index: u32) -> Option<(f64, f64)> {
+        let segment = self.segments.iter().find(|s| s.index == index)?;
+        Some((
+            (segment.start - LIVE_SPAN_MARGIN).max(0.0),
+            segment.start + segment.duration + LIVE_SPAN_MARGIN,
+        ))
+    }
+}
+
+/// The number in a remux segment's file name.
+fn segment_index(uri: &str) -> Option<u32> {
+    let name = uri.rsplit('/').next()?;
+    name.strip_prefix("seg_")?
+        .strip_suffix(".m4s")?
+        .parse()
+        .ok()
 }
 
 /// `hh:mm:ss.mmm`.
@@ -307,6 +454,7 @@ mod tests {
                 cue(8.0, 9.0, "   "),
             ],
             None,
+            TIMESTAMP_MAP,
         );
         assert_eq!(
             out,
@@ -314,7 +462,10 @@ mod tests {
              \n00:00:03.500 --> 00:00:05.250\nBonjour &lt;b&gt; &amp; \"toi\"\n\
              \n01:01:01.000 --> 01:01:02.000\nligne un\nligne --&gt; deux\n"
         );
-        assert_eq!(vtt(&[], None), format!("WEBVTT\n{TIMESTAMP_MAP}\n"));
+        assert_eq!(
+            vtt(&[], None, TIMESTAMP_MAP),
+            format!("WEBVTT\n{TIMESTAMP_MAP}\n")
+        );
     }
 
     #[test]
@@ -325,11 +476,56 @@ mod tests {
             shadow: Some("0 0 4px #000".into()),
         };
         assert_eq!(
-            vtt(&[cue(1.0, 2.0, "Salut")], Some(&style)),
+            vtt(&[cue(1.0, 2.0, "Salut")], Some(&style), TIMESTAMP_MAP),
             "WEBVTT\nX-TIMESTAMP-MAP=MPEGTS:126000,LOCAL:00:00:00.000\n\
              \nSTYLE\n::cue {\n  color: #f5d90a;\n  background-color: transparent  evil ;\n\
              \x20 text-shadow: 0 0 4px #000;\n}\n\
              \n00:00:01.000 --> 00:00:02.000\nSalut\n"
+        );
+    }
+
+    const LIVE: &str = "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:1\n\
+        #EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-INDEPENDENT-SEGMENTS\n#EXT-X-MAP:URI=\"local/init.mp4\"\n\
+        #EXTINF:1.000000,\nlocal/seg_00000.m4s\n#EXTINF:1.000000,\nlocal/seg_00001.m4s\n\
+        #EXTINF:2.000000,\nlocal/seg_00002.m4s\n#EXTINF:1.000000,\nlocal/seg_00003.m4s\n";
+
+    #[test]
+    fn the_live_playlist_reads_its_segments_and_times() {
+        let live = LivePlaylist::parse(LIVE);
+        let times: Vec<_> = live
+            .segments
+            .iter()
+            .map(|s| (s.index, s.start, s.duration))
+            .collect();
+        assert_eq!(
+            times,
+            [(0, 0.0, 1.0), (1, 1.0, 1.0), (2, 2.0, 2.0), (3, 4.0, 1.0)]
+        );
+        // Rendered whole, it is what the remux wrote.
+        assert_eq!(live.render(4), LIVE);
+        assert_eq!(live.span(2), Some((0.5, 5.5)));
+        assert_eq!(live.span(9), None);
+    }
+
+    #[test]
+    fn the_hold_back_pauses_the_list_and_never_shrinks_it() {
+        let live = LivePlaylist::parse(LIVE);
+        // The newest segment ends at 5 s: 2 s behind lists those ending by 3.
+        assert_eq!(live.held_count(2.0, 0), 2);
+        // The TV has seen all four: they stay listed while the delay builds.
+        assert_eq!(live.held_count(2.0, 4), 4);
+        assert_eq!(live.held_count(0.0, 0), 4);
+        assert!(!live.render(2).contains("seg_00002"));
+        assert!(live.render(2).contains("#EXT-X-MAP:URI=\"local/init.mp4\""));
+    }
+
+    #[test]
+    fn a_live_subtitle_playlist_mirrors_the_listed_segments() {
+        let live = LivePlaylist::parse(LIVE);
+        assert_eq!(
+            live.subtitles(3, "source"),
+            "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:0\n\
+             #EXTINF:1.000,\nsource/0.vtt\n#EXTINF:1.000,\nsource/1.vtt\n#EXTINF:2.000,\nsource/2.vtt\n"
         );
     }
 

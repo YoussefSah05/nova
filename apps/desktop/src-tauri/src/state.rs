@@ -70,6 +70,8 @@ pub struct AppState {
     pub airplay_activity: Mutex<Option<OwnedPlayback>>,
     /// Writes the TV's watch progress while a title plays on AirPlay.
     pub airplay_progress: Mutex<Option<crate::airplay_progress::AirPlayProgress>>,
+    /// A live channel's captions on the TV, with its proxy session's token.
+    pub airplay_live_captions: Mutex<Option<(String, crate::live_captions::LiveCaptions)>>,
     /// The proxy itself, for cast links (`None` in tests that don't cast).
     pub proxy: Option<Arc<ProxyHandle>>,
     /// Google Cast: discovery and the one cast that is playing.
@@ -105,6 +107,7 @@ impl AppState {
             stream_activity: Mutex::new(HashMap::new()),
             airplay_activity: Mutex::new(None),
             airplay_progress: Mutex::new(None),
+            airplay_live_captions: Mutex::new(None),
             proxy: None,
             casting: Arc::new(crate::cast_session::CastManager::new()),
             cast_activity: Mutex::new(None),

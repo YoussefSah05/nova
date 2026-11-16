@@ -38,6 +38,15 @@ pub type Translate = Arc<
         + Sync,
 >;
 
+/// The profile's caption style, as the TV can draw it.
+pub async fn profile_cue_style(pool: &SqlitePool) -> CueStyle {
+    let style = CaptionStyleRepository::new(pool)
+        .get()
+        .await
+        .unwrap_or_default();
+    cue_style(&style)
+}
+
 /// The caption style for the TV: its text colour, and the box (with its
 /// opacity) or no box. The TV ignores size and position.
 pub fn cue_style(style: &nova_core::CaptionStyle) -> CueStyle {
@@ -316,11 +325,7 @@ impl Inner {
 
     /// The profile's caption style, as the TV can draw it.
     async fn style(&self) -> CueStyle {
-        let style = CaptionStyleRepository::new(&self.pool)
-            .get()
-            .await
-            .unwrap_or_default();
-        cue_style(&style)
+        profile_cue_style(&self.pool).await
     }
 }
 

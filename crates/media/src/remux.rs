@@ -47,15 +47,24 @@ impl RemuxSession {
     /// Start an ffmpeg remux for `upstream_url` using a recipe matched to
     /// `class`. Returns once `master.m3u8` exists on disk (i.e. the player
     /// can fetch the manifest immediately).
+    ///
+    /// With `audio_tap`, the same process also writes the first audio
+    /// stream as 16 kHz mono WAV chunks under [`ASR_DIR`], listed in
+    /// [`CHUNK_LIST`] as each one closes (see [`read_chunk_list`]), on the
+    /// HLS output's timeline: captions from the one upstream connection.
     pub async fn start(
         upstream_url: &str,
         route: PlaybackRoute,
         startup_timeout: Duration,
         video_codec: Option<&str>,
+        audio_tap: bool,
     ) -> Result<Self, RemuxError> {
         let dir = tempfile::Builder::new().prefix("nova-remux-").tempdir()?;
         let dir_path = dir.path().to_path_buf();
         let master_path = dir_path.join("master.m3u8");
+        if audio_tap {
+            fs::create_dir(dir_path.join(ASR_DIR)).await?;
+        }
 
         let mut cmd = Command::new(ffmpeg_bin());
         cmd.kill_on_drop(true)
@@ -135,6 +144,31 @@ impl RemuxSession {
         .arg(dir_path.join("seg_%05d.m4s"))
         .arg(&master_path);
 
+        if audio_tap {
+            let asr = dir_path.join(ASR_DIR);
+            let chunk = CHUNK_SEC.to_string();
+            cmd.args([
+                "-map",
+                "0:a:0?",
+                "-vn",
+                "-ac",
+                "1",
+                "-ar",
+                "16000",
+                "-c:a",
+                "pcm_s16le",
+                "-f",
+                "segment",
+                "-segment_time",
+                &chunk,
+                "-segment_list_type",
+                "csv",
+                "-segment_list",
+            ])
+            .arg(asr.join(CHUNK_LIST))
+            .arg(asr.join("chunk_%05d.wav"));
+        }
+
         let child = spawn_remux(cmd)?;
         let mut session = Self { child, dir };
         session.await_ready(&master_path, startup_timeout).await?;
@@ -170,6 +204,53 @@ impl RemuxSession {
     pub fn dir(&self) -> &std::path::Path {
         self.dir.path()
     }
+
+    /// Where the audio tap writes its chunks, if it was started with one.
+    pub fn asr_dir(&self) -> Option<PathBuf> {
+        let dir = self.dir.path().join(ASR_DIR);
+        dir.is_dir().then_some(dir)
+    }
+}
+
+/// The audio tap's folder inside the remux directory.
+pub const ASR_DIR: &str = "asr";
+/// The tap's list of closed chunks: `file,start,end` per line.
+pub const CHUNK_LIST: &str = "chunks.csv";
+/// Length of one tap chunk in seconds.
+pub const CHUNK_SEC: u32 = 5;
+
+/// One closed audio chunk of the tap, on the HLS output's timeline.
+///
+/// `end_sec` is exact. `start_sec` isn't always: the first chunk is listed
+/// from 0 even when the stream's audio starts later (measured: listed 0.0,
+/// audio from 0.95 s). Its true start is `end_sec` minus its WAV's length.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AudioChunk {
+    pub file: String,
+    pub start_sec: f64,
+    pub end_sec: f64,
+}
+
+/// The chunks listed in the tap's CSV list (a line is written once its
+/// chunk is closed). Malformed lines are skipped.
+pub fn read_chunk_list(text: &str) -> Vec<AudioChunk> {
+    text.lines()
+        .filter_map(|line| {
+            let mut parts = line.trim().split(',');
+            let file = parts.next()?.trim();
+            let start_sec = parts.next()?.trim().parse::<f64>().ok()?;
+            let end_sec = parts.next()?.trim().parse::<f64>().ok()?;
+            let plain = !file.is_empty()
+                && file
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.');
+            (plain && end_sec > start_sec).then(|| AudioChunk {
+                file: file.to_string(),
+                start_sec,
+                end_sec,
+            })
+        })
+        .collect()
 }
 
 /// ffprobe names HEVC `hevc`; some sources say `h265`.
@@ -212,6 +293,107 @@ mod tests {
             "an undrained stderr pipe stalled the remuxer"
         );
         assert!(result.unwrap().unwrap().success());
+    }
+
+    #[test]
+    fn the_chunk_list_reads_closed_chunks() {
+        let list = "chunk_00000.wav,0.000000,5.002000\nchunk_00001.wav,5.002000,10.000000\n\
+                    ../x.wav,1,2\nbroken\n";
+        assert_eq!(
+            read_chunk_list(list),
+            vec![
+                AudioChunk {
+                    file: "chunk_00000.wav".into(),
+                    start_sec: 0.0,
+                    end_sec: 5.002
+                },
+                AudioChunk {
+                    file: "chunk_00001.wav".into(),
+                    start_sec: 5.002,
+                    end_sec: 10.0
+                },
+            ]
+        );
+    }
+
+    /// The tap and the HLS output come from one ffmpeg run on one timeline.
+    #[tokio::test]
+    async fn the_audio_tap_writes_chunks_beside_the_hls() {
+        if Command::new(ffmpeg_bin())
+            .arg("-version")
+            .output()
+            .await
+            .is_err()
+        {
+            eprintln!("ffmpeg not available on PATH; skipping");
+            return;
+        }
+        let src = tempfile::tempdir().unwrap();
+        let input = src.path().join("in.ts");
+        let made = Command::new(ffmpeg_bin())
+            .args(["-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i"])
+            .arg("testsrc=size=320x240:rate=25:duration=12")
+            .args(["-f", "lavfi", "-i", "sine=frequency=440:duration=12"])
+            .args(["-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac"])
+            .arg(&input)
+            .status()
+            .await
+            .unwrap();
+        assert!(made.success());
+        // Served over HTTP like a provider stream (the remux's reconnect
+        // options don't apply to a file).
+        let url = serve_once(std::fs::read(&input).unwrap()).await;
+        let session = RemuxSession::start(
+            &url,
+            PlaybackRoute::RemuxHls,
+            Duration::from_secs(20),
+            Some("h264"),
+            true,
+        )
+        .await
+        .unwrap();
+        let asr = session.asr_dir().expect("tap folder");
+        let deadline = Instant::now() + Duration::from_secs(20);
+        let chunks = loop {
+            let text = fs::read_to_string(asr.join(CHUNK_LIST))
+                .await
+                .unwrap_or_default();
+            let chunks = read_chunk_list(&text);
+            if chunks.len() >= 2 || Instant::now() > deadline {
+                break chunks;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        };
+        assert!(chunks.len() >= 2, "{chunks:?}");
+        // Gapless, about a chunk long each; a chunk's audio ends at its end.
+        assert!((chunks[1].start_sec - chunks[0].end_sec).abs() < 0.01);
+        let wav_sec = |bytes: u64| (bytes - 44) as f64 / 32_000.0;
+        let second = fs::metadata(asr.join(&chunks[1].file)).await.unwrap();
+        let true_start = chunks[1].end_sec - wav_sec(second.len());
+        assert!(
+            (true_start - chunks[1].start_sec).abs() < 0.05,
+            "{chunks:?} {true_start}"
+        );
+        assert!((wav_sec(second.len()) - f64::from(CHUNK_SEC)).abs() < 0.2);
+    }
+
+    /// Serve `body` to the first request on a local port; its URL.
+    async fn serve_once(body: Vec<u8>) -> String {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/in.ts", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut request = [0u8; 4096];
+            let _ = socket.read(&mut request).await;
+            let head = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: video/mp2t\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            let _ = socket.write_all(head.as_bytes()).await;
+            let _ = socket.write_all(&body).await;
+        });
+        url
     }
 
     #[tokio::test]
