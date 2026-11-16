@@ -3,7 +3,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { SEEK_QUIET_MS } from "./remoteStore";
-import { ROUTE_CHECK_MS, START_TIMEOUT_MS, useAirPlay, type AirPlayStatus } from "./useAirPlay";
+import {
+  ROUTE_CHECK_MS,
+  START_TIMEOUT_MS,
+  tvCaptionTrack,
+  useAirPlay,
+  type AirPlayStatus,
+} from "./useAirPlay";
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn() }));
 
@@ -38,7 +44,7 @@ function setup(
     mediaKind: "vod",
     mediaId: 1,
   },
-  options: { audioTrack?: number | null; captions?: boolean } = {}
+  options: { audioTrack?: number | null; captions?: string | null } = {}
 ) {
   const onEngage = vi.fn();
   const onDisengage = vi.fn();
@@ -55,7 +61,7 @@ function setup(
         getPlaying: () => true,
         getAudioTrack:
           options.audioTrack === undefined ? undefined : () => options.audioTrack ?? null,
-        getCaptions: options.captions === undefined ? undefined : () => options.captions ?? false,
+        getCaptions: options.captions === undefined ? undefined : () => options.captions ?? null,
         onEngage,
         onDisengage,
       }),
@@ -91,21 +97,38 @@ afterEach(() => {
 });
 
 describe("AirPlay hand-off", () => {
-  it("sends the chosen audio track and whether captions are on", async () => {
+  it("sends the chosen audio track and captions, and keeps the TV's caption tracks", async () => {
+    const tracks = [
+      { id: "source", name: "Original" },
+      { id: "fr", name: "French" },
+    ];
     vi.mocked(invoke).mockImplementation((command) =>
       command === "airplay_engage"
-        ? Promise.resolve({ proxyToken: "air-fixture-session", captions: true })
+        ? Promise.resolve({ proxyToken: "air-fixture-session", captionTracks: tracks })
         : Promise.resolve(undefined)
     );
-    const { result } = setup(undefined, { audioTrack: 1, captions: true });
-    expect(result.current.captionsOnTv).toBe(false);
+    const { result } = setup(undefined, { audioTrack: 1, captions: "fr" });
+    expect(result.current.captionTracks).toEqual([]);
     await openList(result);
     expect(invoke).toHaveBeenCalledWith(
       "airplay_engage",
-      expect.objectContaining({ audioTrackIndex: 1, captions: true })
+      expect.objectContaining({ audioTrackIndex: 1, captionTrack: "fr" })
     );
-    // The TV's stream carries captions: the remote screen offers them.
-    expect(result.current.captionsOnTv).toBe(true);
+    // The remote screen offers the TV's tracks.
+    expect(result.current.captionTracks).toEqual(tracks);
+  });
+
+  it("maps the player's caption choice to a TV track", () => {
+    const tracks = [
+      { id: "source", name: "Original" },
+      { id: "fr", name: "French" },
+    ];
+    expect(tvCaptionTrack("off", "fr", tracks)).toBeNull();
+    expect(tvCaptionTrack("source", "fr", tracks)).toBe("source");
+    expect(tvCaptionTrack("translation", "fr", tracks)).toBe("fr");
+    expect(tvCaptionTrack("dual", "fr", tracks)).toBe("fr");
+    // No track in the film's own language: its original.
+    expect(tvCaptionTrack("translation", "en", tracks)).toBe("source");
   });
 
   it("prepares the title paused while the device list is open, without stopping the Mac", async () => {
@@ -122,7 +145,7 @@ describe("AirPlay hand-off", () => {
       // The local player's length, so the TV gets a seekable film at once.
       durationSec: 5400,
       audioTrackIndex: null,
-      captions: false,
+      captionTrack: null,
     });
     expect(onEngage).not.toHaveBeenCalled();
     expect(result.current.phase).toBe("preparing");
@@ -308,7 +331,7 @@ describe("AirPlay hand-off", () => {
       // The local clock still has the previous title's length.
       durationSec: null,
       audioTrackIndex: null,
-      captions: false,
+      captionTrack: null,
     });
     expect(result.current.engaged).toBe(true);
     expect(onDisengage).not.toHaveBeenCalled();

@@ -7,7 +7,7 @@ import { useEffect } from "react";
 import { cn } from "@/lib/utils";
 import { Airplay } from "lucide-react";
 
-import { RemotePlaybackScreen, type RemoteNext } from "./RemotePlayback";
+import { RemotePlaybackScreen, type RemoteCaptions, type RemoteNext } from "./RemotePlayback";
 import type { RemoteStore } from "./remoteStore";
 import type { AirPlayPhase } from "./useAirPlay";
 
@@ -91,7 +91,7 @@ export function AirPlayOverlay({
   onSetPaused: (paused: boolean) => void;
   onSeek: (positionSec: number, now?: boolean) => void;
   /// Captions on the TV (films only).
-  captions?: { on: boolean; onToggle: () => void } | null;
+  captions?: RemoteCaptions | null;
 }) {
   const connecting = phase === "checking";
   return (

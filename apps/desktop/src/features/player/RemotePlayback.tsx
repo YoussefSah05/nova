@@ -38,6 +38,13 @@ import {
   X,
 } from "lucide-react";
 
+import {
+  DropdownMenu,
+  DropdownMenuCheckItem,
+  DropdownMenuContent,
+  DropdownMenuLabel,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Slider } from "@/components/ui/slider";
 import { artworkSrc } from "@/lib/artwork";
 import { motion, AnimatePresence, fadeUp, staggerContainer, useReducedMotion } from "@/lib/motion";
@@ -84,6 +91,17 @@ const roundButton = cn(
   "disabled:pointer-events-none disabled:opacity-40"
 );
 
+/// The TV's caption tracks and which one shows (`null`: none).
+export type RemoteCaptions = {
+  tracks: { id: string; name: string }[];
+  selected: string | null;
+  onSelect: (id: string | null) => void;
+};
+
+function captionsLabel(captions: RemoteCaptions): string {
+  return captions.tracks.find((t) => t.id === captions.selected)?.name ?? "Off";
+}
+
 export function RemotePlaybackScreen({
   icon,
   deviceLabel,
@@ -125,7 +143,7 @@ export function RemotePlaybackScreen({
   stopLabel: string;
   onStop: () => void;
   /// Captions on the TV, where the route carries them.
-  captions?: { on: boolean; onToggle: () => void } | null;
+  captions?: RemoteCaptions | null;
 }) {
   const reduce = useReducedMotion();
   const tv = useRemoteState(store);
@@ -420,21 +438,44 @@ export function RemotePlaybackScreen({
             )}
 
             {captions && (
-              <button
-                type="button"
-                onClick={captions.onToggle}
-                disabled={handingOff}
-                aria-pressed={captions.on}
-                aria-label="Captions on the TV"
-                title={captions.on ? "Hide captions on the TV" : "Show captions on the TV"}
-                className={cn(
-                  roundButton,
-                  "ml-2 h-10 w-10",
-                  captions.on && "bg-primary/15 text-primary hover:bg-primary/25 hover:text-primary"
-                )}
-              >
-                <Subtitles className="h-5 w-5" strokeWidth={1.5} />
-              </button>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button
+                    type="button"
+                    disabled={handingOff}
+                    aria-label={`Captions on the TV: ${captionsLabel(captions)}`}
+                    title="Captions on the TV"
+                    className={cn(
+                      roundButton,
+                      "ml-2 h-10 w-10",
+                      captions.selected !== null &&
+                        "bg-primary/15 text-primary hover:bg-primary/25 hover:text-primary"
+                    )}
+                  >
+                    <Subtitles className="h-5 w-5" strokeWidth={1.5} />
+                  </button>
+                </DropdownMenuTrigger>
+                {/* Portalled, so it carries the marker that keeps its clicks
+                    off the local player underneath. */}
+                <DropdownMenuContent data-controls align="end" side="top" className="w-48">
+                  <DropdownMenuLabel>Captions on the TV</DropdownMenuLabel>
+                  <DropdownMenuCheckItem
+                    checked={captions.selected === null}
+                    onSelect={() => captions.onSelect(null)}
+                  >
+                    Off
+                  </DropdownMenuCheckItem>
+                  {captions.tracks.map((track) => (
+                    <DropdownMenuCheckItem
+                      key={track.id}
+                      checked={captions.selected === track.id}
+                      onSelect={() => captions.onSelect(track.id)}
+                    >
+                      {track.name}
+                    </DropdownMenuCheckItem>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
             )}
 
             <button

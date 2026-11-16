@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { NOTE_FLASH_MS, RemotePlaybackScreen } from "./RemotePlayback";
@@ -81,11 +82,11 @@ function setup(
 }
 
 describe("RemotePlaybackScreen", () => {
-  it("turns captions on the TV on and off", () => {
+  it("chooses the TV's captions: off, the original or a translation", async () => {
     const store = createRemoteStore();
     store.report(report());
-    const onToggle = vi.fn();
-    const view = (on: boolean) => (
+    const onSelect = vi.fn();
+    render(
       <RemotePlaybackScreen
         icon={null}
         deviceLabel="AirPlay"
@@ -96,16 +97,25 @@ describe("RemotePlaybackScreen", () => {
         controls={{ setPaused: vi.fn(), seekTo: vi.fn() }}
         stopLabel="Stop"
         onStop={vi.fn()}
-        captions={{ on, onToggle }}
+        captions={{
+          tracks: [
+            { id: "source", name: "Original" },
+            { id: "fr", name: "French" },
+            { id: "ar", name: "Arabic" },
+          ],
+          selected: "fr",
+          onSelect,
+        }}
       />
     );
-    const { rerender } = render(view(false));
-    const button = screen.getByRole("button", { name: "Captions on the TV" });
-    expect(button).toHaveAttribute("aria-pressed", "false");
-    fireEvent.click(button);
-    expect(onToggle).toHaveBeenCalledTimes(1);
-    rerender(view(true));
-    expect(button).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(screen.getByRole("button", { name: "Captions on the TV: French" }));
+    const items = screen.getAllByRole("menuitem").map((item) => item.textContent);
+    expect(items).toEqual(["Off", "Original", "French", "Arabic"]);
+    await userEvent.click(screen.getByRole("menuitem", { name: "Arabic" }));
+    expect(onSelect).toHaveBeenCalledWith("ar");
+    await userEvent.click(screen.getByRole("button", { name: "Captions on the TV: French" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Off" }));
+    expect(onSelect).toHaveBeenLastCalledWith(null);
   });
 
   it("offers no captions button where the route carries none", () => {
@@ -124,7 +134,7 @@ describe("RemotePlaybackScreen", () => {
         onStop={vi.fn()}
       />
     );
-    expect(screen.queryByRole("button", { name: "Captions on the TV" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Captions on the TV/ })).not.toBeInTheDocument();
   });
 
   it("keeps its clicks away from the local player underneath", () => {

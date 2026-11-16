@@ -1,6 +1,7 @@
 # Captions on the TV over AirPlay
 
-Status: part 1 (a film's captions in its own language) built and checked on the TV, 2026-11-16.
+Status: part 1 (a film's captions in its own language) checked on the TV; part 2 (translated
+captions) built, waiting for its TV check, 2026-11-16.
 
 ## Why
 
@@ -115,3 +116,33 @@ Accepted:
 - The audio track index is the player's position in its track list, the same assumption the
   caption session makes.
 - In translation modes the TV shows the original language until part 2.
+
+## Part 2: translated captions on the TV (2026-11-16)
+
+**What the user saw:** the TV listed only English, the film's own language. Part 1 sent only
+the original captions.
+
+**Built:**
+- **Tracks:** the TV's stream lists "Original" and then English, French and Arabic. It leaves
+  out the original's own language once the transcript knows it.
+- **Translated segments:** a translated subtitle segment reads the same stored lines once its
+  span is final. It then translates them with `translate_lines`, cache first. Lines the Mac has
+  already translated cost nothing; the rest go through the local models (realtime class).
+- **Return value:** `airplay_engage` takes `captionTrack` (`source` or a language code) and
+  returns the TV's `captionTracks`.
+- **Selection:** `airplay_set_captions` selects a track by its index.
+- **Player:** the player maps its caption choice to a TV track. Source captions show the
+  original, and translation or dual show the target language.
+- **TV remote screen:** a captions menu (Off, Original and each language) sets the player's
+  mode and target.
+
+**Stopping (fixed the same day):**
+- Stop AirPlay now ends the external playback session, not only the item, so the TV leaves
+  Nova's picture.
+- Quitting Nova releases the TV directly from the exit event. Before, a queued main-thread call
+  never ran once the app was exiting.
+
+**To check on the TV:**
+- the language menu switches the TV's captions;
+- translated lines arrive in time;
+- Stop AirPlay and quitting Nova clear the TV.

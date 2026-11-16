@@ -503,8 +503,17 @@ pub async fn get_resume_position(
 #[serde(rename_all = "camelCase")]
 pub struct AirPlayEngageResult {
     pub proxy_token: String,
-    /// The TV's stream carries the title's captions.
-    pub captions: bool,
+    /// The caption tracks of the TV's stream, in its order (none for a
+    /// stream without captions).
+    pub caption_tracks: Vec<AirPlayCaptionTrack>,
+}
+
+/// One caption track on the TV: `source` (the original) or a language code.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AirPlayCaptionTrack {
+    pub id: String,
+    pub name: String,
 }
 
 /// Open the system AirPlay list from the player's AirPlay button at `rect`
@@ -548,7 +557,7 @@ pub async fn airplay_engage(
     autoplay: Option<bool>,
     duration_sec: Option<f64>,
     audio_track_index: Option<u32>,
-    captions: Option<bool>,
+    caption_track: Option<String>,
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<AirPlayEngageResult, ApiError> {
@@ -602,8 +611,9 @@ pub async fn airplay_engage(
             )
             .await
     };
-    // A film's captions go to the TV as a subtitle rendition of its stream,
+    // A film's captions go to the TV as subtitle renditions of its stream,
     // from the stored transcript of the audio track it plays.
+    let mut caption_tracks = Vec::new();
     if let Some(info) = &vod {
         let track = i64::from(audio_track_index.unwrap_or(0));
         let transcribing: crate::airplay_captions::Liveness = {
@@ -631,18 +641,55 @@ pub async fn airplay_engage(
             transcribing,
         );
         let language = source.language().await;
-        let track = nova_hls_proxy::CaptionTrack {
-            id: "source".into(),
-            name: "Captions".into(),
-            language,
-            source: Arc::new(source),
-        };
-        state
-            .hls_sessions
-            .set_captions(&info.token, vec![track])
-            .await;
+        // The original, then each language Nova translates into (but the
+        // original's own, once known).
+        let runtime = Arc::clone(&state.model_runtime);
+        let root = Arc::new(
+            tauri::Manager::path(&app)
+                .app_data_dir()
+                .map_err(|e| ApiError::Internal(format!("app data folder: {e}")))?,
+        );
+        let mut tracks = Vec::new();
+        for (code, name) in crate::airplay_captions::TRANSLATED_LANGUAGES {
+            if language
+                .as_deref()
+                .and_then(crate::commands::translation::language_base)
+                .as_deref()
+                == Some(code)
+            {
+                continue;
+            }
+            let translate = crate::airplay_captions::translate_into(
+                code,
+                Arc::clone(&runtime),
+                Arc::clone(&root),
+                Arc::clone(&pool),
+            );
+            tracks.push(nova_hls_proxy::CaptionTrack {
+                id: code.into(),
+                name: name.into(),
+                language: Some(code.into()),
+                source: Arc::new(source.translated(translate)),
+            });
+        }
+        tracks.insert(
+            0,
+            nova_hls_proxy::CaptionTrack {
+                id: "source".into(),
+                name: "Original".into(),
+                language,
+                source: Arc::new(source),
+            },
+        );
+        caption_tracks = tracks
+            .iter()
+            .map(|t| AirPlayCaptionTrack {
+                id: t.id.clone(),
+                name: t.name.clone(),
+            })
+            .collect();
+        state.hls_sessions.set_captions(&info.token, tracks).await;
     }
-    let captions_on_tv = vod.is_some();
     let info = match vod {
         Some(info) => {
             tracing::info!(duration_sec = ?info.duration_sec, "airplay: film sent as VOD HLS");
@@ -686,7 +733,8 @@ pub async fn airplay_engage(
         title.unwrap_or_default(),
         autoplay.unwrap_or(true),
     );
-    state.airplay.set_captions(&app, captions.unwrap_or(false));
+    let wanted = caption_track.and_then(|id| caption_tracks.iter().position(|t| t.id == id));
+    state.airplay.set_captions(&app, wanted);
     if !is_live {
         *state.airplay_progress.lock().await = Some(AirPlayProgress::start(
             state.airplay.clone(),
@@ -697,7 +745,7 @@ pub async fn airplay_engage(
     }
     Ok(AirPlayEngageResult {
         proxy_token: info.token,
-        captions: captions_on_tv,
+        caption_tracks,
     })
 }
 
@@ -750,12 +798,12 @@ pub async fn airplay_disengage(
 /// Show the title's captions on the TV, or hide them.
 #[tauri::command]
 pub async fn airplay_set_captions(
-    on: bool,
+    track: Option<u32>,
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<(), ApiError> {
-    tracing::info!(on, "airplay: set captions (player)");
-    state.airplay.set_captions(&app, on);
+    tracing::info!(?track, "airplay: set captions (player)");
+    state.airplay.set_captions(&app, track.map(|t| t as usize));
     Ok(())
 }
 

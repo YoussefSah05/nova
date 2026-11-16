@@ -240,9 +240,10 @@ mod imp {
 
     #[derive(Default)]
     struct CaptionChoice {
-        want: bool,
-        /// `(item, shown)` last applied; a new item applies again.
-        applied: Option<(usize, bool)>,
+        /// The subtitle rendition to show, by its place in the master.
+        want: Option<usize>,
+        /// `(item, choice)` last applied; a new item applies again.
+        applied: Option<(usize, Option<usize>)>,
     }
 
     #[derive(Default)]
@@ -422,8 +423,8 @@ mod imp {
 
         /// Show the title's captions on the TV, or none. Applied now if the
         /// item is ready, else by the status tick once it is.
-        fn set_captions(&self, on: bool) {
-            self.captions.borrow_mut().want = on;
+        fn set_captions(&self, track: Option<usize>) {
+            self.captions.borrow_mut().want = track;
             self.apply_captions();
         }
 
@@ -453,10 +454,10 @@ mod imp {
                 let group = item
                     .asset()
                     .mediaSelectionGroupForMediaCharacteristic(legible);
-                let option = group
-                    .as_ref()
-                    .filter(|_| want)
-                    .and_then(|group| group.options().firstObject());
+                let option = group.as_ref().zip(want).and_then(|(group, i)| {
+                    let options = group.options();
+                    (i < options.count()).then(|| options.objectAtIndex(i))
+                });
                 let Some(group) = &group else {
                     // Not loaded yet, or a stream without captions (live):
                     // looked at again on the next tick.
@@ -464,7 +465,8 @@ mod imp {
                 };
                 item.selectMediaOption_inMediaSelectionGroup(option.as_deref(), group);
                 tracing::info!(
-                    on = want,
+                    track = ?want,
+                    name = %option.as_ref().map(|o| o.displayName().to_string()).unwrap_or_default(),
                     "airplay: captions {}",
                     if option.is_some() { "shown" } else { "hidden" }
                 );
@@ -1127,8 +1129,8 @@ mod imp {
     }
 
     /// Show the title's captions on the TV, or hide them.
-    pub fn set_captions(engine: &Arc<AirPlayEngine>, app: &AppHandle, on: bool) {
-        with_main(engine, app, move |inner| inner.set_captions(on));
+    pub fn set_captions(engine: &Arc<AirPlayEngine>, app: &AppHandle, track: Option<usize>) {
+        with_main(engine, app, move |inner| inner.set_captions(track));
     }
 
     pub fn set_muted(engine: &Arc<AirPlayEngine>, app: &AppHandle, muted: bool) {
@@ -1210,9 +1212,9 @@ impl AirPlayEngine {
     }
 
     /// Show the title's captions on the TV (its subtitle rendition), or none.
-    pub fn set_captions(self: &Arc<Self>, _app: &tauri::AppHandle, _on: bool) {
+    pub fn set_captions(self: &Arc<Self>, _app: &tauri::AppHandle, _track: Option<usize>) {
         #[cfg(target_os = "macos")]
-        imp::set_captions(self, _app, _on);
+        imp::set_captions(self, _app, _track);
     }
 
     pub fn is_installed(self: &Arc<Self>) -> bool {

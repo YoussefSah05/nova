@@ -74,8 +74,9 @@ TypeScript bindings are generated from Rust types via `ts-rs` and placed in `app
 | `mpv_set_speed` | `{ token, speed }` | `void` | 5 |
 | `mpv_frame_step` | `{ token, forward }` | `void` | 5 |
 | `airplay_set_picker_rect` | `{ rect: { x, y, width, height } \| null }` | `void` | 5 |
-| `airplay_engage` | `{ profileId, mediaKind, mediaId, positionSec }` | `{ proxyToken }` | 5 |
+| `airplay_engage` | `{ profileId, mediaKind, mediaId, positionSec, title?, autoplay?, durationSec?, audioTrackIndex?, captionTrack? }` | `{ proxyToken, captionTracks: { id, name }[] }` | 5 |
 | `airplay_disengage` | `{ proxyToken? }` | `void` | 5 |
+| `airplay_set_captions` | `{ track: number \| null }` (index into `captionTracks`) | `void` | 5 |
 | `airplay_toggle_pause` | `{}` | `void` | 5 |
 | `airplay_seek_absolute` | `{ positionSec }` | `void` | 5 |
 | `airplay_set_volume` | `{ volume }` | `void` | 5 |

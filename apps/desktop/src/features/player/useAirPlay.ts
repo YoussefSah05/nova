@@ -68,8 +68,9 @@ interface UseAirPlayArgs {
   /// The audio track the viewer chose (index among the title's audio
   /// tracks); the TV plays it, and its captions follow it.
   getAudioTrack?: () => number | null;
-  /// Whether captions are on: the TV shows them too.
-  getCaptions?: () => boolean;
+  /// The caption track the TV should show (`source` or a language code),
+  /// or null for none.
+  getCaptions?: () => string | null;
   /// Pause local playback: the TV took over.
   onEngage: () => void;
   /// Resume local playback at `positionSec`: AirPlay ended.
@@ -107,6 +108,22 @@ export function airPlayReport(s: AirPlayStatus): RemoteReport {
   };
 }
 
+/// A caption track on the TV: `source` (the original) or a language code.
+export type AirPlayCaptionTrack = { id: string; name: string };
+
+/// The TV caption track for the player's caption choice: the original for
+/// source captions, the target language for translations (the original when
+/// the TV has no track for it, as for the film's own language).
+export function tvCaptionTrack(
+  mode: "off" | "source" | "translation" | "dual",
+  target: string,
+  tracks: AirPlayCaptionTrack[]
+): string | null {
+  if (mode === "off") return null;
+  if (mode !== "source" && tracks.some((t) => t.id === target)) return target;
+  return "source";
+}
+
 export function useAirPlay({
   enabled,
   profileId,
@@ -131,8 +148,9 @@ export function useAirPlay({
   );
   const [pickerFallback, setPickerFallback] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  /// The TV's stream carries the title's captions (a film sent as VOD HLS).
-  const [captionsOnTv, setCaptionsOnTv] = useState(false);
+  /// The caption tracks of the TV's stream, in its order (a film sent as
+  /// VOD HLS has them).
+  const [captionTracks, setCaptionTracks] = useState<AirPlayCaptionTrack[]>([]);
 
   const phaseRef = useRef<AirPlayPhase>("idle");
   /// The last status, for reads that shouldn't re-render (stop position).
@@ -190,7 +208,7 @@ export function useAirPlay({
     store.reset();
     const token = tokenRef.current;
     tokenRef.current = null;
-    setCaptionsOnTv(false);
+    setCaptionTracks([]);
     await invokeSession("airplay", "airplay_disengage", { proxyToken: token }).catch(
       () => undefined
     );
@@ -235,8 +253,8 @@ export function useAirPlay({
           autoplay,
           durationSec,
           audioTrackIndex: cbRef.current.getAudioTrack?.() ?? null,
-          captions: cbRef.current.getCaptions?.() ?? false,
-        })) as { proxyToken: string; captions?: boolean };
+          captionTrack: cbRef.current.getCaptions?.() ?? null,
+        })) as { proxyToken: string; captionTracks?: AirPlayCaptionTrack[] };
         if (generation !== generationRef.current) {
           // Stopped or replaced meanwhile: release this title only.
           await invokeSession("airplay", "airplay_disengage", {
@@ -245,7 +263,7 @@ export function useAirPlay({
           return false;
         }
         tokenRef.current = res.proxyToken;
-        setCaptionsOnTv(res.captions === true);
+        setCaptionTracks(res.captionTracks ?? []);
         return true;
       } catch (err) {
         if (generation !== generationRef.current) return false;
@@ -452,7 +470,7 @@ export function useAirPlay({
     connecting: phase === "checking" || phase === "starting",
     /// What the TV is doing, for the remote screen and keyboard.
     remote: store,
-    captionsOnTv,
+    captionTracks,
     error,
     clearError,
     openPicker,

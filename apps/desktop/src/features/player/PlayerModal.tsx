@@ -54,7 +54,7 @@ import { useCaptionStartup } from "./useCaptionStartup";
 import { useAudioStartup } from "./useAudioStartup";
 import { initialCaptionMode, type PlaybackLaunchOptions } from "./playbackLaunch";
 import { useCaptionStyle } from "./useCaptionStyle";
-import { useAirPlay } from "./useAirPlay";
+import { tvCaptionTrack, useAirPlay } from "./useAirPlay";
 import { AirPlayButton, AirPlayOverlay } from "./AirPlay";
 import { CastButton, CastScreen } from "./Cast";
 import { useCast } from "./useCast";
@@ -324,6 +324,8 @@ export function PlayerModal({
   // Mirror the caption selection into a ref so the watch-progress interval
   // (which captures its closure once) always records the current mode.
   const captionModeRef = useRef<CaptionMode>("off");
+  const translationTargetRef = useRef(translationTarget);
+  translationTargetRef.current = translationTarget;
 
   useEffect(() => {
     playingRef.current = playing;
@@ -520,20 +522,37 @@ export function PlayerModal({
     getDuration: () => clock.get().durationSec,
     getPlaying: () => playingRef.current,
     getAudioTrack: () => selectedAudioTrack.index,
-    getCaptions: () => captionModeRef.current !== "off",
+    getCaptions: () =>
+      tvCaptionTrack(
+        captionModeRef.current,
+        translationTargetRef.current,
+        // Before the TV's tracks are known every language is offered.
+        [{ id: translationTargetRef.current, name: "" }]
+      ),
     onEngage: pauseLocal,
     onDisengage: resumeLocal,
   });
   tvPositionRef.current = airplay.engaged ? () => airplay.remote.get()?.positionSec ?? null : null;
-  // The TV shows the title's captions while they are on here.
-  const captionsOn = captionMode !== "off";
-  // The mode the TV's captions button turns back on.
-  const lastCaptionModeRef = useRef<CaptionMode>("source");
-  if (captionMode !== "off") lastCaptionModeRef.current = captionMode;
+  // The TV shows the captions chosen here: the original or a translation.
+  const tvCaptions = tvCaptionTrack(captionMode, translationTarget, airplay.captionTracks);
+  const tvCaptionIndex = airplay.captionTracks.findIndex((t) => t.id === tvCaptions);
   useEffect(() => {
-    if (!airplay.engaged) return;
-    void invoke("airplay_set_captions", { on: captionsOn }).catch(() => undefined);
-  }, [airplay.engaged, captionsOn]);
+    if (!airplay.engaged || airplay.captionTracks.length === 0) return;
+    void invoke("airplay_set_captions", {
+      track: tvCaptionIndex >= 0 ? tvCaptionIndex : null,
+    }).catch(() => undefined);
+  }, [airplay.engaged, airplay.captionTracks.length, tvCaptionIndex]);
+  const chooseTvCaptions = useCallback(
+    (id: string | null) => {
+      if (id === null) setCaptionMode("off");
+      else if (id === "source") setCaptionMode("source");
+      else {
+        setTranslationTarget(id);
+        setCaptionMode((mode) => (mode === "dual" ? "dual" : "translation"));
+      }
+    },
+    [setCaptionMode]
+  );
 
   // -- Native libmpv playback path ---------------------------------------
   useEffect(() => {
@@ -2037,11 +2056,11 @@ export function PlayerModal({
               onSetPaused={airplay.setPaused}
               onSeek={airplay.seekTo}
               captions={
-                airplay.captionsOnTv
+                airplay.captionTracks.length > 0
                   ? {
-                      on: captionsOn,
-                      onToggle: () =>
-                        setCaptionMode(captionsOn ? "off" : lastCaptionModeRef.current),
+                      tracks: airplay.captionTracks,
+                      selected: tvCaptions,
+                      onSelect: chooseTvCaptions,
                     }
                   : null
               }
