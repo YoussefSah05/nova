@@ -75,6 +75,7 @@ export function AirPlayOverlay({
   onStop,
   onSetPaused,
   onSeek,
+  captions,
 }: {
   title: string;
   subtitle?: string | null;
@@ -89,6 +90,8 @@ export function AirPlayOverlay({
   onStop: () => void;
   onSetPaused: (paused: boolean) => void;
   onSeek: (positionSec: number, now?: boolean) => void;
+  /// Captions on the TV (films only).
+  captions?: { on: boolean; onToggle: () => void } | null;
 }) {
   const connecting = phase === "checking";
   return (
@@ -108,6 +111,7 @@ export function AirPlayOverlay({
       volumeNudge={volumeNudge}
       stopLabel={connecting || phase === "starting" ? "Cancel" : "Stop AirPlay"}
       onStop={onStop}
+      captions={isLive ? null : captions}
     />
   );
 }

@@ -81,6 +81,52 @@ function setup(
 }
 
 describe("RemotePlaybackScreen", () => {
+  it("turns captions on the TV on and off", () => {
+    const store = createRemoteStore();
+    store.report(report());
+    const onToggle = vi.fn();
+    const view = (on: boolean) => (
+      <RemotePlaybackScreen
+        icon={null}
+        deviceLabel="AirPlay"
+        title="Fixture film"
+        isLive={false}
+        connecting={false}
+        store={store}
+        controls={{ setPaused: vi.fn(), seekTo: vi.fn() }}
+        stopLabel="Stop"
+        onStop={vi.fn()}
+        captions={{ on, onToggle }}
+      />
+    );
+    const { rerender } = render(view(false));
+    const button = screen.getByRole("button", { name: "Captions on the TV" });
+    expect(button).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(button);
+    expect(onToggle).toHaveBeenCalledTimes(1);
+    rerender(view(true));
+    expect(button).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("offers no captions button where the route carries none", () => {
+    const store = createRemoteStore();
+    store.report(report());
+    render(
+      <RemotePlaybackScreen
+        icon={null}
+        deviceLabel="AirPlay"
+        title="Fixture film"
+        isLive={false}
+        connecting={false}
+        store={store}
+        controls={{ setPaused: vi.fn(), seekTo: vi.fn() }}
+        stopLabel="Stop"
+        onStop={vi.fn()}
+      />
+    );
+    expect(screen.queryByRole("button", { name: "Captions on the TV" })).not.toBeInTheDocument();
+  });
+
   it("keeps its clicks away from the local player underneath", () => {
     const onSurface = vi.fn();
     const store = createRemoteStore();

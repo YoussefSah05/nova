@@ -289,6 +289,100 @@ pub(crate) async fn stream_vod_segment(
     }
 }
 
+/// The master playlist naming the session's subtitle renditions and its
+/// VOD HLS video (see `captions`).
+pub(crate) async fn stream_vod_master(
+    State(state): State<AppState>,
+    Path(token): Path<String>,
+) -> Response {
+    let Some((vod, tracks)) = captions_of(&state, &token).await else {
+        return (StatusCode::NOT_FOUND, "no VOD HLS for this session").into_response();
+    };
+    playlist_response(crate::captions::master(
+        &tracks,
+        "vod.m3u8",
+        vod.bandwidth(),
+    ))
+}
+
+/// A subtitle rendition's playlist (`subs/<track>.m3u8`).
+pub(crate) async fn stream_subtitle_playlist(
+    State(state): State<AppState>,
+    Path((token, file)): Path<(String, String)>,
+) -> Response {
+    let Some(id) = file.strip_suffix(".m3u8") else {
+        return (StatusCode::NOT_FOUND, "no such subtitle playlist").into_response();
+    };
+    let Some((vod, tracks)) = captions_of(&state, &token).await else {
+        return (StatusCode::NOT_FOUND, "no VOD HLS for this session").into_response();
+    };
+    if !tracks.iter().any(|t| t.id == id) {
+        return (StatusCode::NOT_FOUND, "no such subtitle track").into_response();
+    }
+    playlist_response(crate::captions::subtitle_playlist(vod.duration_sec(), id))
+}
+
+/// One WebVTT segment of a subtitle rendition, once its span is transcribed
+/// (or the wait is over).
+pub(crate) async fn stream_subtitle_segment(
+    State(state): State<AppState>,
+    Path((token, track, segment)): Path<(String, String, String)>,
+) -> Response {
+    let Some(n) = segment
+        .strip_suffix(".vtt")
+        .and_then(|n| n.parse::<u32>().ok())
+    else {
+        return (StatusCode::BAD_REQUEST, "bad segment").into_response();
+    };
+    let Some((vod, tracks)) = captions_of(&state, &token).await else {
+        return (StatusCode::NOT_FOUND, "no VOD HLS for this session").into_response();
+    };
+    let Some(track) = tracks.into_iter().find(|t| t.id == track) else {
+        return (StatusCode::NOT_FOUND, "no such subtitle track").into_response();
+    };
+    let Some(span) = crate::captions::segment_span(vod.duration_sec(), n) else {
+        return (StatusCode::NOT_FOUND, "segment out of range").into_response();
+    };
+    let started = std::time::Instant::now();
+    let window =
+        crate::captions::segment_cues(track.source.as_ref(), span, crate::captions::SEGMENT_WAIT)
+            .await;
+    tracing::debug!(
+        track = %track.id,
+        segment = n,
+        cues = window.cues.len(),
+        ready = window.ready,
+        ms = started.elapsed().as_millis() as u64,
+        "subtitle segment served"
+    );
+    let mut headers = HeaderMap::new();
+    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("text/vtt"));
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    add_cors(&mut headers);
+    (headers, crate::captions::vtt(&window.cues)).into_response()
+}
+
+fn playlist_response(body: String) -> Response {
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/vnd.apple.mpegurl"),
+    );
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    add_cors(&mut headers);
+    (headers, body).into_response()
+}
+
+/// The session's VOD HLS and subtitle renditions, without holding its lock.
+async fn captions_of(
+    state: &AppState,
+    token: &str,
+) -> Option<(Arc<nova_media::VodHls>, Vec<crate::captions::CaptionTrack>)> {
+    let session = state.session(token).await?;
+    let session = session.lock().await;
+    Some((session.vod.clone()?, session.captions.clone()))
+}
+
 /// The session's VOD HLS, without holding its lock past the lookup.
 async fn vod_of(state: &AppState, token: &str) -> Option<Arc<nova_media::VodHls>> {
     let session = state.session(token).await?;

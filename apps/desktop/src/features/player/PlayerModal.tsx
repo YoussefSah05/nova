@@ -372,12 +372,15 @@ export function PlayerModal({
 
   // The source-caption session is active whenever captions are on (the hook
   // ignores live).
+  // While a TV plays the title, captions follow the TV, not the paused
+  // local player (set once `airplay` exists, below).
+  const tvPositionRef = useRef<(() => number | null) | null>(null);
   const sourceCaptions = useSourceCaptions(
     profileId,
     { kind: media.kind, id: media.id },
     captionMode !== "off" &&
       (USE_MPV_ENGINE ? resumeSettled && audioStartup.settled && audioStartup.hasAudio : ready),
-    () => clock.get().positionSec,
+    () => tvPositionRef.current?.() ?? clock.get().positionSec,
     () => clock.get().durationSec,
     selectedAudioTrack
   );
@@ -516,9 +519,18 @@ export function PlayerModal({
     getPosition: () => clock.get().positionSec,
     getDuration: () => clock.get().durationSec,
     getPlaying: () => playingRef.current,
+    getAudioTrack: () => selectedAudioTrack.index,
+    getCaptions: () => captionModeRef.current !== "off",
     onEngage: pauseLocal,
     onDisengage: resumeLocal,
   });
+  tvPositionRef.current = airplay.engaged ? () => airplay.remote.get()?.positionSec ?? null : null;
+  // The TV shows the title's captions while they are on here.
+  const captionsOn = captionMode !== "off";
+  useEffect(() => {
+    if (!airplay.engaged) return;
+    void invoke("airplay_set_captions", { on: captionsOn }).catch(() => undefined);
+  }, [airplay.engaged, captionsOn]);
 
   // -- Native libmpv playback path ---------------------------------------
   useEffect(() => {
@@ -2021,6 +2033,10 @@ export function PlayerModal({
               onStop={airplay.stop}
               onSetPaused={airplay.setPaused}
               onSeek={airplay.seekTo}
+              captions={{
+                on: captionsOn,
+                onToggle: () => setCaptionMode(captionsOn ? "off" : "source"),
+              }}
             />
           )}
 

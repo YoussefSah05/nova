@@ -195,7 +195,8 @@ mod imp {
     use objc2::{define_class, msg_send, AnyThread, DefinedClass, MainThreadMarker};
     use objc2_app_kit::{NSColor, NSView, NSWindow};
     use objc2_av_foundation::{
-        AVPlayer, AVPlayerItem, AVPlayerItemStatus, AVPlayerTimeControlStatus, AVRouteDetector,
+        AVMediaCharacteristicLegible, AVPlayer, AVPlayerItem, AVPlayerItemStatus,
+        AVPlayerTimeControlStatus, AVRouteDetector,
     };
     use objc2_av_kit::{
         AVRoutePickerView, AVRoutePickerViewButtonState, AVRoutePickerViewDelegate,
@@ -232,6 +233,16 @@ mod imp {
         seek: RefCell<SeekState>,
         /// What was last logged and published, to skip repeats.
         published: RefCell<Published>,
+        /// Whether the TV should show the title's captions, and the item it
+        /// was last applied to.
+        captions: RefCell<CaptionChoice>,
+    }
+
+    #[derive(Default)]
+    struct CaptionChoice {
+        want: bool,
+        /// `(item, shown)` last applied; a new item applies again.
+        applied: Option<(usize, bool)>,
     }
 
     #[derive(Default)]
@@ -388,6 +399,56 @@ mod imp {
             }
         }
 
+        /// Show the title's captions on the TV, or none. Applied now if the
+        /// item is ready, else by the status tick once it is.
+        fn set_captions(&self, on: bool) {
+            self.captions.borrow_mut().want = on;
+            self.apply_captions();
+        }
+
+        /// Select the item's subtitle rendition (or none) when it differs
+        /// from what was applied to this item.
+        fn apply_captions(&self) {
+            // SAFETY: main-thread reads and a media selection on the current
+            // item, which outlives the calls.
+            unsafe {
+                let Some(item) = self.player().currentItem() else {
+                    return;
+                };
+                if item.status() != AVPlayerItemStatus::ReadyToPlay {
+                    return;
+                }
+                let key = Retained::as_ptr(&item) as usize;
+                let want = self.captions.borrow().want;
+                if self.captions.borrow().applied == Some((key, want)) {
+                    return;
+                }
+                let Some(legible) = AVMediaCharacteristicLegible else {
+                    return;
+                };
+                // The item is ready, so its asset's selection groups are
+                // loaded and the synchronous read doesn't block.
+                #[allow(deprecated)]
+                let group = item
+                    .asset()
+                    .mediaSelectionGroupForMediaCharacteristic(legible);
+                let option = group
+                    .as_ref()
+                    .filter(|_| want)
+                    .and_then(|group| group.options().firstObject());
+                if let Some(group) = &group {
+                    item.selectMediaOption_inMediaSelectionGroup(option.as_deref(), group);
+                }
+                tracing::info!(
+                    on = want,
+                    available = group.is_some(),
+                    "airplay: captions {}",
+                    if option.is_some() { "shown" } else { "hidden" }
+                );
+                self.captions.borrow_mut().applied = Some((key, want));
+            }
+        }
+
         fn set_muted(&self, muted: bool) {
             // SAFETY: main-thread setter.
             unsafe { self.player().setMuted(muted) }
@@ -534,6 +595,7 @@ mod imp {
         /// Read the state and send it to the page: logs changes, confirms
         /// pending commands, keeps Now Playing in step. Main thread only.
         fn publish(&self, engine: &Arc<AirPlayEngine>, app: &AppHandle) {
+            self.apply_captions();
             let status = self.snapshot();
             let title = engine.title.lock().map(|t| t.clone()).unwrap_or_default();
             self.sync_remote(&status, &title);
@@ -923,6 +985,7 @@ mod imp {
                     pending: RefCell::new(None),
                     seek: RefCell::new(SeekState::default()),
                     published: RefCell::new(Published::default()),
+                    captions: RefCell::new(CaptionChoice::default()),
                 });
             }
         }
@@ -1026,6 +1089,11 @@ mod imp {
         });
     }
 
+    /// Show the title's captions on the TV, or hide them.
+    pub fn set_captions(engine: &Arc<AirPlayEngine>, app: &AppHandle, on: bool) {
+        with_main(engine, app, move |inner| inner.set_captions(on));
+    }
+
     pub fn set_muted(engine: &Arc<AirPlayEngine>, app: &AppHandle, muted: bool) {
         let (engine2, app2) = (engine.clone(), app.clone());
         with_main(engine, app, move |inner| {
@@ -1096,6 +1164,12 @@ impl AirPlayEngine {
     pub fn set_muted(self: &Arc<Self>, _app: &tauri::AppHandle, _muted: bool) {
         #[cfg(target_os = "macos")]
         imp::set_muted(self, _app, _muted);
+    }
+
+    /// Show the title's captions on the TV (its subtitle rendition), or none.
+    pub fn set_captions(self: &Arc<Self>, _app: &tauri::AppHandle, _on: bool) {
+        #[cfg(target_os = "macos")]
+        imp::set_captions(self, _app, _on);
     }
 
     pub fn is_installed(self: &Arc<Self>) -> bool {

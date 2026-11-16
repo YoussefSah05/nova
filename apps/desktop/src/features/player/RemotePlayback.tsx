@@ -30,6 +30,7 @@ import {
   RotateCcw,
   RotateCw,
   SkipForward,
+  Subtitles,
   Tv,
   Volume1,
   Volume2,
@@ -99,6 +100,7 @@ export function RemotePlaybackScreen({
   volumeNudge = 0,
   stopLabel,
   onStop,
+  captions,
 }: {
   /// The route's icon (AirPlay, Cast).
   icon: ReactNode;
@@ -122,6 +124,8 @@ export function RemotePlaybackScreen({
   volumeNudge?: number;
   stopLabel: string;
   onStop: () => void;
+  /// Captions on the TV, where the route carries them.
+  captions?: { on: boolean; onToggle: () => void } | null;
 }) {
   const reduce = useReducedMotion();
   const tv = useRemoteState(store);
@@ -413,6 +417,24 @@ export function RemotePlaybackScreen({
                   {volumeNote}
                 </p>
               )
+            )}
+
+            {captions && (
+              <button
+                type="button"
+                onClick={captions.onToggle}
+                disabled={handingOff}
+                aria-pressed={captions.on}
+                aria-label="Captions on the TV"
+                title={captions.on ? "Hide captions on the TV" : "Show captions on the TV"}
+                className={cn(
+                  roundButton,
+                  "ml-2 h-10 w-10",
+                  captions.on && "bg-primary/15 text-primary hover:bg-primary/25 hover:text-primary"
+                )}
+              >
+                <Subtitles className="h-5 w-5" strokeWidth={1.5} />
+              </button>
             )}
 
             <button

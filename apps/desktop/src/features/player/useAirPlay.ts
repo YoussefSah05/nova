@@ -65,6 +65,11 @@ interface UseAirPlayArgs {
   getDuration?: () => number | null;
   /// Whether local playback is running now.
   getPlaying: () => boolean;
+  /// The audio track the viewer chose (index among the title's audio
+  /// tracks); the TV plays it, and its captions follow it.
+  getAudioTrack?: () => number | null;
+  /// Whether captions are on: the TV shows them too.
+  getCaptions?: () => boolean;
   /// Pause local playback: the TV took over.
   onEngage: () => void;
   /// Resume local playback at `positionSec`: AirPlay ended.
@@ -111,6 +116,8 @@ export function useAirPlay({
   getPosition,
   getDuration,
   getPlaying,
+  getAudioTrack,
+  getCaptions,
   onEngage,
   onDisengage,
 }: UseAirPlayArgs) {
@@ -135,8 +142,24 @@ export function useAirPlay({
   const timerRef = useRef<number | null>(null);
   const localPollsRef = useRef(0);
 
-  const cbRef = useRef({ getPosition, getDuration, getPlaying, onEngage, onDisengage });
-  cbRef.current = { getPosition, getDuration, getPlaying, onEngage, onDisengage };
+  const cbRef = useRef({
+    getPosition,
+    getDuration,
+    getPlaying,
+    getAudioTrack,
+    getCaptions,
+    onEngage,
+    onDisengage,
+  });
+  cbRef.current = {
+    getPosition,
+    getDuration,
+    getPlaying,
+    getAudioTrack,
+    getCaptions,
+    onEngage,
+    onDisengage,
+  };
   const mediaRef = useRef({ profileId, mediaKind, mediaId, title });
   mediaRef.current = { profileId, mediaKind, mediaId, title };
 
@@ -208,6 +231,8 @@ export function useAirPlay({
           title,
           autoplay,
           durationSec,
+          audioTrackIndex: cbRef.current.getAudioTrack?.() ?? null,
+          captions: cbRef.current.getCaptions?.() ?? false,
         })) as { proxyToken: string };
         if (generation !== generationRef.current) {
           // Stopped or replaced meanwhile: release this title only.

@@ -24,6 +24,8 @@ use crate::airplay_progress::AirPlayProgress;
 use crate::ipc::ApiError;
 use crate::state::AppState;
 
+use std::sync::Arc;
+
 use super::require_profile_pool;
 
 #[tauri::command]
@@ -543,6 +545,8 @@ pub async fn airplay_engage(
     title: Option<String>,
     autoplay: Option<bool>,
     duration_sec: Option<f64>,
+    audio_track_index: Option<u32>,
+    captions: Option<bool>,
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<AirPlayEngageResult, ApiError> {
@@ -589,9 +593,35 @@ pub async fn airplay_engage(
     } else {
         state
             .hls_sessions
-            .register_vod_hls(resolved.upstream_url.clone(), duration_sec)
+            .register_vod_hls(
+                resolved.upstream_url.clone(),
+                duration_sec,
+                audio_track_index.unwrap_or(0),
+            )
             .await
     };
+    // A film's captions go to the TV as a subtitle rendition of its stream,
+    // from the stored transcript of the audio track it plays.
+    if let Some(info) = &vod {
+        let source = crate::airplay_captions::TranscriptCaptions::new(
+            Arc::clone(&pool),
+            crate::caption_session::content_key(&resolved.upstream_url),
+            media_kind.clone(),
+            media_id,
+            i64::from(audio_track_index.unwrap_or(0)),
+        );
+        let language = source.language().await;
+        let track = nova_hls_proxy::CaptionTrack {
+            id: "source".into(),
+            name: "Captions".into(),
+            language,
+            source: Arc::new(source),
+        };
+        state
+            .hls_sessions
+            .set_captions(&info.token, vec![track])
+            .await;
+    }
     let info = match vod {
         Some(info) => {
             tracing::info!(duration_sec = ?info.duration_sec, "airplay: film sent as VOD HLS");
@@ -635,6 +665,7 @@ pub async fn airplay_engage(
         title.unwrap_or_default(),
         autoplay.unwrap_or(true),
     );
+    state.airplay.set_captions(&app, captions.unwrap_or(false));
     if !is_live {
         *state.airplay_progress.lock().await = Some(AirPlayProgress::start(
             state.airplay.clone(),
@@ -694,6 +725,18 @@ pub async fn airplay_disengage(
 
 /// Play (`paused: false`) or pause AirPlay. Explicit rather than a toggle:
 /// the player's reported state can lag behind the TV.
+/// Show the title's captions on the TV, or hide them.
+#[tauri::command]
+pub async fn airplay_set_captions(
+    on: bool,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<(), ApiError> {
+    tracing::info!(on, "airplay: set captions (player)");
+    state.airplay.set_captions(&app, on);
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn airplay_set_paused(
     paused: bool,

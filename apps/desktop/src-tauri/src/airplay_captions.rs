@@ -1,0 +1,197 @@
+//! A title's captions for the TV over AirPlay.
+//!
+//! The TV plays the title from the proxy, so it gets the captions there too:
+//! as a subtitle rendition of the stream (`nova_hls_proxy::captions`). Its
+//! lines come from the profile's stored transcript of the title's audio
+//! track, which the caption session writes while captions are on (and a
+//! whole-title job writes ahead of time).
+
+use std::sync::Arc;
+
+use nova_hls_proxy::{CaptionFuture, CaptionSource, CaptionWindow, Cue};
+use nova_storage::TranscriptRepository;
+use sqlx::SqlitePool;
+use tokio::sync::Mutex;
+
+/// Most lines one 4 s segment can hold.
+const LINES_PER_SEGMENT: i64 = 64;
+/// Gaps between transcribed windows smaller than this still count as covered.
+const COVERAGE_SLACK_SEC: f64 = 0.25;
+
+/// Whether `windows` (`[start, end)`, any order) cover `[from, to)`.
+pub fn covers(windows: &[(f64, f64)], from: f64, to: f64) -> bool {
+    let mut sorted = windows.to_vec();
+    sorted.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut reached = from;
+    for (start, end) in sorted {
+        if start > reached + COVERAGE_SLACK_SEC {
+            break;
+        }
+        reached = reached.max(end);
+        if reached + COVERAGE_SLACK_SEC >= to {
+            return true;
+        }
+    }
+    reached + COVERAGE_SLACK_SEC >= to
+}
+
+/// The stored transcript of one title's audio track.
+pub struct TranscriptCaptions {
+    inner: Arc<Inner>,
+}
+
+struct Inner {
+    pool: Arc<SqlitePool>,
+    content_key: String,
+    media_kind: String,
+    media_id: i64,
+    track: i64,
+    /// Found once; the caption session may create it after AirPlay starts.
+    transcript: Mutex<Option<i64>>,
+}
+
+impl TranscriptCaptions {
+    pub fn new(
+        pool: Arc<SqlitePool>,
+        content_key: String,
+        media_kind: String,
+        media_id: i64,
+        track: i64,
+    ) -> Self {
+        Self {
+            inner: Arc::new(Inner {
+                pool,
+                content_key,
+                media_kind,
+                media_id,
+                track,
+                transcript: Mutex::new(None),
+            }),
+        }
+    }
+
+    /// The transcript's detected language, if it exists yet.
+    pub async fn language(&self) -> Option<String> {
+        let id = self.inner.transcript_id().await?;
+        TranscriptRepository::new(&self.inner.pool)
+            .language(id)
+            .await
+            .ok()
+            .filter(|l| !l.is_empty() && l != "auto")
+    }
+}
+
+impl Inner {
+    async fn transcript_id(&self) -> Option<i64> {
+        let mut known = self.transcript.lock().await;
+        if known.is_none() {
+            *known = TranscriptRepository::new(&self.pool)
+                .get_for_media_track(
+                    &self.content_key,
+                    &self.media_kind,
+                    self.media_id,
+                    self.track,
+                )
+                .await
+                .ok()
+                .flatten()
+                .map(|t| t.id);
+        }
+        *known
+    }
+
+    async fn window(&self, from: f64, to: f64) -> CaptionWindow {
+        let Some(id) = self.transcript_id().await else {
+            return CaptionWindow::default();
+        };
+        let repo = TranscriptRepository::new(&self.pool);
+        let cues = repo
+            .segments_overlapping(id, from, to, LINES_PER_SEGMENT)
+            .await
+            .unwrap_or_default()
+            .into_iter()
+            .map(|s| Cue {
+                start_sec: s.start_sec,
+                end_sec: s.end_sec,
+                text: s.text,
+            })
+            .collect();
+        let ready = repo.is_complete(id).await.unwrap_or(false)
+            || repo
+                .covered_windows(id)
+                .await
+                .is_ok_and(|windows| covers(&windows, from, to));
+        CaptionWindow { cues, ready }
+    }
+}
+
+impl CaptionSource for TranscriptCaptions {
+    fn window(&self, from_sec: f64, to_sec: f64) -> CaptionFuture {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move { inner.window(from_sec, to_sec).await })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn coverage_joins_touching_windows_in_any_order() {
+        let windows = [(30.0, 57.0), (0.0, 27.0), (26.9, 30.1)];
+        assert!(covers(&windows, 4.0, 8.0));
+        assert!(covers(&windows, 52.0, 56.0));
+        assert!(!covers(&windows, 56.0, 60.0));
+        assert!(!covers(&[(10.0, 40.0)], 4.0, 8.0), "a gap before the span");
+        assert!(!covers(&[], 0.0, 4.0));
+        assert!(covers(&[(0.0, 3.9)], 0.0, 4.0), "within the slack");
+    }
+
+    #[tokio::test]
+    async fn the_window_reads_lines_and_coverage_from_the_stored_transcript() {
+        let dir = tempfile::tempdir().unwrap();
+        let pool = Arc::new(
+            nova_storage::init_profile_db(dir.path().join("p.db").to_str().unwrap())
+                .await
+                .unwrap(),
+        );
+        let source = TranscriptCaptions::new(Arc::clone(&pool), "key".into(), "vod".into(), 7, 0);
+        // No transcript yet: nothing, not ready.
+        assert_eq!(source.window(0.0, 4.0).await, CaptionWindow::default());
+
+        let repo = TranscriptRepository::new(&pool);
+        let id = repo
+            .get_or_create_transcript("key", "vod", 7, 0, "fr", "test", "a.vtt", "a.json")
+            .await
+            .unwrap();
+        let line = |seq, start_sec, end_sec, text: &str| nova_core::TranscriptSegment {
+            seq,
+            start_sec,
+            end_sec,
+            text: text.into(),
+            words: None,
+        };
+        repo.append_segments(
+            id,
+            &[
+                line(0, 1.0, 2.5, "Bonjour"),
+                line(1, 9.0, 10.0, "Plus tard"),
+            ],
+        )
+        .await
+        .unwrap();
+        repo.record_window(id, 0.0, 6.0).await.unwrap();
+
+        let first = source.window(0.0, 4.0).await;
+        assert!(first.ready);
+        assert_eq!(first.cues.len(), 1);
+        assert_eq!(first.cues[0].text, "Bonjour");
+        let later = source.window(8.0, 12.0).await;
+        assert!(!later.ready, "not transcribed that far");
+        assert_eq!(later.cues[0].text, "Plus tard");
+        assert_eq!(source.language().await.as_deref(), Some("fr"));
+
+        repo.mark_complete(id).await.unwrap();
+        assert!(source.window(8.0, 12.0).await.ready);
+    }
+}

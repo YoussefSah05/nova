@@ -22,6 +22,7 @@
 //!
 //! See `docs/reference/hls-proxy.md` for the manifest rewriting rules.
 
+mod captions;
 mod cast;
 mod manifest;
 mod resources;
@@ -36,6 +37,7 @@ use thiserror::Error;
 use tokio::net::TcpListener;
 use tokio::sync::oneshot;
 
+pub use captions::{CaptionFuture, CaptionSource, CaptionTrack, CaptionWindow, Cue};
 pub use cast::{CastError, CastLink};
 pub use manifest::{inject_subtitles, rewrite_manifest, SubtitleTrack};
 pub use nova_media::PlaybackRoute;
@@ -203,6 +205,18 @@ async fn start_with(allow_loopback_upstream: bool) -> Result<ProxyHandle, ProxyE
         .route(
             "/stream/{token}/vod/{segment}",
             get(routes::stream_vod_segment),
+        )
+        .route(
+            "/stream/{token}/vod-master.m3u8",
+            get(routes::stream_vod_master),
+        )
+        .route(
+            "/stream/{token}/subs/{file}",
+            get(routes::stream_subtitle_playlist),
+        )
+        .route(
+            "/stream/{token}/subs/{track}/{segment}",
+            get(routes::stream_subtitle_segment),
         )
         // Both "source-only" and "translated" caption URLs share the same
         // {spec} segment. Spec is `<lang>.vtt` for source captions and
@@ -759,7 +773,7 @@ mod tests {
         let proxy = start_with(true).await.unwrap();
         let movie = proxy
             .sessions()
-            .register_vod_hls(film, Some(30.0))
+            .register_vod_hls(film, Some(30.0), 0)
             .await
             .expect("a single file with a length gets VOD HLS");
         assert!(movie.supports_seek);
@@ -800,17 +814,116 @@ mod tests {
         assert_eq!(text(&link.url).await.0, 404);
     }
 
+    /// Captions transcribed up to `covered` seconds.
+    struct Transcribed {
+        covered: f64,
+    }
+
+    impl crate::CaptionSource for Transcribed {
+        fn window(&self, from: f64, to: f64) -> crate::CaptionFuture {
+            let ready = to <= self.covered;
+            Box::pin(async move {
+                crate::CaptionWindow {
+                    cues: (4.0..8.0)
+                        .contains(&from)
+                        .then(|| crate::Cue {
+                            start_sec: 5.0,
+                            end_sec: 6.5,
+                            text: "Bonjour".into(),
+                        })
+                        .into_iter()
+                        .collect(),
+                    ready,
+                }
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn a_film_with_captions_is_cast_behind_a_master_naming_them() {
+        let proxy = start_with(true).await.unwrap();
+        let sessions = proxy.sessions();
+        let work = tempfile::tempdir().unwrap();
+        // Never encoded here: only playlists and subtitles are fetched.
+        let film = work.path().join("film.mp4").to_string_lossy().into_owned();
+        let movie = sessions
+            .register_vod_hls(film, Some(10.0), 0)
+            .await
+            .unwrap();
+        let track = crate::CaptionTrack {
+            id: "source".into(),
+            name: "Captions".into(),
+            language: Some("fr".into()),
+            source: std::sync::Arc::new(Transcribed { covered: 10.0 }),
+        };
+        let mut bad = track.clone();
+        bad.id = "../x".into();
+        assert!(!sessions.set_captions(&movie.token, vec![bad]).await);
+        assert!(!sessions.set_captions("unknown", vec![track.clone()]).await);
+        assert!(sessions.set_captions(&movie.token, vec![track]).await);
+
+        let link = proxy
+            .cast
+            .open_on(&movie.token, LOOPBACK, LOOPBACK)
+            .await
+            .unwrap();
+        assert!(link
+            .url
+            .ends_with(&format!("/stream/{}/vod-master.m3u8", link.token)));
+        let (status, master) = text(&link.url).await;
+        assert_eq!(status, 200);
+        assert!(master.contains("URI=\"subs/source.m3u8\""), "{master}");
+        assert!(
+            master.contains("SUBTITLES=\"subs\"\nvod.m3u8\n"),
+            "{master}"
+        );
+
+        let base = link.url.replace("vod-master.m3u8", "");
+        let (status, subs) = text(&format!("{base}subs/source.m3u8")).await;
+        assert_eq!(status, 200);
+        assert_eq!(subs.matches("#EXTINF:").count(), 3);
+        assert!(subs.contains("\nsource/1.vtt\n"));
+
+        let reply = reqwest::get(format!("{base}subs/source/1.vtt"))
+            .await
+            .unwrap();
+        assert_eq!(reply.status(), 200);
+        assert_eq!(reply.headers()[reqwest::header::CONTENT_TYPE], "text/vtt");
+        let body = reply.text().await.unwrap();
+        assert!(body.starts_with("WEBVTT\nX-TIMESTAMP-MAP=MPEGTS:126000"));
+        assert!(
+            body.contains("00:00:05.000 --> 00:00:06.500\nBonjour\n"),
+            "{body}"
+        );
+        let (status, empty) = text(&format!("{base}subs/source/0.vtt")).await;
+        assert_eq!(status, 200);
+        assert!(!empty.contains("-->"));
+
+        for (path, code) in [
+            ("subs/source/3.vtt", 404),
+            ("subs/source/x.vtt", 400),
+            ("subs/other/0.vtt", 404),
+            ("subs/other.m3u8", 404),
+        ] {
+            assert_eq!(text(&format!("{base}{path}")).await.0, code, "{path}");
+        }
+        // On the local listener too.
+        let local = format!("{}/stream/{}/vod-master.m3u8", proxy.origin(), movie.token);
+        assert_eq!(text(&local).await.0, 200);
+        proxy.shutdown();
+    }
+
     #[tokio::test]
     async fn an_hls_title_or_one_without_a_length_keeps_its_usual_route() {
         let proxy = start().await.unwrap();
         let sessions = proxy.sessions();
         assert!(sessions
-            .register_vod_hls("https://provider.test/movie/1.m3u8".into(), Some(60.0))
+            .register_vod_hls("https://provider.test/movie/1.m3u8".into(), Some(60.0), 0)
             .await
             .is_none());
         let work = tempfile::tempdir().unwrap();
         let missing = work.path().join("none.mp4").to_string_lossy().into_owned();
-        assert!(sessions.register_vod_hls(missing, None).await.is_none());
+        assert!(sessions.register_vod_hls(missing, None, 0).await.is_none());
         proxy.shutdown();
     }
 

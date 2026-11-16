@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::captions::CaptionTrack;
 use nova_media::{
     is_hevc, probe_stream, url_looks_like_browser_file, url_looks_like_hls_playlist,
     url_looks_like_transport_stream, PlaybackRoute, ProbeError, RemuxError, RemuxSession,
@@ -78,6 +79,8 @@ pub(crate) struct Session {
     /// The title as seekable VOD HLS made on demand (`/vod.m3u8`). Shared so
     /// a request waiting for a segment doesn't hold the session lock.
     pub vod: Option<Arc<VodHls>>,
+    /// Subtitle renditions of the VOD HLS (`/vod-master.m3u8`).
+    pub captions: Vec<CaptionTrack>,
     /// Upstream URLs this session's manifests named, by opaque id.
     pub resources: crate::resources::ResourceTable,
 }
@@ -229,6 +232,7 @@ impl SessionRegistry {
             fallback_reason: fallback_reason.clone(),
             remux,
             vod: None,
+            captions: Vec::new(),
             resources: crate::resources::ResourceTable::new(),
         }));
         self.sessions.lock().await.insert(token.clone(), session);
@@ -260,6 +264,7 @@ impl SessionRegistry {
         &self,
         upstream_url: String,
         duration_hint: Option<f64>,
+        audio_track: u32,
     ) -> Option<SessionInfo> {
         if url_looks_like_hls_playlist(&upstream_url) {
             return None;
@@ -285,7 +290,7 @@ impl SessionRegistry {
             },
         };
         let vod = match VodHls::new(upstream_url.clone(), duration_sec, probe.height) {
-            Ok(vod) => vod,
+            Ok(vod) => vod.with_audio_track(audio_track),
             Err(e) => {
                 tracing::warn!(error = %e, "vod-hls: couldn't set up");
                 return None;
@@ -314,6 +319,7 @@ impl SessionRegistry {
             fallback_reason: None,
             remux: None,
             vod: Some(Arc::new(vod)),
+            captions: Vec::new(),
             resources: crate::resources::ResourceTable::new(),
         }));
         self.sessions.lock().await.insert(token, session);
@@ -329,6 +335,24 @@ impl SessionRegistry {
     /// Drop every session (the webview that held their tokens is gone).
     pub async fn release_all(&self) {
         self.sessions.lock().await.clear();
+    }
+
+    /// Give a VOD HLS session its subtitle renditions; a cast link opened
+    /// afterwards points at the master that names them. `false` for an
+    /// unknown session, one that isn't VOD HLS, or a track id unfit for a URL.
+    pub async fn set_captions(&self, token: &str, tracks: Vec<CaptionTrack>) -> bool {
+        if !tracks.iter().all(|t| CaptionTrack::valid_id(&t.id)) {
+            return false;
+        }
+        let Some(session) = self.get(token).await else {
+            return false;
+        };
+        let mut session = session.lock().await;
+        if session.vod.is_none() {
+            return false;
+        }
+        session.captions = tracks;
+        true
     }
 
     pub(crate) async fn get(&self, token: &str) -> Option<Arc<Mutex<Session>>> {

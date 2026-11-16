@@ -167,6 +167,8 @@ pub struct VodHls {
     source: String,
     duration_sec: f64,
     height: Option<i64>,
+    /// Which audio stream to encode (`0:a:N`).
+    audio_track: u32,
     dir: TempDir,
     encoder: Mutex<Option<Encoder>>,
 }
@@ -187,13 +189,31 @@ impl VodHls {
             source,
             duration_sec,
             height,
+            audio_track: 0,
             dir,
             encoder: Mutex::new(None),
         })
     }
 
+    /// Encode audio stream `n` of the source (the first by default); a
+    /// source without it plays without sound rather than failing.
+    pub fn with_audio_track(mut self, n: u32) -> Self {
+        self.audio_track = n;
+        self
+    }
+
     pub fn duration_sec(&self) -> f64 {
         self.duration_sec
+    }
+
+    /// Peak bits per second of a segment, for a master playlist.
+    pub fn bandwidth(&self) -> u32 {
+        let video = match video_bitrate(self.height) {
+            "3M" => 3_000_000,
+            "5M" => 5_000_000,
+            _ => 8_000_000,
+        };
+        video + 192_000
     }
 
     pub fn playlist(&self, uri: impl Fn(u32) -> String) -> String {
@@ -331,7 +351,13 @@ impl VodHls {
             ]);
         }
         cmd.args(["-ss", &start, "-i", &self.source])
-            .args(["-map", "0:v:0", "-map", "0:a:0?", "-sn", "-dn"])
+            .args([
+                "-map",
+                "0:v:0",
+                "-map",
+                &format!("0:a:{}?", self.audio_track),
+            ])
+            .args(["-sn", "-dn"])
             .args([
                 "-c:v",
                 "h264_videotoolbox",

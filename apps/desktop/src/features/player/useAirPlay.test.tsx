@@ -37,7 +37,8 @@ function setup(
   media: { mediaKind: "live" | "vod" | "episode"; mediaId: number } = {
     mediaKind: "vod",
     mediaId: 1,
-  }
+  },
+  options: { audioTrack?: number | null; captions?: boolean } = {}
 ) {
   const onEngage = vi.fn();
   const onDisengage = vi.fn();
@@ -52,6 +53,9 @@ function setup(
         getPosition: () => 120,
         getDuration: () => 5400,
         getPlaying: () => true,
+        getAudioTrack:
+          options.audioTrack === undefined ? undefined : () => options.audioTrack ?? null,
+        getCaptions: options.captions === undefined ? undefined : () => options.captions ?? false,
         onEngage,
         onDisengage,
       }),
@@ -87,6 +91,15 @@ afterEach(() => {
 });
 
 describe("AirPlay hand-off", () => {
+  it("sends the chosen audio track and whether captions are on", async () => {
+    const { result } = setup(undefined, { audioTrack: 1, captions: true });
+    await openList(result);
+    expect(invoke).toHaveBeenCalledWith(
+      "airplay_engage",
+      expect.objectContaining({ audioTrackIndex: 1, captions: true })
+    );
+  });
+
   it("prepares the title paused while the device list is open, without stopping the Mac", async () => {
     const { result, onEngage } = setup();
     await openList(result);
@@ -100,6 +113,8 @@ describe("AirPlay hand-off", () => {
       autoplay: false,
       // The local player's length, so the TV gets a seekable film at once.
       durationSec: 5400,
+      audioTrackIndex: null,
+      captions: false,
     });
     expect(onEngage).not.toHaveBeenCalled();
     expect(result.current.phase).toBe("preparing");
@@ -284,6 +299,8 @@ describe("AirPlay hand-off", () => {
       autoplay: true,
       // The local clock still has the previous title's length.
       durationSec: null,
+      audioTrackIndex: null,
+      captions: false,
     });
     expect(result.current.engaged).toBe(true);
     expect(onDisengage).not.toHaveBeenCalled();
