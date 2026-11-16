@@ -1,6 +1,7 @@
 pub mod ai_engine;
 pub mod airplay;
 #[cfg(target_os = "macos")]
+pub mod airplay_progress;
 pub mod airplay_remote;
 pub mod artwork_protocol;
 pub mod caption_session;

@@ -97,6 +97,8 @@ pub async fn release_for_page(state: &AppState, app: Option<&AppHandle>, epoch: 
         }
     };
     if let Some(owned) = stale_airplay {
+        crate::commands::playback::end_airplay_progress(state).await;
+        state.playback.set_remote(false);
         if let Some(app) = app {
             state.airplay.disengage(app);
         }
@@ -116,6 +118,7 @@ pub async fn release_for_page(state: &AppState, app: Option<&AppHandle>, epoch: 
         }
     };
     if let Some(owned) = stale_cast {
+        state.playback.set_remote(false);
         match state.casting.take_if(&owned.token).await {
             Some(active) => crate::commands::cast::end_cast(state, active).await,
             None => {
@@ -144,6 +147,9 @@ pub async fn release_for_page(state: &AppState, app: Option<&AppHandle>, epoch: 
 /// dropping every guard. Runs on the main thread (`RunEvent::Exit`), so it
 /// never waits on the native engine or AirPlay: the process exit ends them.
 pub async fn release_for_exit(state: &AppState) {
+    // The TV's last position first; the native session holds while a TV
+    // has playback, so its own final write doesn't overwrite it.
+    crate::commands::playback::end_airplay_progress(state).await;
     finish_native(state, None).await;
     state.mpv_activity.lock().await.take();
     state.airplay_activity.lock().await.take();

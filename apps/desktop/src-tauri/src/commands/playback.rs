@@ -20,6 +20,7 @@ use nova_storage::{PlaybackRepository, ResumePosition, WatchHistoryRepository};
 use serde::Serialize;
 use tauri::{AppHandle, State};
 
+use crate::airplay_progress::AirPlayProgress;
 use crate::ipc::ApiError;
 use crate::state::AppState;
 
@@ -572,6 +573,7 @@ pub async fn airplay_engage(
 
     // One title on AirPlay at a time: a new one releases the old stream
     // (the Apple TV stays selected and switches to the new item).
+    end_airplay_progress(&state).await;
     let previous = state.airplay_activity.lock().await.take();
     if let Some(previous) = previous {
         proxy.close_casts_of(&previous.token).await;
@@ -624,6 +626,8 @@ pub async fn airplay_engage(
     }
     *state.airplay_activity.lock().await = Some(state.own_playback(info.token.clone(), epoch));
 
+    // The TV has playback: it writes the progress, the local session holds.
+    state.playback.set_remote(true);
     state.airplay.engage(
         &app,
         link.url,
@@ -631,9 +635,25 @@ pub async fn airplay_engage(
         title.unwrap_or_default(),
         autoplay.unwrap_or(true),
     );
+    if !is_live {
+        *state.airplay_progress.lock().await = Some(AirPlayProgress::start(
+            state.airplay.clone(),
+            pool,
+            media_kind,
+            media_id,
+        ));
+    }
     Ok(AirPlayEngageResult {
         proxy_token: info.token,
     })
+}
+
+/// Stop writing AirPlay's progress, after its last write.
+pub(crate) async fn end_airplay_progress(state: &AppState) {
+    let progress = state.airplay_progress.lock().await.take();
+    if let Some(progress) = progress {
+        progress.end(&state.airplay).await;
+    }
 }
 
 /// End AirPlay (or release a replaced title): clear the AVFoundation item and release the proxy session.
@@ -657,6 +677,9 @@ pub async fn airplay_disengage(
         current
     };
     if current {
+        // The last write, while the engine still reports this title.
+        end_airplay_progress(&state).await;
+        state.playback.set_remote(false);
         state.airplay.disengage(&app);
     }
     if let Some(token) = proxy_token {

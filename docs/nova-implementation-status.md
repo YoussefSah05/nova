@@ -48,8 +48,14 @@ Details: [`implementation/casting.md`](implementation/casting.md).
 - **Live HEVC (2026-11-16):** a live channel of HEVC in MPEG-TS played sound over a black
   picture. AirPlay sessions now repackage it to fMP4 tagged `hvc1` (video copied), and the remux
   playlist's init segment is served where the segments are (it was a 404). Verified on the TV.
-- **Open:** writing watch progress during AirPlay; the remote screen's polish checked on the
-  TV; an independent review of the AirPlay work; Cast on a device.
+- **Watch progress during AirPlay (2026-11-16):** the TV's position is written every 10 s
+  while it has the title, and once more when AirPlay stops, moves to another title, the page
+  reloads or the app quits; 95% counts as finished. While a TV (AirPlay or Cast) has playback,
+  the native session writes nothing until it plays on the Mac again, so closing the player
+  during a cast no longer overwrites the TV's progress with the hand-off position. Unit-tested
+  (policy hold, what is written); **not yet checked on the TV**.
+- **Open:** the progress check on the TV; the remote screen's polish checked on the TV; an
+  independent review of the AirPlay work; Cast on a device.
 
 ### Google Cast in the player (casting C2b) — 2026-11-16
 

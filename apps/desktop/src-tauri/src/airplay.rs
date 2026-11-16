@@ -156,6 +156,9 @@ pub struct AirPlayEngine {
     /// The title on AirPlay, for Now Playing (the TV and Control Center).
     #[cfg(target_os = "macos")]
     title: Mutex<String>,
+    /// The last status published, for readers off the main thread (the
+    /// watch-progress writer).
+    latest: std::sync::Mutex<AirPlayStatus>,
     #[cfg(not(target_os = "macos"))]
     _unused: Mutex<()>,
 }
@@ -163,6 +166,14 @@ pub struct AirPlayEngine {
 impl AirPlayEngine {
     pub fn new() -> std::sync::Arc<Self> {
         std::sync::Arc::new(Self::default())
+    }
+
+    /// The last status published (default before the first).
+    pub fn latest_status(&self) -> AirPlayStatus {
+        self.latest
+            .lock()
+            .map(|status| status.clone())
+            .unwrap_or_default()
     }
 }
 
@@ -557,6 +568,10 @@ mod imp {
                         self.pending.borrow_mut().take();
                     }
                 }
+            }
+
+            if let Ok(mut latest) = engine.latest.lock() {
+                *latest = status.clone();
             }
 
             // Idle with nothing reachable: only a change is worth sending.

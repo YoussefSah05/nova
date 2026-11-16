@@ -188,6 +188,8 @@ pub async fn cast_engage(
         // Another engage finished in between; this one wins.
         end_cast(&state, replaced).await;
     }
+    // The TV has playback: it writes the progress, the local session holds.
+    state.playback.set_remote(true);
     Ok(CastEngageResult {
         proxy_token: token,
         device_name: device.name,
@@ -208,6 +210,7 @@ pub async fn cast_disengage(
     };
     if let Some(active) = active {
         end_cast(&state, active).await;
+        state.playback.set_remote(false);
     }
     {
         let mut activity = state.cast_activity.lock().await;

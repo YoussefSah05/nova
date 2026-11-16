@@ -100,6 +100,11 @@ pub struct SessionPolicy {
     last_write_ms: Option<i64>,
     position_sec: f64,
     duration_sec: Option<f64>,
+    /// A TV (AirPlay, Cast) owns playback: it writes the progress.
+    remote_active: bool,
+    /// Write nothing until this player plays again: while a TV played, the
+    /// position here is where it handed off, older than the TV's.
+    remote_hold: bool,
 }
 
 impl SessionPolicy {
@@ -133,6 +138,19 @@ impl SessionPolicy {
             last_write_ms: None,
             position_sec: 0.0,
             duration_sec: None,
+            remote_active: false,
+            remote_hold: false,
+        }
+    }
+
+    /// A TV took playback (`true`) or gave it back (`false`). From taking it
+    /// until this player plays again, nothing is written here, so a close
+    /// while the TV plays (or right after) never overwrites the TV's
+    /// progress with the hand-off position.
+    pub fn set_remote(&mut self, active: bool) {
+        self.remote_active = active;
+        if active {
+            self.remote_hold = true;
         }
     }
 
@@ -170,6 +188,23 @@ impl SessionPolicy {
 
     /// Decide on one engine snapshot of this session. `now_ms` is monotonic.
     pub fn observe(
+        &mut self,
+        phase: MpvPlaybackPhase,
+        position_sec: f64,
+        duration_sec: Option<f64>,
+        now_ms: i64,
+    ) -> Vec<PolicyAction> {
+        if self.remote_hold && !self.remote_active && matches!(phase, MpvPlaybackPhase::Playing) {
+            self.remote_hold = false;
+        }
+        let mut actions = self.observe_engine(phase, position_sec, duration_sec, now_ms);
+        if self.remote_hold {
+            actions.retain(|a| !matches!(a, PolicyAction::Record { .. }));
+        }
+        actions
+    }
+
+    fn observe_engine(
         &mut self,
         phase: MpvPlaybackPhase,
         position_sec: f64,
@@ -283,7 +318,7 @@ impl SessionPolicy {
     /// never became ready, already ended, or its resume seek hasn't taken
     /// effect (the stored position is the right one then).
     pub fn finish(&mut self, now_ms: i64) -> Option<PolicyAction> {
-        if !self.ready || self.ended || self.pending.is_some() {
+        if !self.ready || self.ended || self.pending.is_some() || self.remote_hold {
             return None;
         }
         Some(self.record(now_ms))
@@ -414,6 +449,8 @@ enum Msg {
         token: String,
         mode: Option<String>,
     },
+    /// A TV took playback (`true`) or gave it back.
+    Remote(bool),
     /// The Mac is going to sleep (`done` for tests).
     Sleep(Option<oneshot::Sender<()>>),
     /// The Mac woke up (`done` for tests).
@@ -520,6 +557,13 @@ impl PlaybackCoordinator {
     /// its progress) and remember whether a live stream should reconnect.
     /// Never blocks: called on the main thread by the OS notification, and
     /// queued in order with the wake that follows.
+    /// A TV (AirPlay, Cast) took playback or gave it back: while one has
+    /// it, the TV's progress is written by its route and this session writes
+    /// nothing until it plays here again (see [`SessionPolicy::set_remote`]).
+    pub fn set_remote(&self, active: bool) {
+        let _ = self.tx.send(Msg::Remote(active));
+    }
+
     pub fn notify_sleep(&self) {
         let _ = self.tx.send(Msg::Sleep(None));
     }
@@ -576,6 +620,8 @@ impl PlaybackCoordinator {
         // how many sleeps began (a reconnect after a newer sleep is stale).
         let mut reconnect_on_wake: Option<String> = None;
         let mut sleep_seq: u64 = 0;
+        // A TV has playback: sessions opened meanwhile hold their writes too.
+        let mut remote = false;
         while let Some(msg) = rx.recv().await {
             match msg {
                 Msg::Poke => {
@@ -619,6 +665,10 @@ impl PlaybackCoordinator {
                         // The user started this: a fresh set of recoveries.
                         chains.remove(&session.chain_key());
                     }
+                    let mut session = session;
+                    if remote {
+                        session.policy.set_remote(true);
+                    }
                     active = Some(session);
                     let _ = done.send(());
                 }
@@ -646,6 +696,12 @@ impl PlaybackCoordinator {
                 Msg::CaptionMode { token, mode } => {
                     if let Some(session) = active.as_mut().filter(|s| s.token == token) {
                         session.caption_mode = mode;
+                    }
+                }
+                Msg::Remote(on) => {
+                    remote = on;
+                    if let Some(session) = active.as_mut() {
+                        session.policy.set_remote(on);
                     }
                 }
                 Msg::Sleep(done) => {
@@ -1011,6 +1067,29 @@ mod tests {
             .iter()
             .filter(|a| matches!(a, PolicyAction::Seek(_)))
             .count()
+    }
+
+    #[test]
+    fn a_tv_owning_playback_holds_this_sessions_writes_until_it_plays_here() {
+        let mut p = SessionPolicy::new(false, None);
+        p.observe(Playing, 100.0, D, 0);
+        // The TV takes over; this player pauses at the hand-off position.
+        p.set_remote(true);
+        assert!(records(&p.observe(Paused, 100.0, D, 1_000)).is_empty());
+        assert!(records(&p.observe(Paused, 100.0, D, 20_000)).is_empty());
+        // Closed while the TV plays: the TV's progress stands.
+        assert_eq!(p.finish(30_000), None);
+
+        // Handed back but not playing here yet: still nothing.
+        p.set_remote(false);
+        assert!(records(&p.observe(Paused, 900.0, D, 31_000)).is_empty());
+        assert_eq!(p.finish(31_500), None);
+        // Playing here again from the TV's position: writes resume.
+        assert_eq!(
+            records(&p.observe(Playing, 900.0, D, 32_000)),
+            vec![(900.0, false)]
+        );
+        assert!(p.finish(33_000).is_some());
     }
 
     #[test]
