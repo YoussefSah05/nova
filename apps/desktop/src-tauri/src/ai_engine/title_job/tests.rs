@@ -24,6 +24,8 @@ struct Script {
     transcript: Option<i64>,
     /// Block transcription until the job is stopped.
     block: bool,
+    /// Wait once for playback during transcription.
+    pause: bool,
     calls: StdMutex<Vec<String>>,
     runs: AtomicUsize,
 }
@@ -32,9 +34,13 @@ impl TitleWork for Script {
     fn transcribe(&self, job: Arc<JobCtx>) -> WorkFuture<Transcribed> {
         self.calls.lock().unwrap().push("transcribe".into());
         self.runs.fetch_add(1, Ordering::SeqCst);
-        let (transcript_id, block) = (self.transcript, self.block);
+        let (transcript_id, block, pause) = (self.transcript, self.block, self.pause);
         Box::pin(async move {
             job.report.duration(Some(5400.0));
+            if pause {
+                job.report.paused(Some(SlotWait::Playback));
+                job.report.paused(None);
+            }
             job.report.covered(5400.0);
             if block {
                 job.stop.cancelled().await;
@@ -351,4 +357,30 @@ fn stored_rows_map_to_api_states() {
         failed.error.as_deref(),
         Some("Download the speech model first")
     );
+}
+
+#[tokio::test]
+async fn a_waiting_job_says_why_and_runs_again() {
+    let work = Arc::new(Script {
+        pause: true,
+        ..Script::default()
+    });
+    let h = harness(work).await;
+    let (id, _) = submit(&h.pool, &h.queue, request(&[Service::Transcribe], None))
+        .await
+        .unwrap();
+    h.until_state(id, JobState::Done).await;
+    let seen: Vec<_> = h
+        .events
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|j| (j.state, j.wait_reason))
+        .collect();
+    let waiting = seen
+        .iter()
+        .position(|s| *s == (JobState::Waiting, Some(SlotWait::Playback)))
+        .expect("the pause is reported");
+    assert_eq!(seen[waiting + 1], (JobState::Running, None));
+    assert_eq!(h.last_event().wait_reason, None);
 }

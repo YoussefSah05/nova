@@ -28,7 +28,7 @@ use crate::caption_session::{
 };
 use crate::commands::translation::{language_base, translate_lines, TranslateContext};
 use crate::model_runtime::{ModelRuntimeManager, RuntimeCancellation};
-use crate::resource_policy::{AdmissionController, JobSlot, WorkClass};
+use crate::resource_policy::{AdmissionController, JobSlot, SlotWait, WorkClass};
 
 /// The `jobs.kind` of whole-title jobs.
 pub const KIND: &str = "ai_title";
@@ -135,6 +135,9 @@ pub struct AiTitleJob {
     pub duration_sec: Option<f64>,
     pub translated_lines: Option<u32>,
     pub total_lines: Option<u32>,
+    /// Why a `waiting` job waits.
+    #[cfg_attr(test, ts(type = r#""playback" | "memory" | "busy" | null"#))]
+    pub wait_reason: Option<SlotWait>,
     pub error: Option<String>,
 }
 
@@ -154,6 +157,7 @@ impl AiTitleJob {
             duration_sec: None,
             translated_lines: None,
             total_lines: None,
+            wait_reason: None,
             error: None,
         }
     }
@@ -298,6 +302,18 @@ impl Reporter {
         });
     }
 
+    /// The job waits for `reason` (`Some`) or runs again (`None`).
+    pub fn paused(&self, reason: Option<SlotWait>) {
+        self.live.update(self.id, &self.emit, true, |s| {
+            s.state = if reason.is_some() {
+                JobState::Waiting
+            } else {
+                JobState::Running
+            };
+            s.wait_reason = reason;
+        });
+    }
+
     pub fn translated(&self, done: usize, total: usize) {
         self.live.update(self.id, &self.emit, done == total, |s| {
             s.translated_lines = Some(done as u32);
@@ -391,6 +407,7 @@ impl JobHandler for TitleJobHandler {
                     Err(_) => JobState::Failed,
                 };
                 last.stage = None;
+                last.wait_reason = None;
                 last.error = result.as_ref().err().filter(|e| *e != CANCELLED).cloned();
                 emit(&last);
             }
@@ -476,7 +493,7 @@ impl TitleWork for AppTitleWork {
                 .and_then(|p| p.duration_sec)
                 .filter(|d| d.is_finite() && *d > 0.0);
             job.report.duration(duration);
-            let report = job.report.clone();
+            let (report, paused) = (job.report.clone(), job.report.clone());
             let ctx = StartCtx {
                 session_id: format!("title-job-{}", job.id),
                 profile_id,
@@ -497,6 +514,7 @@ impl TitleWork for AppTitleWork {
                 title: Some(TitleRun {
                     progress: Box::new(move |covered| report.covered(covered)),
                     slot: Arc::clone(&job.slot),
+                    paused: Box::new(move |reason| paused.paused(reason)),
                 }),
             };
             match transcribe_title(ctx, &job.stop).await? {
@@ -540,7 +558,15 @@ impl TitleWork for AppTitleWork {
             };
             let checkpoint = || {
                 let job = Arc::clone(&job);
-                async move { job.slot.lock().await.checkpoint(&job.stop).await.is_ok() }
+                async move {
+                    let report = job.report.clone();
+                    job.slot
+                        .lock()
+                        .await
+                        .checkpoint_reporting(&job.stop, &move |reason| report.paused(reason))
+                        .await
+                        .is_ok()
+                }
             };
             let report = job.report.clone();
             title_translation::run(

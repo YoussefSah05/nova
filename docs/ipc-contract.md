@@ -296,7 +296,7 @@ Event names use colon namespaces because Tauri rejects dots in event names.
 | `artwork:channel-logos` | `{ stage: 'downloading'\|'matching'\|'complete'\|'failed', sourceId?, matched, candidates, done, error? }` | artwork v1 |
 | `transcription:cues` | `{ sessionId, mediaKind, mediaId, transcriptId, language, cues: [{segmentId,start,end,text}] }` (committed, incremental, absolute times) | 6/M18 |
 | `transcription:status` | Generated `CaptionStatusEvent`: `{ sessionId, mediaKind, mediaId, state: 'preparing'\|'streaming'\|'complete'\|'failed', phase: string\|null, coveredSec: number\|null, error: string\|null }`; phase reports preparation/extraction/model waiting/recognition, null clears active work | 6 / Model controls |
-| `ai:title:progress` | Generated `AiTitleJob`: `{ jobId, profileId, mediaKind, mediaId, audioTrack, services, targetLang, state: 'queued'\|'running'\|'waiting'\|'done'\|'failed'\|'cancelled', stage: 'transcribe'\|'translate'\|null, coveredSec, durationSec, translatedLines, totalLines, error }`; sent on every state or stage change and at most every 2 s while running | E3 |
+| `ai:title:progress` | Generated `AiTitleJob`: `{ jobId, profileId, mediaKind, mediaId, audioTrack, services, targetLang, state: 'queued'\|'running'\|'waiting'\|'done'\|'failed'\|'cancelled', stage: 'transcribe'\|'translate'\|null, coveredSec, durationSec, translatedLines, totalLines, waitReason: 'playback'\|'memory'\|'busy'\|null, error }`; `waiting` (with `waitReason`) while the job is paused for its resources; sent on every state or stage change and at most every 2 s while running | E3 |
 | `model:download:progress` | `{ artifact: 'weights'\|'coreml'\|<translation model id>, downloadedBytes, totalBytes? }` (translation totals span all models being installed) | 6, M18 |
 | `translation:progress` | `{ job_id: number, pct: number }` | 7 |
 | `translation:complete` | `{ job_id: number, transcript_id: number, target_lang: string }` | 7 |
@@ -678,6 +678,10 @@ Contract: `docs/implementation/e3-whole-title-jobs.md`.
 - `ai_title_jobs_list` reports stored jobs with their state; running jobs carry live
   progress (`stage`, `coveredSec`, `durationSec`, `translatedLines`, `totalLines`). A
   job left `running` by a quit is listed as `queued`.
+- A running job that has to stop between windows or batches reports `waiting` with a
+  `waitReason`: `playback` (something plays, or the player of the same title took over),
+  `memory` (memory pressure) or `busy` (more urgent work has its slot). It reports
+  `running` again, with `waitReason: null`, when it goes on.
 
 ## Detail audio languages
 

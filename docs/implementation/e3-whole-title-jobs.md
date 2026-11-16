@@ -193,9 +193,7 @@ Where the implementation differs from the contract above:
    with spare connections) is a possible follow-up.
 8. **Known limitation:** a title with no speech creates no transcript, so a new request
    transcribes it again. This is rare (silent films, music-only items).
-9. **`waiting` is not reported yet.** A run pre-empted by a player, or a slot waiting
-   behind other jobs, still shows `running`. The state exists in the type for E5's
-   playhead jobs.
+9. **`waiting`** was not reported at first; it is now (see **Paused jobs** below).
 
 ### Validation
 
@@ -264,3 +262,22 @@ Fixed:
 
 Not fixed: the backend does not report `waiting`, so a job paused for playback still
 reads as running.
+
+## Paused jobs (2026-11-16)
+
+A job that stops at a checkpoint now says so.
+- **Backend:** `JobSlot::checkpoint_reporting` tells the job when it has to wait, and why
+  (`SlotWait`: `playback`, `memory` or `busy`, from `JobSlot::wait_reason`), and when it
+  goes on. Nothing is reported when the checkpoint does not wait, or when the job is
+  stopped while it waits. Both the transcription windows and the translation batches use
+  it. A run pre-empted by the player of the same title reports `playback` until it gets
+  the title back.
+- **Event:** `ai:title:progress` carries `state: 'waiting'` and `waitReason`; `running`
+  and `waitReason: null` follow when the job goes on.
+- **Title page:** "Paused while something plays · 34 of 92 min", "Paused while memory is
+  low" or "Paused for other work", with a pause icon, a grey progress bar and Cancel.
+  Screen readers hear "Captions paused".
+- **Not covered:** a job still queued (never started) during playback reads "Waiting to
+  start" without a reason.
+- **Tests:** 1 resource policy test (the reasons, resuming, stopping while paused), 1
+  title job test (the waiting snapshot and its reset), 1 Vitest test.

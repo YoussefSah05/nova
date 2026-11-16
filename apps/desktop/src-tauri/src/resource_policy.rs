@@ -147,6 +147,18 @@ impl ComputeUnit {
     }
 }
 
+/// Why a job must wait at its next checkpoint.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SlotWait {
+    /// Something is playing and the job's class waits for playback.
+    Playback,
+    /// Memory is short.
+    Memory,
+    /// Every job slot is busy, or more urgent work wants this one.
+    Busy,
+}
+
 /// The OS's memory pressure, as macOS reports it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum MemoryPressure {
@@ -486,17 +498,35 @@ impl AdmissionController {
     }
 
     fn job_slot_must_yield(&self, class: WorkClass, yields_to_peers: bool) -> bool {
+        self.job_slot_wait(class, yields_to_peers, true).is_some()
+    }
+
+    /// Why a job of `class` would wait for a slot now: one it `holding`s
+    /// gives it up, one it lacks it cannot get. `None` when it would not.
+    fn job_slot_wait(
+        &self,
+        class: WorkClass,
+        yields_to_peers: bool,
+        holding: bool,
+    ) -> Option<SlotWait> {
         let state = lock(&self.state);
-        if !admissible(state.playback_sessions, state.pressure, class) {
-            return true;
+        if state.playback_sessions > 0 && !class.allowed_during_playback() {
+            return Some(SlotWait::Playback);
+        }
+        if !class.allowed_under(state.pressure) {
+            return Some(SlotWait::Memory);
         }
         let full = state.active_in(Lane::Job) >= state.budget.capacity(Lane::Job);
-        full && state.waiters.iter().any(|w| {
+        if !holding {
+            return full.then_some(SlotWait::Busy);
+        }
+        let outranked = state.waiters.iter().any(|w| {
             w.lane == Lane::Job
                 && state.eligible(w)
                 && (w.class.rank() > class.rank()
                     || (yields_to_peers && w.class.rank() == class.rank()))
-        })
+        });
+        (full && outranked).then_some(SlotWait::Busy)
     }
 
     pub fn snapshot(&self) -> AdmissionSnapshot {
@@ -557,6 +587,35 @@ impl JobSlot {
             || self
                 .controller
                 .job_slot_must_yield(self.class, self.yields_to_peers)
+    }
+
+    /// Why the next [`checkpoint`](Self::checkpoint) would wait, if it would.
+    pub fn wait_reason(&self) -> Option<SlotWait> {
+        self.controller
+            .job_slot_wait(self.class, self.yields_to_peers, self.permit.is_some())
+    }
+
+    /// [`checkpoint`](Self::checkpoint), telling `paused` when it has to wait
+    /// (`Some(reason)`) and when it goes on (`None`). Nothing is said when it
+    /// does not wait, or when it is cancelled while waiting.
+    pub async fn checkpoint_reporting(
+        &mut self,
+        cancellation: &RuntimeCancellation,
+        paused: &(dyn Fn(Option<SlotWait>) + Send + Sync),
+    ) -> Result<(), ()> {
+        let reason = if cancellation.is_cancelled() || !self.must_yield() {
+            None
+        } else {
+            self.wait_reason()
+        };
+        if reason.is_some() {
+            paused(reason);
+        }
+        let result = self.checkpoint(cancellation).await;
+        if reason.is_some() && result.is_ok() {
+            paused(None);
+        }
+        result
     }
 
     /// Cooperative preemption point. Call only between bounded units while no

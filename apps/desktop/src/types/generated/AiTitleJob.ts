@@ -24,5 +24,9 @@ export type AiTitleJob = {
   durationSec: number | null;
   translatedLines: number | null;
   totalLines: number | null;
+  /**
+   * Why a `waiting` job waits.
+   */
+  waitReason: "playback" | "memory" | "busy" | null;
   error: string | null;
 };

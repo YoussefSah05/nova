@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef } from "react";
-import { AlertCircle, Check, ChevronDown, Subtitles } from "lucide-react";
+import { AlertCircle, Check, ChevronDown, Pause, Subtitles } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -29,8 +29,9 @@ function announcement(job: AiTitleJob | undefined) {
     case "queued":
       return "Captions queued";
     case "running":
-    case "waiting":
       return job.stage === "translate" ? "Translating captions" : "Preparing captions";
+    case "waiting":
+      return "Captions paused";
     case "done":
       return "Captions ready";
     case "failed":
@@ -115,9 +116,13 @@ export function TitlePrepare({
             "flex min-w-0 items-center gap-2 text-sm transition-colors duration-200",
             status.tone === "done" && "text-white/85",
             status.tone === "failed" && "text-destructive",
-            status.tone === "active" && "text-white/75"
+            status.tone === "active" && "text-white/75",
+            status.tone === "paused" && "text-white/60"
           )}
         >
+          {status.tone === "paused" && (
+            <Pause className="h-4 w-4 shrink-0" strokeWidth={1.5} aria-hidden />
+          )}
           {status.tone === "active" && (
             <Subtitles className="h-4 w-4 shrink-0 text-primary" strokeWidth={1.5} aria-hidden />
           )}
@@ -134,7 +139,10 @@ export function TitlePrepare({
               className="h-1 w-40 shrink-0 overflow-hidden rounded-full bg-white/[0.18]"
             >
               <span
-                className="block h-full rounded-full bg-primary transition-[width] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)]"
+                className={cn(
+                  "block h-full rounded-full transition-[width,background-color] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)]",
+                  status.tone === "paused" ? "bg-white/40" : "bg-primary"
+                )}
                 style={{ width: `${Math.round(status.progress * 100)}%` }}
               />
             </span>

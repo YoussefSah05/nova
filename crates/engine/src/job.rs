@@ -54,8 +54,9 @@ pub fn stages(services: &[Service]) -> Vec<Stage> {
 pub enum JobState {
     Queued,
     Running,
-    /// Running, but nothing is due (every stage is at its horizon) or a
-    /// model is not ready yet.
+    /// Running, but nothing is due (every stage is at its horizon), a
+    /// model is not ready yet, or the job waits for its resources (playback,
+    /// memory, a busy job slot).
     Waiting,
     Done,
     Failed,

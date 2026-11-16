@@ -1025,3 +1025,71 @@ fn a_deadline_defers_work_for_a_bounded_time_only() {
     assert_eq!(effective_due(Some(hour), queued), queued + MAX_DEFER);
     assert!(effective_due(Some(hour), queued) <= effective_due(None, queued + MAX_DEFER));
 }
+
+#[tokio::test]
+async fn a_reporting_checkpoint_says_why_it_waits_and_when_it_goes_on() {
+    let controller = Arc::new(AdmissionController::new(ResourceBudget::LOW_RESOURCE));
+    let mut slot = controller
+        .acquire_job_slot(WorkClass::Background, &RuntimeCancellation::default())
+        .await
+        .unwrap();
+    let said = Arc::new(Mutex::new(Vec::new()));
+    let record = {
+        let said = Arc::clone(&said);
+        move |reason: Option<SlotWait>| said.lock().unwrap().push(reason)
+    };
+    // Nothing to wait for: nothing is said.
+    slot.checkpoint_reporting(&RuntimeCancellation::default(), &record)
+        .await
+        .unwrap();
+    assert!(said.lock().unwrap().is_empty());
+    assert_eq!(slot.wait_reason(), None);
+
+    let playback = controller.playback_started();
+    assert_eq!(slot.wait_reason(), Some(SlotWait::Playback));
+    let resumed = tokio::spawn({
+        let record = record.clone();
+        async move {
+            slot.checkpoint_reporting(&RuntimeCancellation::default(), &record)
+                .await
+                .map(|_| slot)
+        }
+    });
+    tokio::time::timeout(DEADLINE, async {
+        while said.lock().unwrap().is_empty() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    assert!(
+        !resumed.is_finished(),
+        "the job waits while something plays"
+    );
+    drop(playback);
+    let mut slot = tokio::time::timeout(DEADLINE, resumed)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert_eq!(*said.lock().unwrap(), vec![Some(SlotWait::Playback), None]);
+
+    // Stopped while it waits: it never says it goes on.
+    said.lock().unwrap().clear();
+    controller.set_memory_pressure(MemoryPressure::Critical);
+    let stop = RuntimeCancellation::default();
+    let stopped = tokio::spawn({
+        let stop = stop.clone();
+        async move { slot.checkpoint_reporting(&stop, &record).await }
+    });
+    tokio::time::timeout(DEADLINE, async {
+        while said.lock().unwrap().is_empty() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    stop.cancel();
+    assert!(stopped.await.unwrap().is_err());
+    assert_eq!(*said.lock().unwrap(), vec![Some(SlotWait::Memory)]);
+}

@@ -20,8 +20,9 @@
 - Checked at 1024×600, 1280×720 and 1920×1080; 7 new Vitest tests.
 - Independent review: 7 findings fixed (stale finished jobs, refetch race, errors carried
   across titles, noisy announcements, default track, cancelled jobs, focus); 12 tests.
-- **Not done:** episodes, which wait for the series page; the manual run on a real film; a
-  job paused for playback is not shown as paused.
+- A paused job says why: "Paused while something plays · 34 of 92 min" (also memory
+  pressure and other work), from `state: 'waiting'` and `waitReason` on the event.
+- **Not done:** episodes, which wait for the series page; the manual run on a real film.
 
 ### Whole-title AI jobs (E3a: backend and API) — 2026-11-16
 
@@ -63,7 +64,6 @@ Contract and as-built notes: [`implementation/e3-whole-title-jobs.md`](implement
 - **Not done here:**
   - the UI entry (E3b);
   - the manual 90-minute run with quit and resume in the app;
-  - the `waiting` state for pre-empted runs;
   - remembering titles that have no speech, which are transcribed again on a new
     request.
 - **Review:** an independent review confirmed 5 findings. 4 are fixed in a follow-up

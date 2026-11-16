@@ -37,6 +37,7 @@ function job(overrides: Partial<AiTitleJob>): AiTitleJob {
     durationSec: null,
     translatedLines: null,
     totalLines: null,
+    waitReason: null,
     error: null,
     ...overrides,
   };
@@ -227,4 +228,43 @@ it("keeps a finished job over an older list read", () => {
   const cached = [job({ jobId: 1, state: "cancelled" }), job({ jobId: 2, state: "running" })];
   const fetched = [job({ jobId: 1, state: "running" }), job({ jobId: 2, state: "done" })];
   expect(reconcile(cached, fetched).map((j) => j.state)).toEqual(["cancelled", "done"]);
+});
+
+it("says why a job is paused and keeps its progress", async () => {
+  renderPrepare();
+  await screen.findByRole("button", { name: "Prepare captions" });
+  await waitFor(() => expect(mocks.handlers.has("ai:title:progress")).toBe(true));
+  emit(
+    job({
+      state: "waiting",
+      waitReason: "playback",
+      stage: "transcribe",
+      coveredSec: 2040,
+      durationSec: 5520,
+    })
+  );
+  expect(
+    await screen.findByText("Paused while something plays · 34 of 92 min")
+  ).toBeInTheDocument();
+  expect(screen.getByRole("status")).toHaveTextContent("Captions paused");
+  // Still stoppable while paused.
+  expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
+
+  const translating = describeJob(
+    job({
+      state: "waiting",
+      waitReason: "memory",
+      stage: "translate",
+      translatedLines: 5,
+      totalLines: 10,
+    })
+  );
+  expect(translating).toMatchObject({
+    text: "Paused while memory is low · 5 of 10 lines",
+    progress: 0.5,
+    tone: "paused",
+  });
+  expect(describeJob(job({ state: "waiting", waitReason: "busy" })).text).toBe(
+    "Paused for other work"
+  );
 });

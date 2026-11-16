@@ -46,7 +46,7 @@ use std::time::Duration;
 use crate::ai_engine::transcript_writer::{TranscriptWriters, WriterKey};
 use crate::model_registry::bundled_manifest;
 use crate::model_runtime::{ModelLease, ModelRuntimeManager, RuntimeCancellation, RuntimeError};
-use crate::resource_policy::{JobSlot, WorkClass};
+use crate::resource_policy::{JobSlot, SlotWait, WorkClass};
 use nova_core::model_manifest::Capability;
 use nova_core::{RawTranscript, TranscriptSegment};
 use nova_engine::coverage::{covered_total, covers_to, merge_interval, next_gap, point_covered};
@@ -305,6 +305,8 @@ pub struct TitleRun {
     /// The job's slot: released between windows while higher-priority jobs
     /// wait.
     pub slot: Arc<Mutex<JobSlot>>,
+    /// The run waits (`Some(reason)`) or goes on again (`None`).
+    pub paused: Box<dyn Fn(Option<SlotWait>) + Send + Sync>,
 }
 
 /// How a whole-title run ended.
@@ -328,6 +330,12 @@ pub async fn transcribe_title(
 ) -> Result<TitleOutcome, String> {
     debug_assert!(ctx.title.is_some());
     let key = ctx.writer_key().await;
+    let paused = |reason| {
+        if let Some(title) = &ctx.title {
+            (title.paused)(reason);
+        }
+    };
+    let mut preempted = false;
     loop {
         if stop.is_cancelled() {
             return Ok(TitleOutcome::Stopped);
@@ -337,6 +345,9 @@ pub async fn transcribe_title(
         let Some(writer) = ctx.writers.background(&key, &halt, stop).await else {
             return Ok(TitleOutcome::Stopped);
         };
+        if std::mem::take(&mut preempted) {
+            paused(None);
+        }
         // A pre-empting player or the job's stop halts this run.
         let done = RuntimeCancellation::default();
         tokio::spawn({
@@ -368,6 +379,9 @@ pub async fn transcribe_title(
                 if let Some(title) = &ctx.title {
                     title.slot.lock().await.release();
                 }
+                // The player of this title plays; the run waits for it.
+                paused(Some(SlotWait::Playback));
+                preempted = true;
                 continue;
             }
             Ok(()) => return Ok(TitleOutcome::Complete),
@@ -790,7 +804,7 @@ async fn run_session_inner(ctx: &StartCtx, handle: &SessionHandle) -> Result<(),
                 .slot
                 .lock()
                 .await
-                .checkpoint(model_cancel)
+                .checkpoint_reporting(model_cancel, &*title.paused)
                 .await
                 .is_err()
             {
