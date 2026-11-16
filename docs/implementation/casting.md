@@ -95,3 +95,76 @@ state.
 - Order after C1: Google Cast (C2), phone page (C3), DLNA TVs (C4).
 - The user has a Chromecast or Google TV, an Apple TV or AirPlay TV, a DLNA smart TV, and phones
   for on-device checks.
+
+## C1 contract — LAN cast delivery
+
+- **Cast links.** `ProxyHandle::open_cast(session_token, receiver)` returns a link for one
+  existing playback session:
+  - a fresh unguessable cast token (random UUID);
+  - a URL on the Mac's LAN address: `master.m3u8` for HLS and remux sessions, `file` for direct
+    files.
+  `close_cast(cast_token)` drops it.
+- **A second listener.** It binds the address of the interface that reaches the receiver (found
+  by connecting a UDP socket, which sends nothing). It opens with the first link and closes with
+  the last, and while a link is open it can't move to another interface. It never binds
+  `0.0.0.0`.
+- **Same routes, a different scope.**
+  - The cast listener serves `/stream/{cast_token}/…` (master, resource, file, local) with the
+    existing handlers.
+  - Tokens resolve through the cast links only: a local playback token returns 404 there, and a
+    cast token returns 404 on the local listener.
+  - Rewritten manifests name the LAN origin and the cast token.
+  - `/health` and the caption stubs aren't served.
+- **Only the receiver.** Each link accepts requests only from the receiver's address; any other
+  device gets 403.
+- **Unchanged guarantees:** opaque URLs only, no provider URLs or credentials in any response,
+  nothing fetched that the session's manifests didn't name, and the same upstream safety rules
+  (no local upstreams). A released session makes its links answer 404.
+- **macOS:** `Info.plist` adds `_googlecast._tcp` to `NSBonjourServices`. The usage text now
+  names casting as well as AirPlay. Accepting the receiver's connections needs no permission
+  (TN3179).
+- **Tests:**
+  - a cast link serves the master, its variant and its segments, rewritten to the cast origin
+    and token, with no credentials;
+  - local tokens are refused on the cast listener and cast tokens on the local one;
+  - a peer other than the receiver gets 403;
+  - closing the last link closes the listener;
+  - a second interface is refused while a link is open;
+  - an unknown session is refused.
+- **Non-goals:**
+  - Tauri commands and any UI (C2);
+  - captions over the cast listener (C2, with the WebVTT routes);
+  - receiver capability and transcoding choice (C2).
+
+## C1 results — 2026-11-16
+
+- `crates/hls-proxy/src/cast.rs`:
+  - **Cast links:** `ProxyHandle::open_cast`, `close_cast`, `close_casts_of` (call it when a
+    session is released) and `close_all_casts`.
+  - **Routing:** the routes resolve tokens through a scope, local or cast.
+  - **Receiver check:** a route layer on the cast listener allows only the receiver's address
+    (IPv4-mapped addresses compare equal).
+  - **Local address:** the listener binds the address that a connected UDP socket picks for the
+    receiver.
+- **Closing a link ends what it is still streaming.** A direct file or a live stream stops at
+  once, together with its upstream request, instead of when the receiver hangs up.
+- Links whose session was released are dropped whenever links change, and the listener closes
+  with the last one.
+- Refused receivers: unspecified, multicast, broadcast and link-local IPv6 addresses (a URL can't
+  carry the zone). A local address that can't serve is its own error.
+- `Info.plist`: `_googlecast._tcp` and new usage text.
+- Tests: 10 new, 29 in the crate.
+  - Covered: a cast link serves the master, variant and segments with the cast origin and token
+    and no credentials; tokens work only on their own listener; health and captions aren't
+    served; another peer gets 403; the listener closes with the last link; one interface at a
+    time; unknown sessions and bad receivers are refused; a released session answers 404 and
+    its links are dropped; direct files use the file URL; an endless response stops when its
+    link closes; `close_all_casts`.
+- **Not covered:**
+  - a remux session over the cast listener: it needs ffmpeg and a real stream, and its segments
+    are relative `local/` paths that resolve under the cast token;
+  - a real receiver, which comes in C2.
+- **Independent review:** no high-severity issues. Two confirmed issues, both fixed: streams
+  outlived their link, and released sessions kept their links. Two of the low issues were also
+  fixed: link-local IPv6 receivers are refused, and a bad local address has its own error. Test
+  gaps were filled where possible without ffmpeg.

@@ -8,6 +8,27 @@
 
 ## Bootstrap reconciliation — 2026-09-28
 
+### LAN cast delivery (casting C1) — 2026-11-16
+
+Research, contract and results: [`implementation/casting.md`](implementation/casting.md).
+
+- **Delivery:** the HLS proxy can now hand a playback session to a receiver on the home network.
+  A cast link is a fresh token and a URL on the Mac's LAN address, served by a second listener:
+  - it binds the interface that reaches the receiver (never all interfaces);
+  - it is open only while a link is;
+  - it accepts only the receiver's address.
+- **Guarantees kept:** opaque URLs only, no provider URL or credential in any response, and
+  nothing fetched that the session's manifests didn't name. Playback tokens and cast tokens each
+  work only on their own listener.
+- **Closing:** a link stops what it is still streaming. Links of released sessions are dropped.
+- `Info.plist` lists `_googlecast._tcp` for discovery in C2.
+- **Not done yet:**
+  - Tauri commands and UI, the Cast sender, and captions over cast (C2);
+  - checks on a real receiver;
+  - remux over cast, which isn't covered by tests (it needs ffmpeg).
+- Independent review: no high-severity issues. Both confirmed issues and two low issues were
+  fixed. 29 proxy tests pass, clippy is clean, and the workspace tests pass.
+
 ### AI scheduler (E2) — 2026-11-16
 
 Contract and as-built notes: [`implementation/e2-scheduler.md`](implementation/e2-scheduler.md).

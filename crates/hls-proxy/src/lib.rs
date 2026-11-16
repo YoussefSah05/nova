@@ -9,6 +9,9 @@
 //! - `/stream/{token}/file`: a direct-file session's bytes (Range forwarded).
 //! - `/stream/{token}/local/{file}`: files ffmpeg writes for a remux.
 //!   Sessions are created via [`SessionRegistry::register`].
+//! - Cast links ([`ProxyHandle::open_cast`]): a second listener on the LAN
+//!   address serves the same `/stream/...` routes to a receiver under its
+//!   own token, open only while a link is (see `cast.rs`).
 //! - `/captions/{token}/...` stub routes that 404 today and will be populated
 //!   by Phase 6 (source captions) and Phase 7 (translated captions) without
 //!   touching the player.
@@ -19,6 +22,7 @@
 //!
 //! See `docs/reference/hls-proxy.md` for the manifest rewriting rules.
 
+mod cast;
 mod manifest;
 mod resources;
 mod routes;
@@ -32,6 +36,7 @@ use thiserror::Error;
 use tokio::net::TcpListener;
 use tokio::sync::oneshot;
 
+pub use cast::{CastError, CastLink};
 pub use manifest::{inject_subtitles, rewrite_manifest, SubtitleTrack};
 pub use nova_media::PlaybackRoute;
 pub use session::{PlaybackKind, SessionError, SessionInfo, SessionRegistry};
@@ -53,6 +58,7 @@ pub enum ProxyError {
 pub struct ProxyHandle {
     pub port: u16,
     sessions: SessionRegistry,
+    cast: cast::CastServer,
     shutdown: Option<oneshot::Sender<()>>,
 }
 
@@ -66,6 +72,33 @@ impl ProxyHandle {
     /// what the Tauri `resolve_stream` command holds onto.
     pub fn sessions(&self) -> &SessionRegistry {
         &self.sessions
+    }
+
+    /// Hand the session `session_token` to a receiver at `receiver`: a
+    /// fresh cast token and a URL on the LAN address that reaches it. Opens
+    /// the cast listener if none is open.
+    pub async fn open_cast(
+        &self,
+        session_token: &str,
+        receiver: std::net::IpAddr,
+    ) -> Result<CastLink, CastError> {
+        self.cast.open(session_token, receiver).await
+    }
+
+    /// Drop a cast link; the last one closes the cast listener.
+    pub async fn close_cast(&self, cast_token: &str) {
+        self.cast.close(cast_token).await;
+    }
+
+    /// Drop every cast link of a session, ending what they still stream.
+    /// Call it when the session is released.
+    pub async fn close_casts_of(&self, session_token: &str) {
+        self.cast.close_session(session_token).await;
+    }
+
+    /// Drop every cast link and close the cast listener.
+    pub async fn close_all_casts(&self) {
+        self.cast.close_all().await;
     }
 
     /// Send the shutdown signal explicitly. The proxy will stop accepting
@@ -148,8 +181,10 @@ async fn start_with(allow_loopback_upstream: bool) -> Result<ProxyHandle, ProxyE
         client,
         sessions: sessions.clone(),
         origin: format!("http://127.0.0.1:{port}"),
+        scope: routes::Scope::Local,
         allow_loopback_upstream,
     };
+    let cast = cast::CastServer::new(state.clone());
 
     let app = Router::new()
         .route("/health", get(routes::health))
@@ -180,6 +215,7 @@ async fn start_with(allow_loopback_upstream: bool) -> Result<ProxyHandle, ProxyE
     Ok(ProxyHandle {
         port,
         sessions,
+        cast,
         shutdown: Some(tx),
     })
 }
@@ -300,6 +336,17 @@ mod tests {
             .route("/play/alice/s3cret/init.mp4", get(|| async { "INIT" }))
             .route("/play/alice/s3cret/part1", get(|| async { "PART" }))
             .route("/live/alice/s3cret/key.bin", get(|| async { "KEY" }))
+            // A response that never ends, as a live stream or long film.
+            .route(
+                "/movie/alice/s3cret/endless.ts",
+                get(|| async {
+                    let ticks = futures_util::stream::unfold((), |()| async {
+                        tokio::time::sleep(Duration::from_millis(10)).await;
+                        Some((Ok::<_, std::io::Error>(bytes_chunk()), ()))
+                    });
+                    axum::body::Body::from_stream(ticks)
+                }),
+            )
             .route(
                 "/movie/alice/s3cret/1.mp4",
                 get(|headers: axum::http::HeaderMap| async move {
@@ -313,6 +360,10 @@ mod tests {
         let addr = listener.local_addr().unwrap();
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
         format!("http://{addr}")
+    }
+
+    fn bytes_chunk() -> Vec<u8> {
+        b"TSDATA".to_vec()
     }
 
     async fn text(url: &str) -> (u16, String) {
@@ -483,5 +534,261 @@ mod tests {
         let url = format!("{}/stream/{}/master.m3u8", proxy.origin(), live.token);
         assert_eq!(text(&url).await.0, 400, "a 127.0.0.1 upstream is refused");
         proxy.shutdown();
+    }
+
+    // -- Cast links ------------------------------------------------------------
+
+    const LOOPBACK: std::net::IpAddr = std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST);
+
+    async fn live_session(proxy: &ProxyHandle, provider: &str) -> SessionInfo {
+        proxy
+            .sessions()
+            .register(
+                format!("{provider}/live/alice/s3cret/master.m3u8"),
+                true,
+                Some(PlaybackRoute::HlsPassthrough),
+            )
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_cast_link_serves_its_session_under_its_own_origin_and_token() {
+        let provider = upstream().await;
+        let proxy = start_with(true).await.unwrap();
+        let live = live_session(&proxy, &provider).await;
+        // The receiver is this machine, so the route lookup picks loopback.
+        let link = proxy.open_cast(&live.token, LOOPBACK).await.unwrap();
+        let at = proxy.cast.address().await.unwrap();
+        assert_ne!(at.port(), proxy.port);
+        let cast_origin = format!("http://{at}");
+        assert_eq!(
+            link.url,
+            format!("{cast_origin}/stream/{}/master.m3u8", link.token)
+        );
+        assert_ne!(link.token, live.token);
+
+        let (status, master) = text(&link.url).await;
+        assert_eq!(status, 200);
+        let variant = &uris(&master)[0];
+        assert!(
+            variant.starts_with(&format!("{cast_origin}/stream/{}/r/", link.token)),
+            "{variant}"
+        );
+        let (_, chunks) = text(variant).await;
+        let mut bodies = Vec::new();
+        for uri in uris(&chunks) {
+            assert!(uri.starts_with(&cast_origin), "{uri}");
+            bodies.push(text(&uri).await.1);
+        }
+        assert_eq!(bodies, ["KEY", "SEGMENT"]);
+        for manifest in [&master, &chunks] {
+            assert!(!manifest.contains("alice") && !manifest.contains("s3cret"));
+        }
+    }
+
+    #[tokio::test]
+    async fn cast_and_playback_tokens_only_work_on_their_own_listener() {
+        let provider = upstream().await;
+        let proxy = start_with(true).await.unwrap();
+        let live = live_session(&proxy, &provider).await;
+        let link = proxy
+            .cast
+            .open_on(&live.token, LOOPBACK, LOOPBACK)
+            .await
+            .unwrap();
+        let cast_origin = format!("http://{}", proxy.cast.address().await.unwrap());
+
+        let on_cast = format!("{cast_origin}/stream/{}/master.m3u8", live.token);
+        assert_eq!(text(&on_cast).await.0, 404);
+        let on_local = format!("{}/stream/{}/master.m3u8", proxy.origin(), link.token);
+        assert_eq!(text(&on_local).await.0, 404);
+        assert_eq!(text(&format!("{cast_origin}/health")).await.0, 404);
+        assert_eq!(
+            text(&format!("{cast_origin}/captions/x/en.vtt")).await.0,
+            404
+        );
+    }
+
+    #[tokio::test]
+    async fn only_the_receiver_may_use_a_cast_link() {
+        let provider = upstream().await;
+        let proxy = start_with(true).await.unwrap();
+        let live = live_session(&proxy, &provider).await;
+        let tv: std::net::IpAddr = "192.0.2.10".parse().unwrap();
+        let link = proxy.cast.open_on(&live.token, tv, LOOPBACK).await.unwrap();
+        let (status, body) = text(&link.url).await;
+        assert_eq!(status, 403);
+        assert!(!body.contains("alice"));
+    }
+
+    #[tokio::test]
+    async fn the_cast_listener_closes_with_its_last_link() {
+        let provider = upstream().await;
+        let proxy = start_with(true).await.unwrap();
+        let live = live_session(&proxy, &provider).await;
+        let first = proxy
+            .cast
+            .open_on(&live.token, LOOPBACK, LOOPBACK)
+            .await
+            .unwrap();
+        let second = proxy
+            .cast
+            .open_on(&live.token, LOOPBACK, LOOPBACK)
+            .await
+            .unwrap();
+        let at = proxy.cast.address().await.unwrap();
+
+        proxy.close_cast(&first.token).await;
+        assert_eq!(text(&first.url).await.0, 404);
+        assert_eq!(text(&second.url).await.0, 200);
+
+        proxy.close_cast(&second.token).await;
+        assert!(proxy.cast.address().await.is_none());
+        let mut closed = false;
+        for _ in 0..50 {
+            if tokio::net::TcpStream::connect(at).await.is_err() {
+                closed = true;
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(closed, "cast listener still accepting on {at}");
+    }
+
+    #[tokio::test]
+    async fn a_cast_stays_on_one_interface_and_one_known_session() {
+        let provider = upstream().await;
+        let proxy = start_with(true).await.unwrap();
+        let live = live_session(&proxy, &provider).await;
+        proxy
+            .cast
+            .open_on(&live.token, LOOPBACK, LOOPBACK)
+            .await
+            .unwrap();
+        let other: std::net::IpAddr = "::1".parse().unwrap();
+        assert!(matches!(
+            proxy.cast.open_on(&live.token, LOOPBACK, other).await,
+            Err(CastError::InterfaceInUse)
+        ));
+        assert!(matches!(
+            proxy.cast.open_on("nope", LOOPBACK, LOOPBACK).await,
+            Err(CastError::UnknownSession)
+        ));
+        for bad in ["0.0.0.0", "255.255.255.255", "224.0.0.251", "fe80::1"] {
+            assert!(matches!(
+                proxy.open_cast(&live.token, bad.parse().unwrap()).await,
+                Err(CastError::BadReceiver(_))
+            ));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_released_session_stops_answering_on_its_cast_links() {
+        let provider = upstream().await;
+        let proxy = start_with(true).await.unwrap();
+        let live = live_session(&proxy, &provider).await;
+        let link = proxy
+            .cast
+            .open_on(&live.token, LOOPBACK, LOOPBACK)
+            .await
+            .unwrap();
+        assert_eq!(text(&link.url).await.0, 200);
+        proxy.sessions().release(&live.token).await;
+        assert_eq!(text(&link.url).await.0, 404);
+    }
+
+    #[tokio::test]
+    async fn a_direct_file_is_cast_as_its_file_url() {
+        let provider = upstream().await;
+        let proxy = start_with(true).await.unwrap();
+        let movie = proxy
+            .sessions()
+            .register(
+                format!("{provider}/movie/alice/s3cret/1.mp4"),
+                false,
+                Some(PlaybackRoute::FilePassthrough),
+            )
+            .await
+            .unwrap();
+        let link = proxy
+            .cast
+            .open_on(&movie.token, LOOPBACK, LOOPBACK)
+            .await
+            .unwrap();
+        assert!(link.url.ends_with(&format!("/stream/{}/file", link.token)));
+        assert_eq!(text(&link.url).await, (200, "MP4BYTES".to_string()));
+    }
+
+    #[tokio::test]
+    async fn closing_a_link_ends_what_it_is_still_streaming() {
+        use futures_util::StreamExt;
+        let provider = upstream().await;
+        let proxy = start_with(true).await.unwrap();
+        let film = proxy
+            .sessions()
+            .register(
+                format!("{provider}/movie/alice/s3cret/endless.ts"),
+                false,
+                Some(PlaybackRoute::FilePassthrough),
+            )
+            .await
+            .unwrap();
+        let link = proxy
+            .cast
+            .open_on(&film.token, LOOPBACK, LOOPBACK)
+            .await
+            .unwrap();
+        let mut body = reqwest::get(&link.url).await.unwrap().bytes_stream();
+        assert!(body.next().await.unwrap().is_ok());
+
+        proxy.close_cast(&link.token).await;
+        let drained = tokio::time::timeout(Duration::from_secs(2), async {
+            while let Some(Ok(_)) = body.next().await {}
+        })
+        .await;
+        assert!(
+            drained.is_ok(),
+            "the stream kept going after its link closed"
+        );
+    }
+
+    #[tokio::test]
+    async fn links_of_a_released_session_are_dropped() {
+        let provider = upstream().await;
+        let proxy = start_with(true).await.unwrap();
+        let first = live_session(&proxy, &provider).await;
+        let second = live_session(&proxy, &provider).await;
+        proxy
+            .cast
+            .open_on(&first.token, LOOPBACK, LOOPBACK)
+            .await
+            .unwrap();
+        let kept = proxy
+            .cast
+            .open_on(&second.token, LOOPBACK, LOOPBACK)
+            .await
+            .unwrap();
+
+        proxy.close_casts_of(&second.token).await;
+        assert_eq!(text(&kept.url).await.0, 404);
+        assert!(proxy.cast.address().await.is_some());
+
+        // A session released without telling the casts: its links go the
+        // next time links change, closing the listener with the last one.
+        proxy.sessions().release(&first.token).await;
+        proxy.close_cast("no-such-link").await;
+        assert!(proxy.cast.address().await.is_none());
+    }
+
+    #[tokio::test]
+    async fn close_all_casts_closes_the_listener() {
+        let provider = upstream().await;
+        let proxy = start_with(true).await.unwrap();
+        let live = live_session(&proxy, &provider).await;
+        let link = proxy.open_cast(&live.token, LOOPBACK).await.unwrap();
+        proxy.close_all_casts().await;
+        assert!(proxy.cast.address().await.is_none());
+        assert!(reqwest::get(&link.url).await.is_err() || text(&link.url).await.0 == 404);
     }
 }

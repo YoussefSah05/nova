@@ -227,7 +227,7 @@ fn route_requires_remux(route: PlaybackRoute) -> bool {
     matches!(route, PlaybackRoute::RemuxHls | PlaybackRoute::TranscodeHls)
 }
 
-fn playback_kind_for_route(route: PlaybackRoute) -> PlaybackKind {
+pub(crate) fn playback_kind_for_route(route: PlaybackRoute) -> PlaybackKind {
     match route {
         PlaybackRoute::FilePassthrough => PlaybackKind::File,
         PlaybackRoute::HlsPassthrough | PlaybackRoute::RemuxHls | PlaybackRoute::TranscodeHls => {

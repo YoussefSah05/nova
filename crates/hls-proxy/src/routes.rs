@@ -25,6 +25,7 @@ use tokio::fs::File;
 use tokio::sync::Mutex;
 use tokio_util::io::ReaderStream;
 
+use crate::cast::CastLinks;
 use crate::manifest::rewrite_manifest;
 use crate::session::{Session, SessionRegistry};
 use nova_media::PlaybackRoute;
@@ -34,8 +35,39 @@ pub(crate) struct AppState {
     pub client: reqwest::Client,
     pub sessions: SessionRegistry,
     pub origin: String,
+    /// Which tokens this listener answers to.
+    pub scope: Scope,
     /// Tests only: an upstream on 127.0.0.1.
     pub allow_loopback_upstream: bool,
+}
+
+/// The local listener answers to playback tokens; a cast listener only to
+/// the cast tokens handed to receivers, each mapped to a playback session.
+#[derive(Clone)]
+pub(crate) enum Scope {
+    Local,
+    Cast(CastLinks),
+}
+
+impl AppState {
+    /// The session `token` names on this listener.
+    pub(crate) async fn session(&self, token: &str) -> Option<Arc<Mutex<Session>>> {
+        match &self.scope {
+            Scope::Local => self.sessions.get(token).await,
+            Scope::Cast(links) => {
+                let session_token = links.session_token(token).await?;
+                self.sessions.get(&session_token).await
+            }
+        }
+    }
+
+    /// For a cast link, fires when the link closes.
+    async fn closed(&self, token: &str) -> Option<tokio_util::sync::CancellationToken> {
+        match &self.scope {
+            Scope::Local => None,
+            Scope::Cast(links) => links.closed(token).await,
+        }
+    }
 }
 
 pub(crate) async fn health() -> &'static str {
@@ -48,7 +80,7 @@ pub(crate) async fn stream_resource(
     Path((token, id)): Path<(String, String)>,
     headers: HeaderMap,
 ) -> Response {
-    let Some(session) = state.sessions.get(&token).await else {
+    let Some(session) = state.session(&token).await else {
         return (StatusCode::NOT_FOUND, "unknown session").into_response();
     };
     let Some(url) = session.lock().await.resources.get(&id) else {
@@ -63,7 +95,7 @@ pub(crate) async fn stream_file(
     Path(token): Path<String>,
     headers: HeaderMap,
 ) -> Response {
-    let Some(session) = state.sessions.get(&token).await else {
+    let Some(session) = state.session(&token).await else {
         return (StatusCode::NOT_FOUND, "unknown session").into_response();
     };
     let url = {
@@ -81,7 +113,7 @@ pub(crate) async fn stream_master(
     Path(token): Path<String>,
     headers: HeaderMap,
 ) -> Response {
-    let session_arc = match state.sessions.get(&token).await {
+    let session_arc = match state.session(&token).await {
         Some(s) => s,
         None => return (StatusCode::NOT_FOUND, "unknown session").into_response(),
     };
@@ -135,7 +167,7 @@ pub(crate) async fn stream_local(
     State(state): State<AppState>,
     Path((token, file)): Path<(String, String)>,
 ) -> Response {
-    let session_arc = match state.sessions.get(&token).await {
+    let session_arc = match state.session(&token).await {
         Some(s) => s,
         None => return (StatusCode::NOT_FOUND, "unknown session").into_response(),
     };
@@ -269,7 +301,12 @@ async fn forward(
 
     // The peeked chunk, then the rest.
     let head = futures_util::stream::iter(first.map(Ok::<_, reqwest::Error>));
-    let body = Body::from_stream(head.chain(upstream.bytes_stream()));
+    let bytes = head.chain(upstream.bytes_stream());
+    // A cast response ends when its link closes, and the upstream with it.
+    let body = match state.closed(token).await {
+        Some(closed) => Body::from_stream(bytes.take_until(closed.cancelled_owned())),
+        None => Body::from_stream(bytes),
+    };
     let mut response = Response::new(body);
     *response.status_mut() = status;
     *response.headers_mut() = forwarded;
