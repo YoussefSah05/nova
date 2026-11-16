@@ -12,9 +12,14 @@
 //!   `AVPlayer` gets a cast link on the proxy's LAN listener (a loopback URL
 //!   means nothing to the TV). The link belongs to the first device that
 //!   opens it, since macOS doesn't say which Apple TV was picked.
-//! - `AVRoutePickerView` is the only Apple-sanctioned route picker. It is bound
-//!   to our `AVPlayer` via `setPlayer:` and embedded as a native NSView overlay
-//!   over the HTML AirPlay button (positioned from a CSS rect).
+//! - `AVRoutePickerView` is the only Apple-sanctioned route picker, and it
+//!   has no API to open it from code. It is bound to our `AVPlayer` and kept
+//!   hidden; the player's own AirPlay button opens it by placing it, fully
+//!   transparent, over the button and clicking its inner button. A native view
+//!   always draws above the web page, so a visible one would show twice (over
+//!   the HTML icon) and through every menu. Once the system list closes it is
+//!   hidden again. If the inner button isn't found (AppKit changed), the
+//!   picker is left visible over the button for a direct click.
 //! - All AVFoundation objects are touched **only on the main thread**. The
 //!   engine stores raw pointers and marshals every operation through
 //!   `AppHandle::run_on_main_thread`. A light poll loop emits `airplay:status`.
@@ -73,7 +78,7 @@ mod imp {
 
     use nova_mpv_player::VideoRect;
     use objc2::rc::Retained;
-    use objc2::runtime::ProtocolObject;
+    use objc2::runtime::{AnyClass, AnyObject, ProtocolObject};
     use objc2::{define_class, msg_send, AnyThread, DefinedClass, MainThreadMarker};
     use objc2_app_kit::{NSColor, NSView, NSWindow};
     use objc2_av_foundation::{
@@ -187,22 +192,42 @@ mod imp {
             unsafe { self.player().setMuted(muted) }
         }
 
-        /// Position the picker overlay to `rect` (CSS px, window-relative), or
-        /// hide it when `None`.
-        fn set_picker_rect(&self, rect: Option<VideoRect>) {
+        /// Open the system AirPlay list from the button at `rect` (CSS px,
+        /// window-relative). False when the picker's button wasn't found; the
+        /// picker is then left visible over `rect` to be clicked directly.
+        fn open_picker(&self, rect: VideoRect) -> bool {
             let picker = self.picker();
-            match rect {
-                None => picker.setHidden(true),
-                Some(rect) => {
-                    let host = self.host_view();
-                    let parent: NSRect = host.bounds();
-                    let flipped: bool = host.isFlipped();
-                    let frame = css_rect_to_view_frame(rect, parent, flipped);
-                    let view: &NSView = picker;
-                    view.setFrame(frame);
-                    picker.setHidden(false);
+            let view: &NSView = picker;
+            let host = self.host_view();
+            let frame = css_rect_to_view_frame(rect, host.bounds(), host.isFlipped());
+            view.setFrame(frame);
+            // The list anchors to the picker, which stays invisible: the
+            // player's button is the only one on screen.
+            view.setAlphaValue(0.0);
+            picker.setHidden(false);
+            match inner_button(view) {
+                Some(button) => {
+                    // SAFETY: `performClick:` is NSControl API; `button` is
+                    // an NSButton in the live picker, on the main thread.
+                    unsafe {
+                        let _: () =
+                            msg_send![&*button, performClick: std::ptr::null::<AnyObject>()];
+                    }
+                    true
+                }
+                None => {
+                    tracing::warn!(
+                        tree = %describe_views(view),
+                        "AirPlay picker has no inner button; showing it instead"
+                    );
+                    view.setAlphaValue(1.0);
+                    false
                 }
             }
+        }
+
+        fn close_picker(&self) {
+            hide_picker(self.picker());
         }
 
         fn snapshot(&self) -> AirPlayStatus {
@@ -259,6 +284,37 @@ mod imp {
     /// Convert a CSS-pixel rect (window-relative, y-down from the top-left) into
     /// an NSView frame in the host view's coordinate space. When the host view
     /// is flipped (WKWebView is), CSS y maps directly; otherwise invert.
+    fn hide_picker(picker: &AVRoutePickerView) {
+        picker.setHidden(true);
+        let view: &NSView = picker;
+        view.setAlphaValue(0.0);
+    }
+
+    /// The picker's button (an `NSButton` somewhere among its subviews).
+    fn inner_button(view: &NSView) -> Option<Retained<NSView>> {
+        let class = AnyClass::get(c"NSButton")?;
+        for sub in view.subviews().iter() {
+            if sub.isKindOfClass(class) {
+                return Some(sub);
+            }
+            if let Some(found) = inner_button(&sub) {
+                return Some(found);
+            }
+        }
+        None
+    }
+
+    /// Class names of a view tree, for the log when the button is missing.
+    fn describe_views(view: &NSView) -> String {
+        let children: Vec<String> = view.subviews().iter().map(|s| describe_views(&s)).collect();
+        let name = view.class().name().to_string_lossy().into_owned();
+        if children.is_empty() {
+            name
+        } else {
+            format!("{name}[{}]", children.join(", "))
+        }
+    }
+
     fn css_rect_to_view_frame(rect: VideoRect, parent: NSRect, flipped: bool) -> NSRect {
         let origin_y = if flipped {
             rect.y
@@ -292,7 +348,8 @@ mod imp {
 
         unsafe impl AVRoutePickerViewDelegate for RoutePickerDelegate {
             #[unsafe(method(routePickerViewDidEndPresentingRoutes:))]
-            fn did_end_presenting_routes(&self, _picker: &AVRoutePickerView) {
+            fn did_end_presenting_routes(&self, picker: &AVRoutePickerView) {
+                hide_picker(picker);
                 let _ = self.ivars().app.emit("airplay:picker-closed", ());
             }
         }
@@ -450,8 +507,19 @@ mod imp {
         });
     }
 
-    pub fn set_picker_rect(engine: &Arc<AirPlayEngine>, app: &AppHandle, rect: Option<VideoRect>) {
-        with_main(engine, app, move |inner| inner.set_picker_rect(rect));
+    /// Open the AirPlay list from the button at `rect`; `airplay:picker-
+    /// unavailable` tells the player when it needs a direct click instead.
+    pub fn open_picker(engine: &Arc<AirPlayEngine>, app: &AppHandle, rect: VideoRect) {
+        let app2 = app.clone();
+        with_main(engine, app, move |inner| {
+            if !inner.open_picker(rect) {
+                let _ = app2.emit("airplay:picker-unavailable", ());
+            }
+        });
+    }
+
+    pub fn close_picker(engine: &Arc<AirPlayEngine>, app: &AppHandle) {
+        with_main(engine, app, |inner| inner.close_picker());
     }
 
     pub fn engage(engine: &Arc<AirPlayEngine>, app: &AppHandle, url: String, position_sec: f64) {
@@ -496,13 +564,18 @@ use std::sync::Arc;
 pub use imp::install_picker;
 
 impl AirPlayEngine {
-    pub fn set_picker_rect(
+    pub fn open_picker(
         self: &Arc<Self>,
         _app: &tauri::AppHandle,
-        _rect: Option<nova_mpv_player::VideoRect>,
+        _rect: nova_mpv_player::VideoRect,
     ) {
         #[cfg(target_os = "macos")]
-        imp::set_picker_rect(self, _app, _rect);
+        imp::open_picker(self, _app, _rect);
+    }
+
+    pub fn close_picker(self: &Arc<Self>, _app: &tauri::AppHandle) {
+        #[cfg(target_os = "macos")]
+        imp::close_picker(self, _app);
     }
 
     pub fn engage(self: &Arc<Self>, _app: &tauri::AppHandle, _url: String, _position_sec: f64) {

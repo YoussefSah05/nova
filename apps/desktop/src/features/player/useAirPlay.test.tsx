@@ -42,8 +42,6 @@ function setup(
         profileId: "fixture",
         mediaKind: props.mediaKind,
         mediaId: props.mediaId,
-        layoutKey: "normal",
-        controlsVisible: true,
         getPosition: () => 120,
         getPlaying: () => true,
         onEngage,
@@ -69,7 +67,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
-  vi.mocked(invoke).mockReset();
+  vi.mocked(invoke).mockClear();
 });
 
 describe("AirPlay lifetime", () => {

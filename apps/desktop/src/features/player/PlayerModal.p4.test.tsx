@@ -463,19 +463,19 @@ describe("control panels in the full player", () => {
 });
 
 describe("layout zones in the full player", () => {
-  it("puts AirPlay in the top bar and re-measures it when the companion opens", async () => {
+  it("puts AirPlay in the top bar and opens the system list from it", async () => {
     render(player(episode));
     const close = await screen.findByRole("button", { name: "Close player" });
-    const airplay = screen.getByLabelText("AirPlay");
+    const airplay = screen.getByRole("button", { name: "AirPlay" });
     expect(close.parentElement).toContainElement(airplay);
     const bar = screen.getByRole("button", { name: "Settings" }).closest("[data-controls]");
     expect(bar).not.toContainElement(airplay);
 
-    const measures = () =>
-      invoke.mock.calls.filter(([cmd]) => cmd === "airplay_set_picker_rect").length;
-    const before = measures();
-    fireEvent.click(screen.getByRole("button", { name: "Nova companion" }));
-    await waitFor(() => expect(measures()).toBeGreaterThan(before));
+    fireEvent.click(airplay);
+    expect(invoke).toHaveBeenCalledWith(
+      "airplay_open_picker",
+      expect.objectContaining({ rect: expect.objectContaining({ width: expect.any(Number) }) })
+    );
   });
 
   it("offers Episodes for series, which toggles the episode browser", async () => {
@@ -525,16 +525,5 @@ describe("layout zones in the full player", () => {
     await screen.findByRole("dialog", { name: "Guide" });
     expect(region.style.getPropertyValue("--player-bottom-inset")).toBe("0px");
     height.mockRestore();
-  });
-
-  it("hides the AirPlay picker under the shortcut sheet", async () => {
-    render(player(episode));
-    await screen.findByRole("button", { name: "Settings" });
-    fireEvent.keyDown(document.body, { key: "?", shiftKey: true });
-    expect(screen.getByText("Show these shortcuts")).toBeInTheDocument();
-    await waitFor(() => {
-      const rects = invoke.mock.calls.filter(([cmd]) => cmd === "airplay_set_picker_rect");
-      expect(rects.at(-1)).toEqual(["airplay_set_picker_rect", { rect: null }]);
-    });
   });
 });

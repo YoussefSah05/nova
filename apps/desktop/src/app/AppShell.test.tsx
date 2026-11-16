@@ -395,7 +395,8 @@ function setupInvoke(
         return Promise.reject(new Error("no stream in tests"));
       case "mpv_open_stream":
         return Promise.reject(new Error("no stream in tests"));
-      case "airplay_set_picker_rect":
+      case "airplay_open_picker":
+      case "airplay_close_picker":
       case "airplay_disengage":
       case "mpv_request_redraw":
       case "mpv_set_video_rect":

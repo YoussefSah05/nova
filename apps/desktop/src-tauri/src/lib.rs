@@ -326,7 +326,8 @@ pub fn run() {
             commands::settings::clear_artwork_cache,
             commands::settings::get_app_info,
             // Phase 5 — AirPlay (parallel AVPlayer route)
-            commands::playback::airplay_set_picker_rect,
+            commands::playback::airplay_open_picker,
+            commands::playback::airplay_close_picker,
             commands::playback::airplay_engage,
             commands::playback::airplay_disengage,
             commands::playback::airplay_toggle_pause,

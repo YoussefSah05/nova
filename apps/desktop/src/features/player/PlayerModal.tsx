@@ -512,12 +512,6 @@ export function PlayerModal({
     profileId,
     mediaKind: media.kind,
     mediaId: media.id,
-    // The companion narrows the video, which moves the top-right button.
-    layoutKey: `${isFullscreen}:${cinema}:${companionOpen}`,
-    // The shortcut sheet and the error screen cover the top bar: the native
-    // picker would float over them.
-    // Hidden while casting: one remote device at a time.
-    controlsVisible: controlsVisible && !helpOpen && !error && cast.phase === "idle",
     getPosition: () => clock.get().positionSec,
     getPlaying: () => playingRef.current,
     onEngage: pauseLocal,
@@ -2184,7 +2178,7 @@ export function PlayerModal({
             </div>
             {USE_MPV_ENGINE && !airplay.engaged && <CastButton cast={cast} />}
             {USE_MPV_ENGINE && cast.phase === "idle" && (
-              <AirPlayButton slotRef={airplay.buttonRef} />
+              <AirPlayButton engaged={airplay.engaged} onOpen={airplay.openPicker} />
             )}
             <button
               ref={companionTriggerRef}

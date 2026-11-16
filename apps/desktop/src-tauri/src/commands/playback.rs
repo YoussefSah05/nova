@@ -502,15 +502,26 @@ pub struct AirPlayEngageResult {
     pub proxy_token: String,
 }
 
-/// Position (or hide, with `None`) the native AirPlay route-picker overlay so
-/// it sits over the HTML AirPlay button. Coordinates are CSS px, window-relative.
+/// Open the system AirPlay list from the player's AirPlay button at `rect`
+/// (CSS px, window-relative).
 #[tauri::command]
-pub async fn airplay_set_picker_rect(
-    rect: Option<nova_mpv_player::VideoRect>,
+pub async fn airplay_open_picker(
+    rect: nova_mpv_player::VideoRect,
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<(), ApiError> {
-    state.airplay.set_picker_rect(&app, rect);
+    state.airplay.open_picker(&app, rect);
+    Ok(())
+}
+
+/// Hide the AirPlay picker (only shown on its own when it couldn't be
+/// opened from code).
+#[tauri::command]
+pub async fn airplay_close_picker(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<(), ApiError> {
+    state.airplay.close_picker(&app);
     Ok(())
 }
 

@@ -1,28 +1,40 @@
-//! AirPlay UI components: the control-bar button slot the native route picker
-//! overlays, and the "Playing on AirPlay" placeholder shown while engaged.
-//! The handoff logic lives in `useAirPlay`.
+//! AirPlay UI components: the top-bar AirPlay button (it opens the system
+//! AirPlay list) and the "Playing on AirPlay" placeholder shown while
+//! engaged. The handoff logic lives in `useAirPlay`.
 
 import { useCallback } from "react";
+
+import { cn } from "@/lib/utils";
 import { invoke } from "@tauri-apps/api/core";
 import { Airplay } from "lucide-react";
 
 import { RemotePlaybackScreen } from "./RemotePlayback";
 import type { AirPlayStatus } from "./useAirPlay";
 
-/// Control-bar slot the native `AVRoutePickerView` overlays. We render a faint
-/// AirPlay glyph as a visual anchor; the native picker sits on top and handles
-/// the actual click + system route sheet.
-export function AirPlayButton({ slotRef }: { slotRef: React.RefObject<HTMLDivElement | null> }) {
+/// Top-bar AirPlay button: opens the system list of AirPlay devices.
+export function AirPlayButton({
+  engaged,
+  onOpen,
+}: {
+  engaged: boolean;
+  onOpen: (button: HTMLElement) => void;
+}) {
+  const label = engaged ? "Playing on AirPlay" : "AirPlay";
   return (
-    <div
-      ref={slotRef}
+    <button
+      type="button"
       data-controls
-      aria-label="AirPlay"
-      title="AirPlay"
-      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white/85"
+      aria-label={label}
+      title={label}
+      aria-haspopup="dialog"
+      onClick={(e) => onOpen(e.currentTarget)}
+      className={cn(
+        "flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-colors hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        engaged ? "text-primary" : "text-white/85"
+      )}
     >
-      <Airplay className="h-5 w-5" />
-    </div>
+      <Airplay className="h-5 w-5" strokeWidth={engaged ? 2.5 : 2} />
+    </button>
   );
 }
 

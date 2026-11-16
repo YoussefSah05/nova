@@ -430,3 +430,34 @@ Not established from documentation:
   no longer stutters.
 - **Still open:** watch progress isn't written during AirPlay (Cast writes it), and AirPlay
   errors aren't shown.
+
+## AirPlay button — 2026-11-16
+
+- **Problem:** the AirPlay icon showed twice and showed through other menus.
+  - Apple's native picker button (`AVRoutePickerView`) was laid over Nova's HTML icon, and the
+    two never lined up exactly.
+  - A native view always draws above the web page, so the native button floated over any panel
+    that opened on top of it.
+- **What Apple's documentation says** ([AVRoutePickerView]):
+  - it is the only supported AirPlay picker;
+  - it has no method to open its list from code;
+  - on macOS it offers per-state button colours, a border flag and a delegate that reports when
+    the list opens and closes.
+- **Fix:**
+  - the player's AirPlay button is a normal button, styled like the Cast button, and it turns
+    amber while AirPlay plays;
+  - clicking it places the native picker over the button with `alphaValue` 0 and calls
+    `performClick:` on the picker's inner `NSButton`. The list anchors to the button;
+  - when the list closes, the delegate hides the picker again;
+  - the native view is never on screen otherwise, so the icon shows once and doesn't leak into
+    menus;
+  - this replaces the old per-layout repositioning: `airplay_set_picker_rect`, the
+    `layoutKey`/`controlsVisible` inputs and their effect are gone.
+- **The undocumented part:** the inner `NSButton` is not public API.
+  - If AppKit changes and no button is found, the picker stays visible over the button for 8 s,
+    so the user can click it directly (`airplay:picker-unavailable`);
+  - the warning log records the view tree when that happens.
+- **On the device:** the Apple TV claimed its LAN link 5 s after AirPlay started
+  (`cast link claimed by its receiver`), so the TV now fetches the stream from the Mac.
+
+[AVRoutePickerView]: https://developer.apple.com/documentation/avkit/avroutepickerview

@@ -16,7 +16,12 @@
 //!   at the AirPlay position (`onDisengage`).
 //! - A new title while on AirPlay (next episode, another channel) plays on
 //!   the same Apple TV.
-//! - Positions the native picker overlay over the control-bar button slot.
+//! - Opens the system AirPlay list from the player's button
+//!   (`airplay_open_picker`). The native picker is never left on screen: a
+//!   native view draws above the page, so it would double the icon and show
+//!   through menus. If it can't be opened from code (`airplay:picker-
+//!   unavailable`), it sits visible over the button for a few seconds for a
+//!   direct click.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -40,10 +45,6 @@ interface UseAirPlayArgs {
   profileId: string;
   mediaKind: "live" | "vod" | "episode";
   mediaId: number;
-  /// Re-key when layout changes (fullscreen / cinema) so the picker overlay
-  /// re-measures its position over the button.
-  layoutKey: string;
-  controlsVisible: boolean;
   /// Read the current mpv position (seconds) at engage time.
   getPosition: () => number;
   /// Read whether mpv is currently playing at engage time.
@@ -59,14 +60,15 @@ type EngageState = "idle" | "attempting" | "engaged";
 /// Time we wait for `status.engaged` after the picker closes before assuming
 /// the user cancelled (or selected a non-AirPlay route) and reverting to mpv.
 const ENGAGE_TIMEOUT_MS = 6_000;
+/// How long the native picker stays clickable when it couldn't be opened
+/// from code.
+export const PICKER_FALLBACK_MS = 8_000;
 
 export function useAirPlay({
   enabled,
   profileId,
   mediaKind,
   mediaId,
-  layoutKey,
-  controlsVisible,
   getPosition,
   getPlaying,
   onEngage,
@@ -75,7 +77,7 @@ export function useAirPlay({
   const [available, setAvailable] = useState(false);
   const [engaged, setEngaged] = useState(false);
   const [status, setStatus] = useState<AirPlayStatus | null>(null);
-  const buttonRef = useRef<HTMLDivElement | null>(null);
+  const [pickerFallback, setPickerFallback] = useState(false);
 
   // Mutable handoff state kept in refs so the event subscription stays stable.
   const engageRef = useRef<EngageState>("idle");
@@ -204,12 +206,18 @@ export function useAirPlay({
       if (!cancelled) handleStatus(e.payload);
     });
     const pickerUnlisten = listen("airplay:picker-closed", () => {
-      if (!cancelled) void handlePickerClosed();
+      if (cancelled) return;
+      setPickerFallback(false);
+      void handlePickerClosed();
+    });
+    const fallbackUnlisten = listen("airplay:picker-unavailable", () => {
+      if (!cancelled) setPickerFallback(true);
     });
     return () => {
       cancelled = true;
       void statusUnlisten.then((f) => f()).catch(() => undefined);
       void pickerUnlisten.then((f) => f()).catch(() => undefined);
+      void fallbackUnlisten.then((f) => f()).catch(() => undefined);
     };
   }, [enabled, handleStatus, handlePickerClosed]);
 
@@ -231,37 +239,33 @@ export function useAirPlay({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [profileId, mediaKind, mediaId, enabled]);
 
-  // Position the native route-picker overlay over the button slot. Hidden while
-  // unavailable, controls are hidden, or already engaged (the overlay has its
-  // own Stop control then).
+  // The visible fallback picker goes away after a while.
   useEffect(() => {
-    if (!enabled) return;
-    // Show/position the native picker whenever the controls are visible (the
-    // system picker itself handles the "no devices" case), not only when a
-    // route is already detected — otherwise the button never appears until a
-    // device happens to be reachable.
-    const visible = controlsVisible && !engaged;
-    const el = buttonRef.current;
-    if (!visible || !el) {
-      void invoke("airplay_set_picker_rect", { rect: null }).catch(() => undefined);
-      return;
-    }
-    const measure = () => {
-      const r = el.getBoundingClientRect();
-      void invoke("airplay_set_picker_rect", {
+    if (!pickerFallback) return;
+    const timer = window.setTimeout(() => {
+      setPickerFallback(false);
+      void invoke("airplay_close_picker").catch(() => undefined);
+    }, PICKER_FALLBACK_MS);
+    return () => window.clearTimeout(timer);
+  }, [pickerFallback]);
+
+  useEffect(() => {
+    return () => {
+      void invoke("airplay_close_picker").catch(() => undefined);
+    };
+  }, []);
+
+  /// Open the system AirPlay list, anchored on `button`.
+  const openPicker = useCallback(
+    (button: HTMLElement) => {
+      if (!enabled) return;
+      const r = button.getBoundingClientRect();
+      void invoke("airplay_open_picker", {
         rect: { x: r.x, y: r.y, width: r.width, height: r.height },
       }).catch(() => undefined);
-    };
-    measure();
-    // Re-measure shortly after layout settles (the control bar animates in).
-    const t = window.setTimeout(measure, 250);
-    window.addEventListener("resize", measure);
-    return () => {
-      window.clearTimeout(t);
-      window.removeEventListener("resize", measure);
-      void invoke("airplay_set_picker_rect", { rect: null }).catch(() => undefined);
-    };
-  }, [enabled, controlsVisible, engaged, layoutKey]);
+    },
+    [enabled]
+  );
 
   // Tear down on unmount so a closed modal doesn't leave AVPlayer running.
   useEffect(() => {
@@ -274,5 +278,5 @@ export function useAirPlay({
     void handBackToMpv(status?.positionSec ?? 0);
   }, [handBackToMpv, status]);
 
-  return { available, engaged, status, buttonRef, stop };
+  return { available, engaged, status, openPicker, stop };
 }
