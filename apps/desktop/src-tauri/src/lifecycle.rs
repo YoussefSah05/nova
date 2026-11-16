@@ -100,6 +100,9 @@ pub async fn release_for_page(state: &AppState, app: Option<&AppHandle>, epoch: 
         if let Some(app) = app {
             state.airplay.disengage(app);
         }
+        if let Some(proxy) = &state.proxy {
+            proxy.close_casts_of(&owned.token).await;
+        }
         state.hls_sessions.release(&owned.token).await;
         released = true;
     }

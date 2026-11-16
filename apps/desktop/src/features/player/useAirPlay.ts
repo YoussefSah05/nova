@@ -7,12 +7,15 @@
 //! of that handoff:
 //!
 //! - Listens for `airplay:status` (engine state) and `airplay:picker-closed`
-//!   (user finished with the system picker). On picker close it calls
-//!   `airplay_engage`; once `status.engaged` confirms the route actually
-//!   activated it pauses mpv (via `onEngage`) and unmutes the external player.
-//!   If the route never activates it aborts and mpv keeps playing.
+//!   (user finished with the system picker). On picker close it pauses mpv
+//!   (`onEngage`) and calls `airplay_engage`, so the Mac never decodes or
+//!   fetches the title twice; once `status.engaged` confirms the route it
+//!   unmutes the external player. If the route never activates (cancelled,
+//!   or the Mac picked), mpv resumes where it was.
 //! - On disconnect (engaged → not engaged) or an explicit Stop it resumes mpv
 //!   at the AirPlay position (`onDisengage`).
+//! - A new title while on AirPlay (next episode, another channel) plays on
+//!   the same Apple TV.
 //! - Positions the native picker overlay over the control-bar button slot.
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -131,10 +134,10 @@ export function useAirPlay({
       prevEngagedRef.current = s.engaged;
 
       if (engageRef.current === "attempting" && s.engaged) {
-        // External route activated — complete the handoff.
+        // External route activated — complete the handoff (mpv is already
+        // paused).
         engageRef.current = "engaged";
         clearAttemptTimer();
-        cbRef.current.onEngage();
         void invoke("airplay_set_mute", { muted: false }).catch(() => undefined);
         setEngaged(true);
         return;
@@ -148,37 +151,50 @@ export function useAirPlay({
     [clearAttemptTimer, handBackToMpv]
   );
 
+  /// Load the current title on AirPlay from `positionSec` (negative: its
+  /// saved position) and wait for the route to take it.
+  const engage = useCallback(
+    async (positionSec: number) => {
+      const generation = ++generationRef.current;
+      engageRef.current = "attempting";
+      clearAttemptTimer();
+      try {
+        const { profileId, mediaKind, mediaId } = mediaRef.current;
+        const res = (await invokeSession("airplay", "airplay_engage", {
+          profileId,
+          mediaKind,
+          mediaId,
+          positionSec,
+        })) as { proxyToken: string };
+        if (generation !== generationRef.current) {
+          // Stopped or replaced meanwhile: release this title only.
+          await invokeSession("airplay", "airplay_disengage", {
+            proxyToken: res.proxyToken,
+          }).catch(() => undefined);
+          return;
+        }
+        proxyTokenRef.current = res.proxyToken;
+        // If the route never activates (user cancelled / picked the Mac),
+        // play locally again.
+        attemptTimerRef.current = window.setTimeout(() => {
+          if (engageRef.current === "attempting") void handBackToMpv(0);
+        }, ENGAGE_TIMEOUT_MS);
+      } catch {
+        if (generation === generationRef.current) await handBackToMpv(0);
+      }
+    },
+    [clearAttemptTimer, handBackToMpv]
+  );
+
   const handlePickerClosed = useCallback(async () => {
     if (!enabled || engageRef.current !== "idle") return;
-    const generation = generationRef.current;
     const position = cbRef.current.getPosition();
-    const wasPlaying = cbRef.current.getPlaying();
-    resumeRef.current = { position, wasPlaying };
-    engageRef.current = "attempting";
-
-    try {
-      const { profileId, mediaKind, mediaId } = mediaRef.current;
-      const res = (await invokeSession("airplay", "airplay_engage", {
-        profileId,
-        mediaKind,
-        mediaId,
-        positionSec: position,
-      })) as { proxyToken: string };
-      if (generation !== generationRef.current) {
-        // Teardown is queued behind this engage; release its newly-known token.
-        await invoke("stop_playback", { token: res.proxyToken }).catch(() => undefined);
-        return;
-      }
-      proxyTokenRef.current = res.proxyToken;
-      // If the route never activates (user cancelled / picked the Mac), revert.
-      clearAttemptTimer();
-      attemptTimerRef.current = window.setTimeout(() => {
-        if (engageRef.current === "attempting") void teardown();
-      }, ENGAGE_TIMEOUT_MS);
-    } catch {
-      if (generation === generationRef.current) await teardown();
-    }
-  }, [enabled, clearAttemptTimer, teardown]);
+    resumeRef.current = { position, wasPlaying: cbRef.current.getPlaying() };
+    // The Mac stops before AirPlay loads the title: one decoder, one
+    // connection to the provider.
+    cbRef.current.onEngage();
+    await engage(position);
+  }, [enabled, engage]);
 
   // Subscribe once; handlers read mutable state from refs.
   useEffect(() => {
@@ -197,10 +213,21 @@ export function useAirPlay({
     };
   }, [enabled, handleStatus, handlePickerClosed]);
 
-  // Drop any AirPlay session when the media changes; the new content plays
-  // locally and the user can re-pick AirPlay for it.
+  // A new title while on AirPlay goes to the same Apple TV (from its saved
+  // position; a channel from live). The screen stays up meanwhile.
+  const firstMediaRef = useRef(true);
   useEffect(() => {
-    if (engageRef.current !== "idle") void teardown();
+    if (firstMediaRef.current) {
+      firstMediaRef.current = false;
+      return;
+    }
+    if (engageRef.current === "idle") return;
+    if (!enabled) {
+      void teardown();
+      return;
+    }
+    resumeRef.current = { position: 0, wasPlaying: true };
+    void engage(mediaKind === "live" ? 0 : -1);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [profileId, mediaKind, mediaId, enabled]);
 

@@ -20,7 +20,6 @@ use nova_storage::{PlaybackRepository, ResumePosition, WatchHistoryRepository};
 use serde::Serialize;
 use tauri::{AppHandle, State};
 
-use crate::airplay::AirPlayStatus;
 use crate::ipc::ApiError;
 use crate::state::AppState;
 
@@ -515,11 +514,13 @@ pub async fn airplay_set_picker_rect(
     Ok(())
 }
 
-/// Begin AirPlay for the given media at `position_sec`. Resolves the upstream
+/// Begin AirPlay for the given media at `position_sec` (negative: the saved
+/// resume position). Replaces what AirPlay was playing. Resolves the upstream
 /// URL, registers a proxy session (so hostile IPTV becomes Apple-TV-friendly
-/// HLS), and hands the proxy URL to the AVFoundation engine. The player starts
-/// muted; the frontend unmutes (and pauses mpv) once `airplay:status.engaged`
-/// confirms the external route activated.
+/// HLS), and hands the AVFoundation engine a cast link on the LAN listener:
+/// the Apple TV fetches the stream itself. The player starts muted; the
+/// frontend unmutes (and pauses mpv) once `airplay:status.engaged` confirms
+/// the external route activated.
 #[tauri::command]
 pub async fn airplay_engage(
     profile_id: String,
@@ -529,6 +530,10 @@ pub async fn airplay_engage(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<AirPlayEngageResult, ApiError> {
+    let proxy = state
+        .proxy
+        .clone()
+        .ok_or_else(|| ApiError::Internal("AirPlay isn't available".into()))?;
     let epoch = state.page_epoch();
     let pool = require_profile_pool(&profile_id, &state).await?;
     let resolved = PlaybackRepository::new(&pool)
@@ -536,6 +541,29 @@ pub async fn airplay_engage(
         .await?;
 
     let is_live = media_kind == "live";
+    let position_sec = if is_live {
+        0.0
+    } else if position_sec >= 0.0 {
+        position_sec
+    } else {
+        WatchHistoryRepository::new(&pool)
+            .resume_position(&media_kind, media_id)
+            .await
+            .ok()
+            .flatten()
+            .filter(|resume| !resume.completed)
+            .map_or(0.0, |resume| resume.position_sec)
+    };
+
+    // One title on AirPlay at a time: a new one releases the old stream
+    // (the Apple TV stays selected and switches to the new item).
+    let previous = state.airplay_activity.lock().await.take();
+    if let Some(previous) = previous {
+        proxy.close_casts_of(&previous.token).await;
+        state.hls_sessions.release(&previous.token).await;
+        state.release_stream_activity(&previous.token).await;
+    }
+
     let info = state
         .hls_sessions
         .register(resolved.upstream_url.clone(), is_live, None)
@@ -546,40 +574,57 @@ pub async fn airplay_engage(
             )))
         })?;
 
-    let url = match info.kind {
-        PlaybackKind::Hls => format!(
-            "http://127.0.0.1:{}/stream/{}/master.m3u8",
-            state.hls_proxy_port, info.token,
-        ),
-        PlaybackKind::File => format!(
-            "http://127.0.0.1:{}/stream/{}/file",
-            state.hls_proxy_port, info.token,
-        ),
+    let link = match proxy.open_cast_first_peer(&info.token).await {
+        Ok(link) => link,
+        Err(e) => {
+            state.hls_sessions.release(&info.token).await;
+            return Err(ApiError::Internal(format!(
+                "Couldn't share the stream on the home network: {e}"
+            )));
+        }
     };
 
     if state.page_epoch() != epoch {
         // Asked for by a page that reloaded meanwhile.
+        proxy.close_casts_of(&info.token).await;
         state.hls_sessions.release(&info.token).await;
         return Err(ApiError::Internal("the page reloaded".into()));
     }
     *state.airplay_activity.lock().await = Some(state.own_playback(info.token.clone(), epoch));
 
-    state.airplay.engage(&app, url, position_sec.max(0.0));
+    state.airplay.engage(&app, link.url, position_sec);
     Ok(AirPlayEngageResult {
         proxy_token: info.token,
     })
 }
 
-/// End AirPlay: clear the AVFoundation item and release the proxy session.
+/// End AirPlay (or release a replaced title): clear the AVFoundation item and release the proxy session.
 #[tauri::command]
 pub async fn airplay_disengage(
     proxy_token: Option<String>,
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<(), ApiError> {
-    state.airplay.disengage(&app);
-    state.airplay_activity.lock().await.take();
+    // A token ends only its own title: a late stop for a replaced one must
+    // not clear what replaced it.
+    let current = {
+        let mut activity = state.airplay_activity.lock().await;
+        let current = match &proxy_token {
+            Some(token) => activity.as_ref().is_none_or(|owned| &owned.token == token),
+            None => true,
+        };
+        if current {
+            activity.take();
+        }
+        current
+    };
+    if current {
+        state.airplay.disengage(&app);
+    }
     if let Some(token) = proxy_token {
+        if let Some(proxy) = &state.proxy {
+            proxy.close_casts_of(&token).await;
+        }
         state.hls_sessions.release(&token).await;
         state.release_stream_activity(&token).await;
     }
@@ -606,16 +651,6 @@ pub async fn airplay_seek_absolute(
 }
 
 #[tauri::command]
-pub async fn airplay_set_volume(
-    volume: f64,
-    app: AppHandle,
-    state: State<'_, AppState>,
-) -> Result<(), ApiError> {
-    state.airplay.set_volume(&app, volume);
-    Ok(())
-}
-
-#[tauri::command]
 pub async fn airplay_set_mute(
     muted: bool,
     app: AppHandle,
@@ -623,14 +658,6 @@ pub async fn airplay_set_mute(
 ) -> Result<(), ApiError> {
     state.airplay.set_muted(&app, muted);
     Ok(())
-}
-
-#[tauri::command]
-pub async fn airplay_status(
-    app: AppHandle,
-    state: State<'_, AppState>,
-) -> Result<AirPlayStatus, ApiError> {
-    Ok(state.airplay.status(&app))
 }
 
 /// Toggle the window's video-surface transparency. Opaque while browsing (so

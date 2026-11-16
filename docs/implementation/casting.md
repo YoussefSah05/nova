@@ -400,3 +400,33 @@ Not established from documentation:
   - captions on the TV (follow-up);
   - player shortcuts still drive local playback under the remote screen, as with AirPlay;
   - stopping a cast during a page reload waits up to 3 s for the TV.
+
+## AirPlay on the LAN route — 2026-11-16
+
+- **Problem found on a device:** AirPlay connected to the Apple TV, but nothing played and the Mac
+  stuttered.
+  - **Why nothing played:** AirPlay handed the TV a `127.0.0.1` URL. With AirPlay video the TV
+    fetches the stream itself, and to the TV that address means itself.
+  - **Why the Mac stuttered:** while AirPlay connected, mpv kept playing and AVFoundation loaded
+    the same title muted beside it. That meant two decoders and two connections to the provider.
+- **AirPlay now uses the cast listener:**
+  - `airplay_engage` hands the TV a cast link on the LAN listener.
+  - macOS doesn't say which Apple TV was picked, so the link belongs to the first device other
+    than this Mac that opens it (`ProxyHandle::open_cast_first_peer`). The Mac's own reads don't
+    count, and any other device gets 403. Claims and refusals are logged.
+  - The link is served from the interface multicast DNS uses.
+- **Hand-off now works like Cast:**
+  - the Mac pauses as soon as AirPlay starts loading, and resumes where it was if no TV takes
+    the title within 6 s;
+  - a new title while on AirPlay goes to the same Apple TV, from its saved position, or from the
+    live edge for a channel. `airplay_engage` releases the title it replaces;
+  - `airplay_disengage` with a token ends only that title, so a late stop doesn't clear the next
+    one.
+- **Removed:** the loopback AirPlay URL and the unused `airplay_status` and `airplay_set_volume`
+  commands, with their engine code.
+- **Tests:** proxy 32 (3 new, for who may use a link), frontend 432 (2 new: pause first, keep the
+  TV across titles), desktop 257.
+- **Not verified on a device yet:** that the Apple TV plays from the LAN link, and that the Mac
+  no longer stutters.
+- **Still open:** watch progress isn't written during AirPlay (Cast writes it), and AirPlay
+  errors aren't shown.

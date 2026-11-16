@@ -8,6 +8,10 @@
 //!   listener answers to cast tokens only, and only from the receiver's
 //!   address. Playback tokens are refused there, as cast tokens are on the
 //!   local listener.
+//! - A receiver Nova can't name (AirPlay: macOS doesn't say which Apple TV
+//!   was picked) gets a link that belongs to the first device that opens
+//!   it. The Mac's own requests don't count: AVFoundation reads the
+//!   playlist itself before handing it to the TV.
 //! - The routes and their guarantees are the local listener's: opaque URLs,
 //!   no provider URL or credential in any response, nothing fetched that the
 //!   session's manifests didn't name.
@@ -54,9 +58,34 @@ pub struct CastLink {
     pub url: String,
 }
 
+/// Who may use a link.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Receiver {
+    Known(IpAddr),
+    /// The first device other than this Mac to open the link.
+    FirstPeer(Option<IpAddr>),
+}
+
+/// Whether `peer` may use a link for `receiver`, claiming a first-peer
+/// link. `own` is the cast listener's address (this Mac).
+fn admit(receiver: &mut Receiver, peer: IpAddr, own: IpAddr) -> bool {
+    let peer = peer.to_canonical();
+    let this_mac = peer.is_loopback() || peer == own.to_canonical();
+    match receiver {
+        Receiver::Known(ip) => ip.to_canonical() == peer,
+        Receiver::FirstPeer(Some(ip)) => *ip == peer || this_mac,
+        Receiver::FirstPeer(slot @ None) => {
+            if !this_mac {
+                *slot = Some(peer);
+            }
+            true
+        }
+    }
+}
+
 struct Link {
     session_token: String,
-    receiver: IpAddr,
+    receiver: Receiver,
     /// Fired when the link closes: ends its responses still streaming.
     closed: CancellationToken,
 }
@@ -80,8 +109,18 @@ impl CastLinks {
         links.get(cast_token).map(|l| l.closed.clone())
     }
 
-    async fn receiver(&self, cast_token: &str) -> Option<IpAddr> {
-        self.links.lock().await.get(cast_token).map(|l| l.receiver)
+    /// `None` for an unknown token, else whether `peer` may use it.
+    async fn admit(&self, cast_token: &str, peer: IpAddr, own: IpAddr) -> Option<bool> {
+        let mut links = self.links.lock().await;
+        let link = links.get_mut(cast_token)?;
+        let unclaimed = link.receiver == Receiver::FirstPeer(None);
+        let admitted = admit(&mut link.receiver, peer, own);
+        if !admitted {
+            tracing::warn!(%peer, "cast link refused another device");
+        } else if unclaimed && link.receiver != Receiver::FirstPeer(None) {
+            tracing::info!(%peer, "cast link claimed by its receiver");
+        }
+        Some(admitted)
     }
 }
 
@@ -126,6 +165,17 @@ impl CastServer {
         self.open_on(session_token, receiver, local).await
     }
 
+    /// A link for `session_token` that belongs to the first device on the
+    /// home network to open it, served from the LAN address.
+    pub(crate) async fn open_for_first_peer(
+        &self,
+        session_token: &str,
+    ) -> Result<CastLink, CastError> {
+        let local = lan_ip().await?;
+        self.open_link(session_token, Receiver::FirstPeer(None), local)
+            .await
+    }
+
     /// [`Self::open`] with the local address already chosen.
     pub(crate) async fn open_on(
         &self,
@@ -134,6 +184,16 @@ impl CastServer {
         local: IpAddr,
     ) -> Result<CastLink, CastError> {
         check_receiver(receiver)?;
+        self.open_link(session_token, Receiver::Known(receiver), local)
+            .await
+    }
+
+    async fn open_link(
+        &self,
+        session_token: &str,
+        receiver: Receiver,
+        local: IpAddr,
+    ) -> Result<CastLink, CastError> {
         if local.is_unspecified() || local.is_multicast() {
             return Err(CastError::BadInterface(local));
         }
@@ -255,7 +315,10 @@ impl CastServer {
             .route("/stream/{token}/file", get(routes::stream_file))
             .route("/stream/{token}/local/{file}", get(routes::stream_local))
             .route_layer(middleware::from_fn_with_state(
-                self.links.clone(),
+                Gate {
+                    links: self.links.clone(),
+                    own: ip,
+                },
                 only_the_receiver,
             ))
             .with_state(state);
@@ -288,9 +351,15 @@ fn shut(listener: &mut Option<Listener>) {
     }
 }
 
+#[derive(Clone)]
+struct Gate {
+    links: CastLinks,
+    own: IpAddr,
+}
+
 /// 404 for a token that isn't a cast link, 403 for anyone but its receiver.
 async fn only_the_receiver(
-    State(links): State<CastLinks>,
+    State(gate): State<Gate>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     Path(params): Path<HashMap<String, String>>,
     request: Request,
@@ -299,12 +368,10 @@ async fn only_the_receiver(
     let Some(token) = params.get("token") else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    match links.receiver(token).await {
+    match gate.links.admit(token, peer.ip(), gate.own).await {
         None => (StatusCode::NOT_FOUND, "unknown session").into_response(),
-        Some(receiver) if receiver.to_canonical() != peer.ip().to_canonical() => {
-            (StatusCode::FORBIDDEN, "not this link's receiver").into_response()
-        }
-        Some(_) => next.run(request).await,
+        Some(false) => (StatusCode::FORBIDDEN, "not this link's receiver").into_response(),
+        Some(true) => next.run(request).await,
     }
 }
 
@@ -339,6 +406,56 @@ async fn local_ip_towards(receiver: IpAddr) -> Result<IpAddr, CastError> {
     Ok(socket.local_addr().map_err(CastError::NoRoute)?.ip())
 }
 
+/// This Mac's address on the home network: the interface multicast DNS
+/// uses, which is the one TVs are found on.
+async fn lan_ip() -> Result<IpAddr, CastError> {
+    let local = local_ip_towards(IpAddr::V4(Ipv4Addr::new(224, 0, 0, 251))).await?;
+    if local.is_loopback() || local.is_unspecified() {
+        return Err(CastError::BadInterface(local));
+    }
+    Ok(local)
+}
+
 fn origin(ip: IpAddr, port: u16) -> String {
     format!("http://{}", SocketAddr::new(ip, port))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MAC: IpAddr = IpAddr::V4(Ipv4Addr::new(192, 168, 1, 10));
+    const TV: IpAddr = IpAddr::V4(Ipv4Addr::new(192, 168, 1, 20));
+    const PHONE: IpAddr = IpAddr::V4(Ipv4Addr::new(192, 168, 1, 30));
+
+    #[test]
+    fn a_known_receiver_link_admits_only_that_receiver() {
+        let mut receiver = Receiver::Known(TV);
+        assert!(admit(&mut receiver, TV, MAC));
+        assert!(!admit(&mut receiver, PHONE, MAC));
+        assert!(!admit(&mut receiver, MAC, MAC));
+    }
+
+    #[test]
+    fn a_first_peer_link_belongs_to_the_first_other_device() {
+        let mut receiver = Receiver::FirstPeer(None);
+        // The Mac reading its own link doesn't claim it.
+        assert!(admit(&mut receiver, MAC, MAC));
+        assert!(admit(&mut receiver, IpAddr::V4(Ipv4Addr::LOCALHOST), MAC));
+        assert_eq!(receiver, Receiver::FirstPeer(None));
+
+        assert!(admit(&mut receiver, TV, MAC));
+        assert_eq!(receiver, Receiver::FirstPeer(Some(TV)));
+        assert!(admit(&mut receiver, TV, MAC));
+        assert!(!admit(&mut receiver, PHONE, MAC));
+        assert!(admit(&mut receiver, MAC, MAC));
+    }
+
+    #[test]
+    fn a_mapped_ipv4_peer_is_the_same_device() {
+        let mut receiver = Receiver::FirstPeer(None);
+        let mapped = IpAddr::V6(Ipv4Addr::new(192, 168, 1, 20).to_ipv6_mapped());
+        assert!(admit(&mut receiver, mapped, MAC));
+        assert!(admit(&mut receiver, TV, MAC));
+    }
 }

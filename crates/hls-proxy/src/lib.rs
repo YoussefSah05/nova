@@ -85,6 +85,13 @@ impl ProxyHandle {
         self.cast.open(session_token, receiver).await
     }
 
+    /// Hand the session `session_token` to a receiver Nova can't name
+    /// (AirPlay): the link belongs to the first device on the home network
+    /// that opens it.
+    pub async fn open_cast_first_peer(&self, session_token: &str) -> Result<CastLink, CastError> {
+        self.cast.open_for_first_peer(session_token).await
+    }
+
     /// Drop a cast link; the last one closes the cast listener.
     pub async fn close_cast(&self, cast_token: &str) {
         self.cast.close(cast_token).await;

@@ -8,6 +8,21 @@
 
 ## Bootstrap reconciliation — 2026-09-28
 
+### AirPlay on the LAN route — 2026-11-16
+
+Details: [`implementation/casting.md`](implementation/casting.md).
+
+- **Fix:** AirPlay hands the Apple TV a link on the proxy's LAN listener; it used to hand it a
+  loopback URL, so nothing played on the TV. The link belongs to the first device other than
+  this Mac that opens it.
+- **Hand-off:**
+  - the Mac pauses before AirPlay loads, so there is one decoder and one provider connection;
+  - a new title stays on the same Apple TV.
+- **Removed:** the loopback AirPlay URL and the unused `airplay_status` and
+  `airplay_set_volume` commands.
+- **Not verified on a device yet.**
+- **Open:** AirPlay progress writing and error display.
+
 ### Google Cast in the player (casting C2b) — 2026-11-16
 
 Contract and results: [`implementation/casting.md`](implementation/casting.md).

@@ -8,9 +8,10 @@
 //! selected.
 //!
 //! Key points:
-//! - The Apple TV (not libmpv) decodes, so the stream must be AVFoundation-
-//!   friendly HLS. We feed `AVPlayer` the local proxy URL produced by
-//!   `resolve_stream` (`crates/hls-proxy` already remuxes hostile IPTV).
+//! - The Apple TV (not libmpv) decodes and fetches the stream itself, so
+//!   `AVPlayer` gets a cast link on the proxy's LAN listener (a loopback URL
+//!   means nothing to the TV). The link belongs to the first device that
+//!   opens it, since macOS doesn't say which Apple TV was picked.
 //! - `AVRoutePickerView` is the only Apple-sanctioned route picker. It is bound
 //!   to our `AVPlayer` via `setPlayer:` and embedded as a native NSView overlay
 //!   over the HTML AirPlay button (positioned from a CSS rect).
@@ -178,14 +179,6 @@ mod imp {
             unsafe {
                 self.player()
                     .seekToTime(CMTime::with_seconds(position_sec.max(0.0), TIMESCALE));
-            }
-        }
-
-        fn set_volume(&self, volume: f64) {
-            // SAFETY: main-thread setter; AVPlayer volume is 0.0..=1.0.
-            unsafe {
-                self.player()
-                    .setVolume(volume.clamp(0.0, 1.0) as core::ffi::c_float);
             }
         }
 
@@ -481,33 +474,8 @@ mod imp {
         with_main(engine, app, move |inner| inner.seek_absolute(position_sec));
     }
 
-    pub fn set_volume(engine: &Arc<AirPlayEngine>, app: &AppHandle, volume: f64) {
-        with_main(engine, app, move |inner| inner.set_volume(volume));
-    }
-
     pub fn set_muted(engine: &Arc<AirPlayEngine>, app: &AppHandle, muted: bool) {
         with_main(engine, app, move |inner| inner.set_muted(muted));
-    }
-
-    /// Read a status snapshot synchronously (blocks briefly on the main thread).
-    /// Used by the `airplay_status` command; control paths use the poll loop.
-    pub fn status_blocking(engine: &Arc<AirPlayEngine>, app: &AppHandle) -> AirPlayStatus {
-        let (tx, rx) = std::sync::mpsc::channel();
-        let engine = engine.clone();
-        let dispatched = app.run_on_main_thread(move || {
-            let status = engine
-                .inner
-                .lock()
-                .ok()
-                .and_then(|g| g.as_ref().map(|inner| inner.snapshot()))
-                .unwrap_or_default();
-            let _ = tx.send(status);
-        });
-        if dispatched.is_err() {
-            return AirPlayStatus::default();
-        }
-        rx.recv_timeout(Duration::from_millis(500))
-            .unwrap_or_default()
     }
 
     /// Whether an AirPlay engine was installed (always true on macOS once
@@ -520,7 +488,7 @@ mod imp {
 // -- Cross-platform façade ---------------------------------------------------
 //
 // Commands call these regardless of platform. On macOS they forward to `imp`;
-// elsewhere they are no-ops and `status_blocking` reports an unavailable engine.
+// elsewhere they are no-ops.
 
 use std::sync::Arc;
 
@@ -557,25 +525,9 @@ impl AirPlayEngine {
         imp::seek_absolute(self, _app, _position_sec);
     }
 
-    pub fn set_volume(self: &Arc<Self>, _app: &tauri::AppHandle, _volume: f64) {
-        #[cfg(target_os = "macos")]
-        imp::set_volume(self, _app, _volume);
-    }
-
     pub fn set_muted(self: &Arc<Self>, _app: &tauri::AppHandle, _muted: bool) {
         #[cfg(target_os = "macos")]
         imp::set_muted(self, _app, _muted);
-    }
-
-    pub fn status(self: &Arc<Self>, _app: &tauri::AppHandle) -> AirPlayStatus {
-        #[cfg(target_os = "macos")]
-        {
-            imp::status_blocking(self, _app)
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            AirPlayStatus::default()
-        }
     }
 
     pub fn is_installed(self: &Arc<Self>) -> bool {

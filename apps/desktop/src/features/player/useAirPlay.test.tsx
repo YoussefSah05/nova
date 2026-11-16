@@ -1,19 +1,79 @@
 import { act, renderHook } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { useAirPlay } from "./useAirPlay";
+import { useAirPlay, type AirPlayStatus } from "./useAirPlay";
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn() }));
 
+const handlers = new Map<string, (payload: unknown) => void>();
+
+function emit(event: string, payload?: unknown) {
+  handlers.get(event)?.(payload);
+}
+
+function status(overrides: Partial<AirPlayStatus> = {}): AirPlayStatus {
+  return {
+    available: true,
+    engaged: false,
+    active: true,
+    positionSec: 0,
+    durationSec: null,
+    paused: false,
+    volume: 1,
+    muted: true,
+    error: null,
+    ...overrides,
+  };
+}
+
+function setup(
+  media: { mediaKind: "live" | "vod" | "episode"; mediaId: number } = {
+    mediaKind: "vod",
+    mediaId: 1,
+  }
+) {
+  const onEngage = vi.fn();
+  const onDisengage = vi.fn();
+  const hook = renderHook(
+    (props: { mediaKind: "live" | "vod" | "episode"; mediaId: number }) =>
+      useAirPlay({
+        enabled: true,
+        profileId: "fixture",
+        mediaKind: props.mediaKind,
+        mediaId: props.mediaId,
+        layoutKey: "normal",
+        controlsVisible: true,
+        getPosition: () => 120,
+        getPlaying: () => true,
+        onEngage,
+        onDisengage,
+      }),
+    { initialProps: media }
+  );
+  return { ...hook, onEngage, onDisengage };
+}
+
+beforeEach(() => {
+  handlers.clear();
+  vi.mocked(listen).mockImplementation(async (event, handler) => {
+    handlers.set(event, (payload) => handler({ event, id: 1, payload }));
+    return () => {};
+  });
+  vi.mocked(invoke).mockImplementation((command) =>
+    command === "airplay_engage"
+      ? Promise.resolve({ proxyToken: "air-fixture-session" })
+      : Promise.resolve(undefined)
+  );
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.mocked(invoke).mockReset();
+});
+
 describe("AirPlay lifetime", () => {
   it("releases a handoff that finishes after the player closes", async () => {
-    let picker!: () => void;
-    vi.mocked(listen).mockImplementation(async (event, handler) => {
-      if (event === "airplay:picker-closed")
-        picker = () => handler({ event, id: 1, payload: undefined });
-      return () => {};
-    });
     let finish!: (result: { proxyToken: string }) => void;
     vi.mocked(invoke).mockImplementation((command) =>
       command === "airplay_engage"
@@ -22,30 +82,64 @@ describe("AirPlay lifetime", () => {
           })
         : Promise.resolve()
     );
-    const onEngage = vi.fn();
-    const { unmount } = renderHook(() =>
-      useAirPlay({
-        enabled: true,
-        profileId: "fixture",
-        mediaKind: "vod",
-        mediaId: 1,
-        layoutKey: "normal",
-        controlsVisible: true,
-        getPosition: () => 0,
-        getPlaying: () => true,
-        onEngage,
-        onDisengage: vi.fn(),
-      })
-    );
+    const { unmount } = setup();
     await act(async () => {});
     await act(async () => {
-      picker();
+      emit("airplay:picker-closed");
     });
     unmount();
     await act(async () => {
       finish({ proxyToken: "late-fixture-session" });
     });
-    expect(invoke).toHaveBeenCalledWith("stop_playback", { token: "late-fixture-session" });
-    expect(onEngage).not.toHaveBeenCalled();
+    expect(invoke).toHaveBeenCalledWith("airplay_disengage", {
+      proxyToken: "late-fixture-session",
+    });
+  });
+
+  it("pauses the Mac before AirPlay loads the title, and resumes if no TV takes it", async () => {
+    vi.useFakeTimers();
+    const { onEngage, onDisengage } = setup();
+    await act(async () => {});
+    await act(async () => {
+      emit("airplay:picker-closed");
+    });
+    expect(onEngage).toHaveBeenCalledTimes(1);
+    expect(invoke).toHaveBeenCalledWith("airplay_engage", {
+      profileId: "fixture",
+      mediaKind: "vod",
+      mediaId: 1,
+      positionSec: 120,
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(6_000);
+    });
+    expect(onDisengage).toHaveBeenCalledWith(120, true);
+    expect(invoke).toHaveBeenCalledWith("airplay_disengage", {
+      proxyToken: "air-fixture-session",
+    });
+  });
+
+  it("keeps the Apple TV when the title changes", async () => {
+    const { result, rerender, onDisengage } = setup();
+    await act(async () => {});
+    await act(async () => {
+      emit("airplay:picker-closed");
+    });
+    await act(async () => {
+      emit("airplay:status", status({ engaged: true, positionSec: 125 }));
+    });
+    expect(result.current.engaged).toBe(true);
+
+    await act(async () => {
+      rerender({ mediaKind: "episode", mediaId: 2 });
+    });
+    expect(invoke).toHaveBeenCalledWith("airplay_engage", {
+      profileId: "fixture",
+      mediaKind: "episode",
+      mediaId: 2,
+      positionSec: -1,
+    });
+    expect(result.current.engaged).toBe(true);
+    expect(onDisengage).not.toHaveBeenCalled();
   });
 });
