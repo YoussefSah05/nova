@@ -104,6 +104,29 @@ pub async fn release_for_page(state: &AppState, app: Option<&AppHandle>, epoch: 
         released = true;
     }
 
+    let stale_cast = {
+        let mut cast = state.cast_activity.lock().await;
+        if cast.as_ref().is_some_and(|owned| owned.epoch < epoch) {
+            cast.take()
+        } else {
+            None
+        }
+    };
+    if let Some(owned) = stale_cast {
+        match state.casting.take_if(&owned.token).await {
+            Some(active) => crate::commands::cast::end_cast(state, active).await,
+            None => {
+                if let Some(proxy) = &state.proxy {
+                    proxy.close_casts_of(&owned.token).await;
+                }
+                state.hls_sessions.release(&owned.token).await;
+            }
+        }
+        released = true;
+    }
+    // Device discovery served the old page's Cast button.
+    state.casting.stop_discovery().await;
+
     // Captions only run for a player: stop them with the old page's player.
     if released {
         state.ai_jobs.stop();
@@ -121,6 +144,9 @@ pub async fn release_for_exit(state: &AppState) {
     finish_native(state, None).await;
     state.mpv_activity.lock().await.take();
     state.airplay_activity.lock().await.take();
+    state.cast_activity.lock().await.take();
+    // Dropping the cast closes its connection; the TV notices on its own.
+    drop(state.casting.take().await);
     state.stream_activity.lock().await.clear();
     state.hls_sessions.release_all().await;
     state.ai_jobs.stop();

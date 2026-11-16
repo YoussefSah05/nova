@@ -282,3 +282,121 @@ Not established from documentation:
   - discovery picked an arbitrary address.
   Also done: replies are matched only to this sender, the app is recorded before connecting to
   it, empty languages and unknown active tracks are left out, and invalid volumes are refused.
+
+## C2b contract — Cast in the app
+
+**Backend** (`src-tauri/src/cast_session.rs`, `commands/cast.rs`):
+- The app keeps the proxy handle in its state (it used to be leaked), so commands can open cast
+  links.
+- **Discovery:** `cast_discovery(active)` starts or stops browsing, and `cast:devices` sends the
+  device list (id, name, model) whenever it changes. `cast_devices` returns the current list.
+- **`cast_engage(profile, media, device, position, title, subtitle)`:**
+  - resolve the stream and register a proxy session;
+  - an HEVC source on a device not known to decode HEVC is registered again as an H.264
+    transcode;
+  - open a cast link for the device's address, connect, launch the Default Media Receiver, and
+    LOAD (`fmp4` for Nova's remux and transcode; live or buffered; start position for buffered
+    media). A negative position means "the saved resume position";
+  - any failure undoes every step and returns a readable error;
+  - only one cast at a time; a new engage replaces the old one;
+  - the cast is owned by the page epoch like AirPlay, so a reload or quit releases it.
+- **`cast:status`:** device name, whether it's connected, state (loading, playing, paused,
+  buffering, idle), position, duration, volume, mute, finished, and an error.
+  - The position is refreshed every second while connected.
+  - Losing the device or the app ending reports not connected, with the reason.
+- **Progress:** watch progress is written about every 10 s while a buffered title plays on the
+  TV, and as completed when the receiver reports it finished. It goes through the same
+  repository as local playback.
+- **Controls:** `cast_toggle_pause`, `cast_seek_absolute`, `cast_set_volume`, `cast_set_mute`,
+  `cast_status`.
+- **`cast_disengage(token)`:** quit the receiver app (bounded wait), disconnect, close the cast
+  links, and release the session.
+
+**Player** (`useCast`, `Cast.tsx`):
+- **Button:** a Cast button in the top bar beside AirPlay. It shows idle, connecting and
+  connected.
+  - It is always visible. Discovery starts on its first click, so macOS's local-network prompt
+    appears in context (Apple's guidance) instead of on every first player open. Google's
+    checklist shows the button only when devices exist; that can't be known before discovery
+    runs, so this departs from it on purpose.
+- **Device list:**
+  - names and models, and a searching state;
+  - after 8 s with nothing found, a hint about Wi-Fi and the Local Network setting;
+  - when connected, "Playing on …" and "Stop casting".
+- **Hand-off as with AirPlay:**
+  - local playback pauses once the TV plays;
+  - stopping or losing the TV resumes locally at the TV's position;
+  - the player shows a "Playing on {device}" screen with play/pause, ±10 s and progress. The
+    AirPlay screen and this one become one remote-playback screen.
+- **Changing media while casting** (next episode, another channel) loads the new item on the
+  same TV.
+- **AirPlay and Cast exclude each other:** each button is hidden while the other is connected.
+- **Tests:** the hook's hand-off (engage → pause local, stop or lost → resume at the TV
+  position, media change → re-engage), the device list states, and the backend's choice of
+  route and LOAD for HLS, remux and file sessions.
+- **Non-goals for C2b:**
+  - captions on the TV (a follow-up: serve the live caption cues as WebVTT from the proxy);
+  - a volume slider (the TV remote works);
+  - keyboard shortcuts driving the TV.
+
+## C2b results — 2026-11-16
+
+- **Backend:**
+  - `cast_session.rs` holds discovery, the cast that is playing, the status relay, the
+    once-a-second position poll, and the progress writer;
+  - `commands/cast.rs` holds `cast_discovery`, `cast_devices`, `cast_engage`, `cast_disengage`,
+    the controls and `cast_status`;
+  - the proxy handle now lives in the app state, and a page reload or quit releases the cast and
+    stops discovery.
+- **HEVC:**
+  - the proxy's quick probe often can't name the codec for common provider URLs, so the player
+    passes what local playback decoded (`sourceVideoCodec`);
+  - an HEVC source goes to the TV as an H.264 transcode unless the model is known to decode
+    HEVC.
+- **Progress:**
+  - written every 10 s while a buffered title plays on the TV;
+  - the end of the cast is written straight away, by the relay when the TV ends it or by `end`
+    when Nova stops it. "Finished" is recorded as completed at its full duration.
+  - Idle statuses keep the last known position.
+- **Player:**
+  - the Cast button with its device list (`Cast.tsx`) and `useCast`;
+  - one screen for remote playback (`RemotePlayback.tsx`) shared with AirPlay;
+  - local playback pauses as soon as connecting starts, and resumes where it was if the TV can't
+    play the title. After the TV finishes, local playback goes to the end, paused;
+  - errors stay next to the button for 8 s;
+  - a new title while casting goes to the same TV from its saved position.
+- **AirPlay:**
+  - same screen and the same local pause and resume helpers;
+  - live channels no longer seek local playback to the AirPlay time when it ends.
+- **Tests:**
+  - frontend: 430, of which 11 are new (hand-off, finished, failure, an end reported while
+    connecting, media change, late connect after close, discovery lifetime, menu states, error
+    notice);
+  - backend: the status mapping, the HEVC rule and the LOAD for HLS, remux, live and file
+    sessions;
+  - typecheck, lint, the production build, clippy and the Rust tests all pass.
+- **Independent review:**
+  - Four confirmed issues, all fixed:
+    - completed progress was never written;
+    - after the TV finished, local playback resumed at the start of the cast;
+    - errors weren't visible;
+    - the HEVC rule didn't fire.
+  - Also fixed:
+    - `cast_disengage` ends only the cast its token names, and the late stop is queued with
+      the other cast commands;
+    - ending a cast stops the relay before closing, so the close isn't reported as a lost
+      connection;
+    - an end reported while connecting hands back;
+    - "where local playback was" survives a re-connect;
+    - `Media(None)` ends the cast;
+    - a reload stops discovery and closes cast links.
+- **Not checked yet: the whole flow on a real Chromecast.** It needs the app on your Mac, with
+  the TV on the same network.
+  - First checks: TLS with the device, the LOAD with `fmp4` for remux, live delay, and resuming
+    a film at a saved position. Seeking into a remux that is still being written may not work
+    at once.
+  - Then: an HEVC channel on an older Chromecast.
+- **Known limits (recorded):**
+  - captions on the TV (follow-up);
+  - player shortcuts still drive local playback under the remote screen, as with AirPlay;
+  - stopping a cast during a page reload waits up to 3 s for the TV.

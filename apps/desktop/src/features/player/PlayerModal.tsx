@@ -56,6 +56,8 @@ import { initialCaptionMode, type PlaybackLaunchOptions } from "./playbackLaunch
 import { useCaptionStyle } from "./useCaptionStyle";
 import { useAirPlay } from "./useAirPlay";
 import { AirPlayButton, AirPlayOverlay } from "./AirPlay";
+import { CastButton, CastScreen } from "./Cast";
+import { useCast } from "./useCast";
 import { useChannelGuide } from "@/features/browse/guide";
 import { GuideSummary } from "@/features/browse/GuideViews";
 import { CinemaPanel } from "./CinemaPanel";
@@ -465,6 +467,43 @@ export function PlayerModal({
     launchOptions,
   ]);
 
+  // -- Google Cast ---------------------------------------------------------
+  // The TV plays the stream from Nova's proxy; local playback pauses while it
+  // does and resumes at the TV's position when casting ends.
+  const pauseLocal = () => {
+    if (nativeTokenRef.current && playingRef.current) {
+      void invoke("mpv_toggle_pause", { token: nativeTokenRef.current }).catch(() => undefined);
+    }
+  };
+  const resumeLocal = (positionSec: number, wasPlaying: boolean) => {
+    const token = nativeTokenRef.current;
+    if (!token) return;
+    // A live channel resumes at its edge, and a title that never reached the
+    // remote device stays where local playback has it.
+    if (media.kind !== "live" && positionSec > 0) {
+      void invoke("mpv_seek_absolute", { token, positionSec }).catch(() => undefined);
+    }
+    if (wasPlaying && !playingRef.current) {
+      void invoke("mpv_toggle_pause", { token }).catch(() => undefined);
+    }
+  };
+  const cast = useCast({
+    enabled: USE_MPV_ENGINE,
+    profileId,
+    mediaKind: media.kind,
+    mediaId: media.id,
+    title: media.title,
+    subtitle: media.subtitle ?? null,
+    getPosition: () => clock.get().positionSec,
+    getPlaying: () => playingRef.current,
+    getVideoCodec: () =>
+      tracks.find((t) => t.kind === "video" && t.selected)?.codec ??
+      tracks.find((t) => t.kind === "video")?.codec ??
+      null,
+    onEngage: pauseLocal,
+    onDisengage: resumeLocal,
+  });
+
   // -- AirPlay (parallel AVPlayer route) ----------------------------------
   // When an AirPlay device is selected, the backend AVPlayer streams the proxy
   // HLS to it; we pause mpv while engaged and resume locally on disconnect.
@@ -477,23 +516,12 @@ export function PlayerModal({
     layoutKey: `${isFullscreen}:${cinema}:${companionOpen}`,
     // The shortcut sheet and the error screen cover the top bar: the native
     // picker would float over them.
-    controlsVisible: controlsVisible && !helpOpen && !error,
+    // Hidden while casting: one remote device at a time.
+    controlsVisible: controlsVisible && !helpOpen && !error && cast.phase === "idle",
     getPosition: () => clock.get().positionSec,
     getPlaying: () => playingRef.current,
-    onEngage: () => {
-      // Pause the local session so its audio/video stop while the TV plays.
-      if (nativeTokenRef.current && playingRef.current) {
-        void invoke("mpv_toggle_pause", { token: nativeTokenRef.current }).catch(() => undefined);
-      }
-    },
-    onDisengage: (positionSec, wasPlaying) => {
-      const token = nativeTokenRef.current;
-      if (!token) return;
-      void invoke("mpv_seek_absolute", { token, positionSec }).catch(() => undefined);
-      if (wasPlaying && !playingRef.current) {
-        void invoke("mpv_toggle_pause", { token }).catch(() => undefined);
-      }
-    },
+    onEngage: pauseLocal,
+    onDisengage: resumeLocal,
   });
 
   // -- Native libmpv playback path ---------------------------------------
@@ -1928,6 +1956,9 @@ export function PlayerModal({
             />
           )}
 
+          {/* While a Cast device plays the title. */}
+          {cast.phase !== "idle" && <CastScreen cast={cast} title={media.title} isLive={isLive} />}
+
           {/* AirPlay placeholder while streaming to an external device. */}
           {airplay.engaged && (
             <AirPlayOverlay
@@ -2151,7 +2182,10 @@ export function PlayerModal({
                 />
               )}
             </div>
-            {USE_MPV_ENGINE && <AirPlayButton slotRef={airplay.buttonRef} />}
+            {USE_MPV_ENGINE && !airplay.engaged && <CastButton cast={cast} />}
+            {USE_MPV_ENGINE && cast.phase === "idle" && (
+              <AirPlayButton slotRef={airplay.buttonRef} />
+            )}
             <button
               ref={companionTriggerRef}
               type="button"

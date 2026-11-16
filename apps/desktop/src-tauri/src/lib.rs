@@ -2,6 +2,7 @@ pub mod ai_engine;
 pub mod airplay;
 pub mod artwork_protocol;
 pub mod caption_session;
+pub mod cast_session;
 pub mod commands;
 pub mod desktop_jobs;
 #[cfg(target_os = "macos")]
@@ -57,16 +58,15 @@ pub fn run() {
 
     let proxy_port = proxy_handle.port;
     let proxy_sessions = proxy_handle.sessions().clone();
-    // Keep the proxy alive for the lifetime of the app. We deliberately leak
-    // the handle — Tauri's process is the proxy's lifecycle owner; cleanup
-    // happens when the process exits.
-    std::mem::forget(proxy_handle);
+    // The app state holds the proxy for the process's lifetime (casting
+    // opens links on it); the process exit ends it.
+    let proxy_handle = std::sync::Arc::new(proxy_handle);
 
     tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
         // Remember the window's size / position / maximized state across launches.
         .plugin(tauri_plugin_window_state::Builder::default().build())
-        .manage(state::AppState::new(pool, proxy_port, proxy_sessions))
+        .manage(state::AppState::new(pool, proxy_port, proxy_sessions).with_proxy(proxy_handle))
         .register_asynchronous_uri_scheme_protocol(
             artwork_protocol::SCHEME,
             |ctx, request, responder| {
@@ -334,6 +334,15 @@ pub fn run() {
             commands::playback::airplay_set_volume,
             commands::playback::airplay_set_mute,
             commands::playback::airplay_status,
+            commands::cast::cast_discovery,
+            commands::cast::cast_devices,
+            commands::cast::cast_engage,
+            commands::cast::cast_disengage,
+            commands::cast::cast_toggle_pause,
+            commands::cast::cast_seek_absolute,
+            commands::cast::cast_set_volume,
+            commands::cast::cast_set_mute,
+            commands::cast::cast_status,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Nova")

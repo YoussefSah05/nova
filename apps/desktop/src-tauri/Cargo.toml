@@ -26,6 +26,7 @@ nova-m3u = { path = "../../../crates/m3u" }
 nova-xtream = { path = "../../../crates/xtream" }
 nova-epg = { path = "../../../crates/epg" }
 nova-hls-proxy = { path = "../../../crates/hls-proxy" }
+nova-cast = { path = "../../../crates/cast" }
 nova-mpv-player = { path = "../../../crates/mpv-player" }
 nova-media = { path = "../../../crates/media" }
 nova-transcribe = { path = "../../../crates/transcribe" }

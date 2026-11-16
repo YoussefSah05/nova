@@ -1,4 +1,4 @@
-use nova_hls_proxy::SessionRegistry;
+use nova_hls_proxy::{ProxyHandle, SessionRegistry};
 use nova_mpv_player::MpvEngine;
 use sqlx::SqlitePool;
 use std::{
@@ -65,6 +65,12 @@ pub struct AppState {
     pub stream_activity: Mutex<HashMap<String, OwnedPlayback>>,
     /// AirPlay has one AVPlayer item (token: its proxy session).
     pub airplay_activity: Mutex<Option<OwnedPlayback>>,
+    /// The proxy itself, for cast links (`None` in tests that don't cast).
+    pub proxy: Option<Arc<ProxyHandle>>,
+    /// Google Cast: discovery and the one cast that is playing.
+    pub casting: Arc<crate::cast_session::CastManager>,
+    /// A cast has one proxy session (token) owned by a page.
+    pub cast_activity: Mutex<Option<OwnedPlayback>>,
     /// Bumped whenever the webview starts loading a page: playback opened for
     /// an older page has no owner left and is released (see `lifecycle`).
     page_epoch: AtomicU64,
@@ -92,8 +98,17 @@ impl AppState {
             mpv_activity: Mutex::new(None),
             stream_activity: Mutex::new(HashMap::new()),
             airplay_activity: Mutex::new(None),
+            proxy: None,
+            casting: Arc::new(crate::cast_session::CastManager::new()),
+            cast_activity: Mutex::new(None),
             page_epoch: AtomicU64::new(0),
         }
+    }
+
+    /// Keep the proxy for cast links; it lives as long as the app.
+    pub fn with_proxy(mut self, proxy: Arc<ProxyHandle>) -> Self {
+        self.proxy = Some(proxy);
+        self
     }
 
     /// The current page's epoch; capture it before a playback open awaits.

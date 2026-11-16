@@ -8,6 +8,27 @@
 
 ## Bootstrap reconciliation — 2026-09-28
 
+### Google Cast in the player (casting C2b) — 2026-11-16
+
+Contract and results: [`implementation/casting.md`](implementation/casting.md).
+
+- **Cast button and controls:**
+  - a Cast button beside AirPlay in the player's top bar;
+  - device discovery starts on first use, so macOS's local-network prompt appears in context;
+  - choosing a TV plays the title there through a cast link on Nova's proxy, with one upstream
+    connection;
+  - the remote-playback screen (shared with AirPlay) has play/pause, ±10 s and progress, and
+    local playback resumes at the TV's position when casting stops.
+- **Status and progress:** the TV's state reaches the player as `cast:status`, and watch
+  progress is written while buffered titles play on the TV, including completion.
+- **Codec:** HEVC sources go to the TV as H.264 unless the model is known to decode HEVC.
+- **Next title:** the next episode or another channel plays on the same TV.
+- **Checks:** 430 frontend tests (11 new) and the Rust tests pass, with typecheck, lint, the
+  production build and clippy clean.
+- **Not checked yet:** a real Chromecast (TLS, the `fmp4` LOAD, live delay, resume) and captions
+  on the TV.
+- Independent review: four confirmed issues and six smaller ones, all fixed.
+
 ### Google Cast protocol (casting C2a) — 2026-11-16
 
 Contract and results: [`implementation/casting.md`](implementation/casting.md).

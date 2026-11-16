@@ -3138,6 +3138,7 @@ dependencies = [
  "libc",
  "nova-align",
  "nova-artwork",
+ "nova-cast",
  "nova-core",
  "nova-engine",
  "nova-enrich",

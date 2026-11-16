@@ -20,6 +20,7 @@ use std::time::{Duration, Instant};
 pub mod ai_jobs;
 pub mod audio_languages;
 pub mod caption_style;
+pub mod cast;
 pub mod channel_logos;
 pub mod discovery;
 pub mod display;
