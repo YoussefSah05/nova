@@ -43,9 +43,10 @@ use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::ai_engine::transcript_writer::{TranscriptWriters, WriterKey};
 use crate::model_registry::bundled_manifest;
 use crate::model_runtime::{ModelLease, ModelRuntimeManager, RuntimeCancellation, RuntimeError};
-use crate::resource_policy::WorkClass;
+use crate::resource_policy::{JobSlot, SlotWait, WorkClass};
 use nova_core::model_manifest::Capability;
 use nova_core::{RawTranscript, TranscriptSegment};
 use nova_engine::coverage::{covered_total, covers_to, merge_interval, next_gap, point_covered};
@@ -152,6 +153,10 @@ struct SessionHandle {
     /// Media duration in centiseconds once known ([`NO_HORIZON`] until then):
     /// a title page may not know it, the player that adopts the session does.
     duration_cs: AtomicU64,
+    /// A whole-title run ([`transcribe_title`]): no playhead, no player.
+    title: bool,
+    /// The loop reached the end of the title.
+    completed: AtomicBool,
 }
 
 impl SessionHandle {
@@ -178,6 +183,8 @@ impl SessionHandle {
             language: std::sync::Mutex::new(String::new()),
             finished: AtomicBool::new(false),
             duration_cs: AtomicU64::new(duration_cs(ctx.duration_sec)),
+            title: ctx.title.is_some(),
+            completed: AtomicBool::new(false),
         }
     }
 
@@ -231,7 +238,11 @@ impl SessionHandle {
     /// Work class of the next window: a prepared session must not delay
     /// anything the user is waiting on.
     fn class(&self) -> WorkClass {
-        if self.preparing.load(Ordering::SeqCst) {
+        if self.title {
+            // Asked for by the user, but nobody is watching: after anything
+            // a player or a title page waits on.
+            WorkClass::Explicit
+        } else if self.preparing.load(Ordering::SeqCst) {
             WorkClass::Interactive
         } else {
             WorkClass::Realtime
@@ -261,6 +272,130 @@ pub struct StartCtx {
     pub transcripts_dir: PathBuf,
     /// Set by the manager; events read the session id through it.
     pub ident: SessionIdent,
+    /// One writer per transcript: shared by player sessions and title jobs.
+    pub writers: Arc<TranscriptWriters>,
+    /// Set for a whole-title run ([`transcribe_title`]).
+    pub title: Option<TitleRun>,
+}
+
+impl StartCtx {
+    /// The transcript this session writes, keyed as the transcript is
+    /// found: by the stream's content key (two catalog entries of one stream
+    /// share a transcript), else by the catalog entry.
+    async fn writer_key(&self) -> WriterKey {
+        let title = match PlaybackRepository::new(&self.pool)
+            .resolve_stream_url(&self.media_kind, self.media_id)
+            .await
+        {
+            Ok(resolved) => content_key(&resolved.upstream_url),
+            Err(_) => format!("{}:{}", self.media_kind, self.media_id),
+        };
+        WriterKey {
+            profile_id: self.profile_id.clone(),
+            title,
+            track: self.audio_track.unwrap_or(0) as i64,
+        }
+    }
+}
+
+/// What a whole-title run reports and yields to, instead of a player.
+pub struct TitleRun {
+    /// Seconds of the title covered so far, after each window.
+    pub progress: Box<dyn Fn(f64) + Send + Sync>,
+    /// The job's slot: released between windows while higher-priority jobs
+    /// wait.
+    pub slot: Arc<Mutex<JobSlot>>,
+    /// The run waits (`Some(reason)`) or goes on again (`None`).
+    pub paused: Box<dyn Fn(Option<SlotWait>) + Send + Sync>,
+}
+
+/// How a whole-title run ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TitleOutcome {
+    /// The whole title is covered and its transcript marked complete.
+    Complete,
+    /// `stop` fired.
+    Stopped,
+}
+
+/// Transcribe a whole title from its first gap to its end (E3), with no
+/// player: no playhead, no `transcription:*` events (progress goes to
+/// `ctx.title`), model work at [`WorkClass::Explicit`], and never a model
+/// download. A player session of the same title pre-empts the run; it then
+/// waits, re-reads the stored coverage and goes on, so each line is stored
+/// once.
+pub async fn transcribe_title(
+    ctx: StartCtx,
+    stop: &RuntimeCancellation,
+) -> Result<TitleOutcome, String> {
+    debug_assert!(ctx.title.is_some());
+    let key = ctx.writer_key().await;
+    let paused = |reason| {
+        if let Some(title) = &ctx.title {
+            (title.paused)(reason);
+        }
+    };
+    let mut preempted = false;
+    loop {
+        if stop.is_cancelled() {
+            return Ok(TitleOutcome::Stopped);
+        }
+        let handle = Arc::new(SessionHandle::new(&ctx, false));
+        let halt = RuntimeCancellation::default();
+        let Some(writer) = ctx.writers.background(&key, &halt, stop).await else {
+            return Ok(TitleOutcome::Stopped);
+        };
+        if std::mem::take(&mut preempted) {
+            // Still waiting for the slot (playback may not have ended yet):
+            // the next window's checkpoint reports why, then goes on.
+            let waits = match &ctx.title {
+                Some(title) => title.slot.lock().await.wait_reason().is_some(),
+                None => false,
+            };
+            if !waits {
+                paused(None);
+            }
+        }
+        // A pre-empting player or the job's stop halts this run.
+        let done = RuntimeCancellation::default();
+        tokio::spawn({
+            let (handle, halt, stop, done) = (
+                Arc::clone(&handle),
+                halt.clone(),
+                stop.clone(),
+                done.clone(),
+            );
+            async move {
+                tokio::select! {
+                    _ = halt.cancelled() => handle.halt(),
+                    _ = stop.cancelled() => handle.halt(),
+                    _ = done.cancelled() => {}
+                }
+            }
+        });
+        let result = run_session_inner(&ctx, &handle).await;
+        done.cancel();
+        drop(writer);
+        let halted = handle.cancel.load(Ordering::SeqCst);
+        match result {
+            // Finished, even if a player or a stop arrived just after.
+            Ok(()) if handle.completed.load(Ordering::SeqCst) => return Ok(TitleOutcome::Complete),
+            _ if stop.is_cancelled() => return Ok(TitleOutcome::Stopped),
+            // Pre-empted by a player (an error then is only the halt). The
+            // job slot is not held while the player plays: other jobs run.
+            _ if halted => {
+                if let Some(title) = &ctx.title {
+                    title.slot.lock().await.release();
+                }
+                // The player of this title plays; the run waits for it.
+                paused(Some(SlotWait::Playback));
+                preempted = true;
+                continue;
+            }
+            Ok(()) => return Ok(TitleOutcome::Complete),
+            Err(error) => return Err(error),
+        }
+    }
 }
 
 impl CaptionSessionManager {
@@ -483,6 +618,11 @@ struct ModelDownloadEvent {
 // ── The session loop ──────────────────────────────────────────────────────────
 
 async fn run_session(ctx: StartCtx, handle: Arc<SessionHandle>) {
+    // The player owns the transcript while it runs: a title job of the same
+    // title stops for it.
+    // Waiting for a title job to stop is preparation, as the user sees it.
+    emit_phase(&ctx, "preparing", "Preparing model", None);
+    let _writer = ctx.writers.player(&ctx.writer_key().await).await;
     let result = run_session_inner(&ctx, &handle).await;
     handle.finished.store(true, Ordering::SeqCst);
     if let Err(e) = result {
@@ -547,6 +687,10 @@ async fn run_session_inner(ctx: &StartCtx, handle: &SessionHandle) -> Result<(),
     {
         Ok(_lease) => {}
         Err(_) if handle.preparing.load(Ordering::SeqCst) => return Ok(()),
+        Err(_) if handle.cancel.load(Ordering::SeqCst) => return Ok(()),
+        Err(RuntimeError::Unavailable) if handle.title => {
+            return Err("Download the speech model first".into())
+        }
         Err(RuntimeError::Unavailable) => {
             let app_for_model = ctx.app.clone();
             let models_dir = ctx.models_dir.clone();
@@ -650,9 +794,30 @@ async fn run_session_inner(ctx: &StartCtx, handle: &SessionHandle) -> Result<(),
     // Set once the worker cannot start: every later window uses whisper-cli.
     let mut worker_unavailable = false;
     let mut first_window = true;
+    // A whole-title run fills every gap to the end; a player stays a lead
+    // ahead of its playhead.
+    let prefetch_ahead = if handle.title {
+        f64::INFINITY
+    } else {
+        PREFETCH_AHEAD_SEC
+    };
     loop {
         if cancel.load(Ordering::SeqCst) {
             return Ok(());
+        }
+        if let Some(title) = &ctx.title {
+            // Between windows: give the job slot to waiting higher-priority
+            // jobs. Nothing is held across this point but the coverage.
+            if title
+                .slot
+                .lock()
+                .await
+                .checkpoint_reporting(model_cancel, &*title.paused)
+                .await
+                .is_err()
+            {
+                return Ok(());
+            }
         }
         let playhead = playhead_cs.load(Ordering::SeqCst) as f64 / 100.0;
         // A player that adopted a prepared session may know the duration
@@ -667,13 +832,14 @@ async fn run_session_inner(ctx: &StartCtx, handle: &SessionHandle) -> Result<(),
             cs => cs as f64 / 100.0,
         };
 
-        let limit = (playhead + PREFETCH_AHEAD_SEC).min(duration).min(horizon);
+        let limit = (playhead + prefetch_ahead).min(duration).min(horizon);
         let Some(gap_start) = next_gap(&covered, playhead, limit) else {
             // Buffered far enough ahead, or everything in range is covered.
             if covers_to(&covered, duration) {
                 if let Some(id) = transcript_id {
                     let _ = repo.mark_complete(id).await;
                 }
+                handle.completed.store(true, Ordering::SeqCst);
                 emit_status(ctx, "complete", Some(covered_total(&covered)), None);
                 return Ok(());
             }
@@ -691,7 +857,7 @@ async fn run_session_inner(ctx: &StartCtx, handle: &SessionHandle) -> Result<(),
         let wav = work.path().join("win.wav");
         // The first window after a (re)start is short, so the first caption
         // only waits for a few seconds of audio.
-        let span = if first_window && !point_covered(&covered, gap_start) {
+        let span = if first_window && !handle.title && !point_covered(&covered, gap_start) {
             FIRST_WINDOW_SEC
         } else {
             WINDOW_SEC
@@ -751,6 +917,7 @@ async fn run_session_inner(ctx: &StartCtx, handle: &SessionHandle) -> Result<(),
                         let _ = repo.mark_complete(id).await;
                     }
                 }
+                handle.completed.store(true, Ordering::SeqCst);
                 emit_status(ctx, "complete", Some(covered_total(&covered)), None);
                 return Ok(());
             }
@@ -1510,6 +1677,9 @@ fn emit_cues(
     language: &str,
     segments: &[nova_storage::SourceSegment],
 ) {
+    if ctx.title.is_some() {
+        return;
+    }
     let cues = segments
         .iter()
         .map(|s| CaptionCue {
@@ -1533,6 +1703,12 @@ fn emit_cues(
 }
 
 fn emit_status(ctx: &StartCtx, state: &str, covered_sec: Option<f64>, error: Option<String>) {
+    if let Some(title) = &ctx.title {
+        if let Some(covered) = covered_sec {
+            (title.progress)(covered);
+        }
+        return;
+    }
     let _ = ctx.app.emit(
         "transcription:status",
         CaptionStatusEvent {
@@ -1548,6 +1724,9 @@ fn emit_status(ctx: &StartCtx, state: &str, covered_sec: Option<f64>, error: Opt
 }
 
 fn emit_phase(ctx: &StartCtx, state: &str, phase: &str, covered_sec: Option<f64>) {
+    if ctx.title.is_some() {
+        return;
+    }
     let _ = ctx.app.emit(
         "transcription:status",
         CaptionStatusEvent {
@@ -1606,6 +1785,8 @@ mod tests {
             language: std::sync::Mutex::new(String::new()),
             finished: AtomicBool::new(false),
             duration_cs: AtomicU64::new(NO_HORIZON),
+            title: false,
+            completed: AtomicBool::new(false),
         }
     }
 

@@ -1,5 +1,7 @@
 export type { AudioLanguages } from "./generated/AudioLanguages";
 export type { AudioTrackInfo } from "./generated/AudioTrackInfo";
+export type { AiTitleJob } from "./generated/AiTitleJob";
+export type { AiTitleJobAccepted } from "./generated/AiTitleJobAccepted";
 
 // ── Profiles ──────────────────────────────────────────────────────────────────
 

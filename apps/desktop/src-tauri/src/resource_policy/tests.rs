@@ -453,6 +453,61 @@ async fn low_resource_budget_admits_one_job_and_cancelled_waiters_leave_no_state
 }
 
 #[tokio::test]
+async fn a_slot_yielding_to_peers_gives_way_to_an_equal_job_but_not_a_lower_one() {
+    let controller = Arc::new(AdmissionController::new(ResourceBudget::LOW_RESOURCE));
+    let cancel = RuntimeCancellation::default();
+    let mut slot = controller
+        .acquire_job_slot(WorkClass::Explicit, &cancel)
+        .await
+        .unwrap()
+        .yielding_to_peers();
+
+    let lower_controller = Arc::clone(&controller);
+    let lower = tokio::spawn(async move {
+        lower_controller
+            .acquire_job_slot(WorkClass::Metadata, &RuntimeCancellation::default())
+            .await
+    });
+    until(&controller, |s| s.queued_jobs == 1).await;
+    assert!(!slot.must_yield(), "a lower class still waits");
+
+    let (peer_started, peer_running) = tokio::sync::oneshot::channel();
+    let (finish_peer, peer_finish) = tokio::sync::oneshot::channel::<()>();
+    let peer_controller = Arc::clone(&controller);
+    let peer = tokio::spawn(async move {
+        let slot = peer_controller
+            .acquire_job_slot(WorkClass::Explicit, &RuntimeCancellation::default())
+            .await
+            .unwrap();
+        peer_started.send(()).unwrap();
+        peer_finish.await.unwrap();
+        drop(slot);
+    });
+    until(&controller, |s| s.queued_jobs == 2).await;
+    assert!(slot.must_yield(), "an equal class takes the slot");
+    let resumed = tokio::spawn(async move {
+        slot.checkpoint(&RuntimeCancellation::default())
+            .await
+            .map(|_| slot)
+    });
+    tokio::time::timeout(DEADLINE, peer_running)
+        .await
+        .unwrap()
+        .unwrap();
+    finish_peer.send(()).unwrap();
+    peer.await.unwrap();
+    // The long job gets its slot back before the lower class.
+    let slot = tokio::time::timeout(DEADLINE, resumed)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert!(!lower.is_finished());
+    drop(slot);
+    drop(lower.await.unwrap().unwrap());
+}
+
+#[tokio::test]
 async fn checkpoint_yields_only_to_higher_priority_or_playback() {
     let controller = Arc::new(AdmissionController::new(ResourceBudget::LOW_RESOURCE));
     let cancel = RuntimeCancellation::default();
@@ -969,4 +1024,93 @@ fn a_deadline_defers_work_for_a_bounded_time_only() {
     let hour = queued + Duration::from_secs(3600);
     assert_eq!(effective_due(Some(hour), queued), queued + MAX_DEFER);
     assert!(effective_due(Some(hour), queued) <= effective_due(None, queued + MAX_DEFER));
+}
+
+#[tokio::test]
+async fn a_reporting_checkpoint_says_why_it_waits_and_when_it_goes_on() {
+    let controller = Arc::new(AdmissionController::new(ResourceBudget::LOW_RESOURCE));
+    let mut slot = controller
+        .acquire_job_slot(WorkClass::Background, &RuntimeCancellation::default())
+        .await
+        .unwrap();
+    let said = Arc::new(Mutex::new(Vec::new()));
+    let record = {
+        let said = Arc::clone(&said);
+        move |reason: Option<SlotWait>| said.lock().unwrap().push(reason)
+    };
+    // Nothing to wait for: nothing is said.
+    slot.checkpoint_reporting(&RuntimeCancellation::default(), &record)
+        .await
+        .unwrap();
+    assert!(said.lock().unwrap().is_empty());
+    assert_eq!(slot.wait_reason(), None);
+
+    let playback = controller.playback_started();
+    assert_eq!(slot.wait_reason(), Some(SlotWait::Playback));
+    let resumed = tokio::spawn({
+        let record = record.clone();
+        async move {
+            slot.checkpoint_reporting(&RuntimeCancellation::default(), &record)
+                .await
+                .map(|_| slot)
+        }
+    });
+    tokio::time::timeout(DEADLINE, async {
+        while said.lock().unwrap().is_empty() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    assert!(
+        !resumed.is_finished(),
+        "the job waits while something plays"
+    );
+    drop(playback);
+    let mut slot = tokio::time::timeout(DEADLINE, resumed)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert_eq!(*said.lock().unwrap(), vec![Some(SlotWait::Playback), None]);
+
+    // Stopped while it waits: it never says it goes on.
+    said.lock().unwrap().clear();
+    controller.set_memory_pressure(MemoryPressure::Critical);
+    let stop = RuntimeCancellation::default();
+    let stopped = tokio::spawn({
+        let stop = stop.clone();
+        async move { slot.checkpoint_reporting(&stop, &record).await }
+    });
+    tokio::time::timeout(DEADLINE, async {
+        while said.lock().unwrap().is_empty() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    stop.cancel();
+    assert!(stopped.await.unwrap().is_err());
+    assert_eq!(*said.lock().unwrap(), vec![Some(SlotWait::Memory)]);
+}
+
+#[tokio::test]
+async fn a_released_slot_reports_busy_while_another_job_is_queued() {
+    let controller = Arc::new(AdmissionController::new(ResourceBudget::LOW_RESOURCE));
+    let mut slot = controller
+        .acquire_job_slot(WorkClass::Background, &RuntimeCancellation::default())
+        .await
+        .unwrap();
+    slot.release();
+    assert_eq!(
+        slot.wait_reason(),
+        None,
+        "a free lane takes it back at once"
+    );
+    let held = controller
+        .acquire_job_slot(WorkClass::Explicit, &RuntimeCancellation::default())
+        .await
+        .unwrap();
+    assert_eq!(slot.wait_reason(), Some(SlotWait::Busy));
+    drop(held);
 }

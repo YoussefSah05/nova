@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT complete as \"complete!: bool\" FROM transcripts WHERE id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "complete!: bool",
+        "ordinal": 0,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "bb13165c621d931f0288548b49fec718705e75566739ba85d5d0159685af0664"
+}

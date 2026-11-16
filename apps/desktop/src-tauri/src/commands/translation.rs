@@ -70,6 +70,8 @@ pub(crate) struct TranslateContext<'a> {
     pub cancel: &'a RuntimeCancellation,
     /// When the first line is on screen; earlier goes first on the CPU lane.
     pub due: Option<Instant>,
+    /// `Realtime` for the player; `Explicit` for a whole-title job.
+    pub class: WorkClass,
 }
 
 async fn translate_hop(
@@ -83,10 +85,10 @@ async fn translate_hop(
     let target = target.to_string();
     let count = texts.len();
     let cancel = ctx.cancel;
-    let lease = ctx.runtime.acquire_at(ctx.root, &entry.id, WorkClass::Realtime, cancel).await
+    let lease = ctx.runtime.acquire_at(ctx.root, &entry.id, ctx.class, cancel).await
         .map_err(|_| ApiError::Internal("Translation model unavailable; check Models & Storage. Source captions remain available".into()))?;
     let output = lease
-        .run_blocking_due(WorkClass::Realtime, ctx.due, cancel, move |lease| {
+        .run_blocking_due(ctx.class, ctx.due, cancel, move |lease| {
             let translator = lease
                 .translator()
                 .ok_or(nova_core::intelligence::EngineError::LoadFailed)?;

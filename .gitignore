@@ -95,3 +95,7 @@ test-results/
 # Private notes (never committed)
 interview-prep/
 docs/learning/
+
+# Python bytecode
+__pycache__/
+*.pyc

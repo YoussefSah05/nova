@@ -7,6 +7,9 @@
 //! new job cancels the previous one, and every job also ends with its caption
 //! session (player closed, media or track switched).
 
+pub mod title_job;
+pub mod title_translation;
+pub mod transcript_writer;
 pub mod translation_stage;
 
 use std::sync::atomic::{AtomicU64, Ordering};

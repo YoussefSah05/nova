@@ -8,7 +8,7 @@
 
 ## Bootstrap reconciliation — 2026-09-28
 
-### AirPlay on the LAN route — 2026-11-16
+### AirPlay to the TV (LAN route, seekable films, live HEVC) — 2026-11-16
 
 Details: [`implementation/casting.md`](implementation/casting.md).
 
@@ -35,8 +35,21 @@ Details: [`implementation/casting.md`](implementation/casting.md).
   completion, a shared store so presses show at once and only the remote screen re-renders, and
   per-command confirmation logging. AirPlay volume was removed (no documented API reaches the
   TV's volume).
-- **Open:** writing watch progress during AirPlay; the controls' confirmation times on the TV;
-  Cast on a device.
+- **The receiver is a Samsung TV (found 2026-11-16).** The AirPlay device used in every test
+  above is a Samsung QRQ60 with AirPlay 2 built in, not an Apple TV; "Apple TV" above means it.
+- **Seekable films (2026-11-16):** the TV only read a single-file film from the start, so seeking
+  ahead never reached it. Films now go to AirPlay as VOD HLS cut on demand
+  (`nova_media::vod_hls`: one ffmpeg, VideoToolbox H.264, 4 s MPEG-TS segments, restarted at a
+  far seek, paused when well ahead). Verified on the TV: seeks land on the requested segment; a
+  far seek waits about 4.7 s, which is the provider's throughput (about 8.7 MB per restart).
+- **Remote screen finished (2026-11-16):** "Going to 5:50…" until the TV plays from a seek
+  (AirPlay reports an explicit `seeking` flag), hand-off steps, focus management, a drag time
+  bubble, logo tiles for channels, and a note that AirPlay volume is on the TV's remote.
+- **Live HEVC (2026-11-16):** a live channel of HEVC in MPEG-TS played sound over a black
+  picture. AirPlay sessions now repackage it to fMP4 tagged `hvc1` (video copied), and the remux
+  playlist's init segment is served where the segments are (it was a 404). Verified on the TV.
+- **Open:** writing watch progress during AirPlay; the remote screen's polish checked on the
+  TV; an independent review of the AirPlay work; Cast on a device.
 
 ### Google Cast in the player (casting C2b) — 2026-11-16
 
@@ -95,6 +108,68 @@ Research, contract and results: [`implementation/casting.md`](implementation/cas
   - remux over cast, which isn't covered by tests (it needs ffmpeg).
 - Independent review: no high-severity issues. Both confirmed issues and two low issues were
   fixed. 29 proxy tests pass, clippy is clean, and the workspace tests pass.
+
+### Whole-title AI jobs: title page entry (E3b) — 2026-11-16
+
+- The movie page has a **Prepare captions** menu under its actions: captions only, or
+  captions plus an English, French or Arabic translation, for the selected audio track.
+- **Progress:** "Transcribing · 34 of 92 min" or "Translating to French · 610 of 1,480
+  lines", with Cancel.
+- **Result:** "Captions ready" or "Couldn't prepare captions: <reason>".
+- It follows `ai:title:progress`, and shows a job resumed after a restart from
+  `ai_title_jobs_list`.
+- Checked at 1024×600, 1280×720 and 1920×1080; 7 new Vitest tests.
+- Independent review: 7 findings fixed (stale finished jobs, refetch race, errors carried
+  across titles, noisy announcements, default track, cancelled jobs, focus); 12 tests.
+- A paused job says why: "Paused while something plays · 34 of 92 min" (also memory
+  pressure and other work), from `state: 'waiting'` and `waitReason` on the event.
+- **Not done:** episodes, which wait for the series page; the manual run on a real film.
+
+### Whole-title AI jobs (E3a: backend and API) — 2026-11-16
+
+Contract and as-built notes: [`implementation/e3-whole-title-jobs.md`](implementation/e3-whole-title-jobs.md).
+
+- **Background jobs for a whole movie or episode.**
+  - `ai_title_job_submit` transcribes the whole title and can translate every line.
+  - It shares the transcript and translation caches with the player: watching a prepared
+    title shows its captions and translations at once.
+  - Live channels are not covered.
+- **Durable, resumable.**
+  - A job is a `jobs` row (kind `ai_title`) on the profile's governed queue. No new table:
+    the existing rows already hold lifecycle, error and recovery after a crash.
+  - A job left running by a quit is requeued when the profile next opens and resumes from
+    the stored coverage and translation cache.
+  - Identical requests coalesce.
+- **The caption session loop, in title mode.** No second ASR pipeline:
+  - no playhead, so it fills gaps to the end;
+  - no player events;
+  - `explicit` model priority;
+  - never downloads a model;
+  - releases its job slot between windows.
+- **One writer per transcript** (`ai_engine::transcript_writer`).
+  - The player pre-empts a title job of the same title and holds the transcript while it
+    plays. The job then resumes from the stored coverage, so no line is stored twice.
+  - Before this, the only guarantee was "one caption session at a time".
+- **Whole-title translation** through `translate_lines` at `explicit` priority, in
+  batches of 8, with checkpoints, backoff and a bounded failure count.
+- **Jobs pause while anything plays.** Title jobs take a `background` job slot because
+  they read the stream from the provider, and IPTV accounts often allow only one or two
+  connections. Model work stays `explicit`.
+- **Job slots can yield to peers** (`JobSlot::yielding_to_peers`). An import no longer
+  waits for a film to be transcribed on the one-slot (low-resource) budget.
+- **API:** `ai_title_job_submit`, `ai_title_job_cancel` and `ai_title_jobs_list`; the
+  `ai:title:progress` event.
+- **Validation:**
+  - `cargo test --workspace` (914 passed); 22 new tests;
+  - clippy, `tsc`, ESLint and Vitest (419) pass.
+- **Not done here:**
+  - the UI entry (E3b);
+  - the manual 90-minute run with quit and resume in the app;
+  - remembering titles that have no speech, which are transcribed again on a new
+    request.
+- **Review:** an independent review confirmed 5 findings. 4 are fixed in a follow-up
+  commit and the no-speech case is documented as a limitation. The playback-connection
+  risk it raised led to the pause-during-playback change.
 
 ### AI scheduler (E2) — 2026-11-16
 

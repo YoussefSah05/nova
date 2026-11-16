@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM jobs WHERE state = 'queued' AND kind = ? AND id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "cf2ae55981e6e02b9095d617bfa87696e91f4433c75d344a08ebbcadceb5d70b"
+}

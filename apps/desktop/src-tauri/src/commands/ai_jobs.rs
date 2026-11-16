@@ -9,11 +9,13 @@ use nova_engine::job::{stages, Service, Stage};
 use tauri::ipc::Channel;
 use tauri::{AppHandle, State};
 
+use crate::ai_engine::title_job::{AiTitleJob, TitleRequest};
 use crate::ai_engine::translation_stage::{self, Pace};
 use crate::ai_engine::{AiJobAccepted, AiJobEvent};
 use crate::commands::translation::{language_base, translate_lines, TranslateContext};
 use crate::ipc::ApiError;
 use crate::model_runtime::RuntimeCancellation;
+use crate::resource_policy::WorkClass;
 use crate::state::AppState;
 
 /// Start a job for the caption session `session_id`, replacing the previous
@@ -94,6 +96,7 @@ pub async fn ai_job_submit(
                 pool: &pool,
                 cancel: &cancel,
                 due: Some(due),
+                class: WorkClass::Realtime,
             };
             translate_lines(&ctx, lines, &source_lang, &target).await
         }
@@ -125,4 +128,86 @@ pub async fn ai_job_submit(
 pub async fn ai_job_cancel(job_id: String, state: State<'_, AppState>) -> Result<(), ApiError> {
     state.ai_jobs.cancel(&job_id);
     Ok(())
+}
+
+/// The answer to `ai_title_job_submit`.
+#[derive(Debug, Clone, serde::Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(export, export_to = "../../src/types/generated/"))]
+#[serde(rename_all = "camelCase")]
+pub struct AiTitleJobAccepted {
+    #[cfg_attr(test, ts(type = "number"))]
+    pub job_id: i64,
+    /// The same request was already queued or running: this is that job.
+    pub existing: bool,
+}
+
+/// Transcribe a whole movie or episode in the background, and translate it
+/// when `services` asks. It survives quitting the app; progress arrives as
+/// `ai:title:progress`. An identical active request returns that job.
+#[allow(clippy::too_many_arguments)]
+#[tauri::command]
+pub async fn ai_title_job_submit(
+    profile_id: String,
+    media_kind: String,
+    media_id: i64,
+    audio_track_index: Option<u32>,
+    track_lang: Option<String>,
+    services: Vec<Service>,
+    target_lang: Option<String>,
+    state: State<'_, AppState>,
+    app: AppHandle,
+) -> Result<AiTitleJobAccepted, ApiError> {
+    let request = TitleRequest {
+        media_kind,
+        media_id,
+        audio_track: audio_track_index,
+        track_lang,
+        services,
+        target_lang,
+    }
+    .normalized()
+    .map_err(ApiError::InvalidInput)?;
+    let pool = super::require_profile_pool(&profile_id, &state).await?;
+    let (job_id, existing) = state
+        .jobs_for_profile(&profile_id, pool, app)
+        .await
+        .submit_title(request)
+        .await
+        .map_err(ApiError::Internal)?;
+    Ok(AiTitleJobAccepted { job_id, existing })
+}
+
+/// Cancel a title job: removed if queued, stopped at its next window or
+/// batch if running. What it produced so far stays cached.
+#[tauri::command]
+pub async fn ai_title_job_cancel(
+    profile_id: String,
+    job_id: i64,
+    state: State<'_, AppState>,
+    app: AppHandle,
+) -> Result<bool, ApiError> {
+    let pool = super::require_profile_pool(&profile_id, &state).await?;
+    state
+        .jobs_for_profile(&profile_id, pool, app)
+        .await
+        .cancel_title(job_id)
+        .await
+        .map_err(ApiError::Internal)
+}
+
+/// The profile's recent title jobs, newest first.
+#[tauri::command]
+pub async fn ai_title_jobs_list(
+    profile_id: String,
+    state: State<'_, AppState>,
+    app: AppHandle,
+) -> Result<Vec<AiTitleJob>, ApiError> {
+    let pool = super::require_profile_pool(&profile_id, &state).await?;
+    state
+        .jobs_for_profile(&profile_id, pool, app)
+        .await
+        .list_titles()
+        .await
+        .map_err(ApiError::Internal)
 }
