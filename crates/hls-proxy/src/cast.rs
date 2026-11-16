@@ -382,10 +382,30 @@ async fn only_the_receiver(
         .collect::<Vec<_>>()
         .join("/");
     let started = std::time::Instant::now();
-    let response = match gate.links.admit(token, peer.ip(), gate.own).await {
-        None => (StatusCode::NOT_FOUND, "unknown session").into_response(),
-        Some(false) => (StatusCode::FORBIDDEN, "not this link's receiver").into_response(),
-        Some(true) => next.run(request).await,
+    let arrived_range = request_range.as_deref().unwrap_or("-").to_string();
+    tracing::info!(peer = %peer.ip(), %asked, range = %arrived_range, "cast request in");
+    let work = async {
+        match gate.links.admit(token, peer.ip(), gate.own).await {
+            None => (StatusCode::NOT_FOUND, "unknown session").into_response(),
+            Some(false) => (StatusCode::FORBIDDEN, "not this link's receiver").into_response(),
+            Some(true) => next.run(request).await,
+        }
+    };
+    tokio::pin!(work);
+    // A request the provider holds (e.g. one connection per account, with
+    // the receiver's earlier download still open) would otherwise leave no
+    // trace until it ends.
+    let response = tokio::select! {
+        response = &mut work => response,
+        _ = tokio::time::sleep(SLOW_REQUEST) => {
+            tracing::warn!(
+                peer = %peer.ip(),
+                %asked,
+                range = %arrived_range,
+                "cast request still waiting on the provider after 3 s"
+            );
+            work.await
+        }
     };
     // How long until the response started (mostly the provider's answer).
     let ms = started.elapsed().as_millis() as u64;
@@ -400,6 +420,9 @@ async fn only_the_receiver(
     );
     response
 }
+
+/// When a cast request that hasn't been answered yet is logged.
+const SLOW_REQUEST: std::time::Duration = std::time::Duration::from_secs(3);
 
 fn check_receiver(receiver: IpAddr) -> Result<(), CastError> {
     let receiver = receiver.to_canonical();
