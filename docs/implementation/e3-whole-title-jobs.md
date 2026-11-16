@@ -281,3 +281,15 @@ A job that stops at a checkpoint now says so.
   start" without a reason.
 - **Tests:** 1 resource policy test (the reasons, resuming, stopping while paused), 1
   title job test (the waiting snapshot and its reset), 1 Vitest test.
+
+**Review (2026-11-16):** no blocking defects. Fixed:
+- a job holding no slot (after a pre-emption) now reports `busy` when another job is
+  queued for the lane;
+- a pre-empted run no longer flips Waiting, Running, Waiting when playback ends just after
+  the player lets go: it clears the pause only once nothing holds it back.
+
+Accepted:
+- the reason is read once per wait, so a wait that starts for playback and continues for
+  memory still says playback;
+- the decision and the wait read the policy separately, so a rare change in between can
+  flicker or go unreported for one checkpoint.

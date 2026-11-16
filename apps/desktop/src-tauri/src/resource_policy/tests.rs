@@ -1093,3 +1093,24 @@ async fn a_reporting_checkpoint_says_why_it_waits_and_when_it_goes_on() {
     assert!(stopped.await.unwrap().is_err());
     assert_eq!(*said.lock().unwrap(), vec![Some(SlotWait::Memory)]);
 }
+
+#[tokio::test]
+async fn a_released_slot_reports_busy_while_another_job_is_queued() {
+    let controller = Arc::new(AdmissionController::new(ResourceBudget::LOW_RESOURCE));
+    let mut slot = controller
+        .acquire_job_slot(WorkClass::Background, &RuntimeCancellation::default())
+        .await
+        .unwrap();
+    slot.release();
+    assert_eq!(
+        slot.wait_reason(),
+        None,
+        "a free lane takes it back at once"
+    );
+    let held = controller
+        .acquire_job_slot(WorkClass::Explicit, &RuntimeCancellation::default())
+        .await
+        .unwrap();
+    assert_eq!(slot.wait_reason(), Some(SlotWait::Busy));
+    drop(held);
+}

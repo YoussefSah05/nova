@@ -518,7 +518,12 @@ impl AdmissionController {
         }
         let full = state.active_in(Lane::Job) >= state.budget.capacity(Lane::Job);
         if !holding {
-            return full.then_some(SlotWait::Busy);
+            // Another eligible job waiter is chosen first.
+            let queued = state
+                .waiters
+                .iter()
+                .any(|w| w.lane == Lane::Job && state.eligible(w));
+            return (full || queued).then_some(SlotWait::Busy);
         }
         let outranked = state.waiters.iter().any(|w| {
             w.lane == Lane::Job

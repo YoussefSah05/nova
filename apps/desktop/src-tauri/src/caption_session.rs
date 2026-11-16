@@ -346,7 +346,15 @@ pub async fn transcribe_title(
             return Ok(TitleOutcome::Stopped);
         };
         if std::mem::take(&mut preempted) {
-            paused(None);
+            // Still waiting for the slot (playback may not have ended yet):
+            // the next window's checkpoint reports why, then goes on.
+            let waits = match &ctx.title {
+                Some(title) => title.slot.lock().await.wait_reason().is_some(),
+                None => false,
+            };
+            if !waits {
+                paused(None);
+            }
         }
         // A pre-empting player or the job's stop halts this run.
         let done = RuntimeCancellation::default();
