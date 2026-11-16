@@ -285,6 +285,20 @@ async fn forward(
         return response;
     }
 
+    // Providers often answer a request they won't serve (a connection
+    // limit, an expired account) with 200 and a text page; a player shows
+    // nothing and says nothing. Say so in the log.
+    if let Some(chunk) = first.as_deref() {
+        if looks_like_text(chunk) {
+            tracing::warn!(
+                status = status.as_u16(),
+                content_type = ?content_type,
+                start = %String::from_utf8_lossy(&chunk[..chunk.len().min(80)]).replace(['\r', '\n'], " "),
+                "upstream sent text where media was expected"
+            );
+        }
+    }
+
     let mut forwarded = HeaderMap::new();
     for name in &[
         header::CONTENT_TYPE,
@@ -311,6 +325,25 @@ async fn forward(
     *response.status_mut() = status;
     *response.headers_mut() = forwarded;
     response
+}
+
+/// Whether a body that should be media starts like text (HTML, JSON or a
+/// plain message): media starts with binary (MPEG-TS sync 0x47, an MP4 box
+/// size, ADTS/ID3 headers).
+fn looks_like_text(chunk: &[u8]) -> bool {
+    let head = chunk
+        .iter()
+        .skip_while(|b| b.is_ascii_whitespace())
+        .take(64);
+    let head: Vec<u8> = head.copied().collect();
+    if head.len() < 8 {
+        return false;
+    }
+    if head.starts_with(b"ID3") || head[0] == 0x47 {
+        return false;
+    }
+    head.iter()
+        .all(|b| b.is_ascii_graphic() || b.is_ascii_whitespace())
 }
 
 async fn serve_local_file(path: &std::path::Path, mime: &str) -> Response {
@@ -409,4 +442,28 @@ pub(crate) fn is_hls_manifest_response(url: &str, content_type: Option<&HeaderVa
             lower.contains("mpegurl") || lower.contains("application/vnd.apple.mpegurl")
         })
         .unwrap_or(false)
+}
+
+#[cfg(test)]
+mod text_tests {
+    use super::looks_like_text;
+
+    #[test]
+    fn text_pages_are_told_apart_from_media() {
+        assert!(looks_like_text(
+            b"<html><body>Max connections reached</body></html>"
+        ));
+        assert!(looks_like_text(b"{\"error\":\"account expired\"}"));
+        assert!(looks_like_text(b"  Access denied: too many connections"));
+        // MPEG-TS, ID3-tagged AAC and an MP4 box are media.
+        let mut ts = vec![0x47u8, 0x40, 0x00, 0x10];
+        ts.extend_from_slice(&[0xFFu8; 60]);
+        assert!(!looks_like_text(&ts));
+        assert!(!looks_like_text(b"ID3\x04\x00\x00\x00\x00\x00\x3f"));
+        assert!(!looks_like_text(
+            b"\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00"
+        ));
+        // Too short to tell.
+        assert!(!looks_like_text(b"ok"));
+    }
 }

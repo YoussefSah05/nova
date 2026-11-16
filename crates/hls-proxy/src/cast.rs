@@ -410,12 +410,22 @@ async fn only_the_receiver(
     // How long until the response started (mostly the provider's answer).
     let ms = started.elapsed().as_millis() as u64;
     let range = request_range.as_deref().unwrap_or("-");
+    let header = |name: axum::http::header::HeaderName| {
+        response
+            .headers()
+            .get(name)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("-")
+            .to_string()
+    };
     tracing::info!(
         peer = %peer.ip(),
         %asked,
         range,
         status = response.status().as_u16(),
         ms,
+        content_type = %header(axum::http::header::CONTENT_TYPE),
+        bytes = %header(axum::http::header::CONTENT_LENGTH),
         "cast request"
     );
     response
