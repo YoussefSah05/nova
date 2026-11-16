@@ -197,3 +197,55 @@ No IPC, persistence or engine changes are expected in R1–R3.
   - tests were missing for the inset under the guide and for the picker's hiding.
 - Recorded, not changed: Episodes and Cinema both toggle cinema mode for series, as the
   contract's bar list says.
+
+## R3 — behaviour, motion and layout checks
+
+Contract:
+
+- **Motion:**
+  - Bar panels rise from their button rather than sliding in from the side; the companion keeps
+    its slide. The panel body fades in on open and on every page change.
+  - Everything follows the global reduced-motion rule, which shortens every animation and
+    transition.
+- **Hide timing:** unchanged at 2.5 s of idle playback (`CONTROLS_HIDE_DELAY_MS`); the 3 s in the
+  behaviour list above was a rounding.
+- **Focus order** (unchanged; the AirPlay slot is native and not a Tab stop):
+  1. the caption banner's actions;
+  2. the action stack;
+  3. any open overlay (guide, shortcut sheet, paused Play button, error Close);
+  4. the top bar (companion, close);
+  5. the bottom bar.
+- **Panel focus** scrolls into view in a long list (many subtitle tracks at 1024×600).
+- **Live bar:** the time slot no longer repeats "LIVE". The live bar's badge carries it: a
+  "Live" status at the live edge, and a "Go live" button behind it (before, a disabled button).
+- **Layout check:** the full player in a browser with mocked native calls, at 1024×600,
+  1280×720 and 1920×1080. Cases:
+  - an episode with captions and up next, and an episode during its intro;
+  - a film;
+  - live TV;
+  - the Settings and Audio & subtitles panels;
+  - the companion;
+  - cinema mode with the episode browser.
+
+Results:
+
+- **Normal sizes.** Captions clear the up-next card and the skip button at every size, and the
+  card clears the bar. With the companion open at 1024×600, the narrower video wraps captions to
+  three lines, and they still clear the card. AirPlay, Nova and Close sit together at the top
+  right.
+- **Open panel.** It covers the right part of a two-line caption while it is open (YouTube's
+  settings menu does the same). The action stack steps aside as intended.
+- **Cinema mode at 1024×600** leaves a video about 375 px tall. When paused during the credits
+  with captions on, captions lifted above the up-next card reach the centre play button. This
+  is recorded, not changed: it needs all four conditions at the smallest size.
+- **Not checked:**
+  - the native picker's real position;
+  - real video under the transparent chrome;
+  - ProMotion smoothness;
+  - dual captions with real translations (the preview fed source captions only).
+  These need the app on a Mac. The preview files were removed after the check.
+- **Independent review:** no functional defects. Fixed:
+  - the focus-order note missed the caption banner and overlays;
+  - focus could land out of view in a long panel list;
+  - the live badge was a disabled button (now a status, with a test).
+  Recorded: the panel's rise and the body's fade run together on open.

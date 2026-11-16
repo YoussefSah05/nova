@@ -4,7 +4,6 @@
 
 import { useState } from "react";
 
-import { cn } from "@/lib/utils";
 import { Slider } from "@/components/ui/slider";
 
 import { usePlaybackClock, type PlaybackClock, type PlaybackTime } from "./playbackClock";
@@ -144,19 +143,25 @@ export function LiveBar({
           style={{ width: `${atLiveEdge ? 100 : progress}%` }}
         />
       </div>
-      <button
-        onClick={onJumpToLive}
-        disabled={atLiveEdge}
-        className={cn(
-          "flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium uppercase tracking-wide transition-colors",
-          atLiveEdge ? "bg-red-500/15 text-red-400" : "bg-white/10 text-white/85 hover:bg-white/20"
-        )}
-      >
+      {/* At the edge it is a status; behind it, the button back to live. */}
+      {atLiveEdge ? (
         <span
-          className={cn("h-1.5 w-1.5 rounded-full", atLiveEdge ? "bg-red-500" : "bg-white/50")}
-        />
-        {atLiveEdge ? "Live" : "Go live"}
-      </button>
+          role="status"
+          className="flex items-center gap-1.5 rounded-full bg-red-500/15 px-2.5 py-1 text-[11px] font-medium uppercase tracking-wide text-red-400"
+        >
+          <span className="h-1.5 w-1.5 rounded-full bg-red-500" />
+          Live
+        </span>
+      ) : (
+        <button
+          type="button"
+          onClick={onJumpToLive}
+          className="flex items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-1 text-[11px] font-medium uppercase tracking-wide text-white/85 transition-colors hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <span className="h-1.5 w-1.5 rounded-full bg-white/50" />
+          Go live
+        </button>
+      )}
     </div>
   );
 }

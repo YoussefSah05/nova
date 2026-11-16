@@ -25,7 +25,6 @@ import {
   Pause,
   PictureInPicture,
   Play,
-  Radio,
   Settings2,
   SkipBack,
   SkipForward,
@@ -2244,16 +2243,12 @@ export function PlayerModal({
                 onChange={setVol}
               />
 
-              <div className="text-xs tabular-nums text-white/85">
-                {isLive ? (
-                  <span className="flex items-center gap-1.5">
-                    <Radio className="h-3.5 w-3.5 text-red-500" />
-                    <span className="font-medium tracking-wide">LIVE</span>
-                  </span>
-                ) : (
+              {/* Live state is the live bar's badge ("Live" / "Go live"). */}
+              {!isLive && (
+                <div className="text-xs tabular-nums text-white/85">
                   <PlaybackTimeLabel clock={clock} previewSec={seekPreview.target} />
-                )}
-              </div>
+                </div>
+              )}
 
               <div className="flex-1" />
 

@@ -135,6 +135,8 @@ export function PlayerPanel({
       panel.querySelector<HTMLElement>(IN_BODY) ||
       panel.querySelector<HTMLElement>(FOCUSABLE);
     target?.focus({ preventScroll: true });
+    // The body scrolls on its own: keep a focused option far down in view.
+    target?.scrollIntoView?.({ block: "nearest" });
   }, [open, pageId]);
 
   const onPanelKey = (e: React.KeyboardEvent) => {
@@ -149,6 +151,7 @@ export function PlayerPanel({
         ? items[at < 0 ? 0 : Math.min(items.length - 1, at + 1)]
         : items[at < 0 ? items.length - 1 : Math.max(0, at - 1)];
     next.focus({ preventScroll: true });
+    next.scrollIntoView?.({ block: "nearest" });
   };
 
   return (
@@ -192,7 +195,7 @@ export function PlayerPanel({
           data-player-panel=""
           onKeyDown={onPanelKey}
           className={cn(
-            "nova-glass nova-panel-enter absolute bottom-12 right-0 z-30 flex w-80 flex-col rounded-xl",
+            "nova-glass nova-rise-enter absolute bottom-12 right-0 z-30 flex w-80 flex-col rounded-xl",
             "max-h-[min(70vh,460px)] text-sm text-white"
           )}
         >
@@ -213,7 +216,11 @@ export function PlayerPanel({
               {label}
             </p>
           )}
-          <div data-panel-body="" className="min-h-0 flex-1 overflow-y-auto py-1">
+          <div
+            key={pageId ?? "root"}
+            data-panel-body=""
+            className="nova-fade-in min-h-0 flex-1 overflow-y-auto py-1"
+          >
             {current
               ? current.page?.({ back, close: () => close(true) })
               : rows.map((row) => (

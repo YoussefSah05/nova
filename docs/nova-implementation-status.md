@@ -8,6 +8,23 @@
 
 ## Bootstrap reconciliation — 2026-09-28
 
+### Player behaviour and layout checks (redesign R3) — 2026-11-15
+
+Contract and results: [`implementation/player-redesign.md`](implementation/player-redesign.md).
+
+- **Motion:** bar panels rise from their button and fade between pages, under the global
+  reduced-motion rule. Panel focus scrolls into view in long lists.
+- **Live bar:** the time slot's duplicate "LIVE" is gone. The badge is a "Live" status at the edge
+  and a "Go live" button behind it.
+- **Layout check:** the full player in a browser with mocked native calls at 1024×600, 1280×720
+  and 1920×1080 (episode, film, live, both panels, companion, cinema). Captions, actions and the
+  bar don't overlap at normal sizes. Cinema at 1024×600, paused in the credits with captions, is
+  crowded and recorded.
+- **Not checked:** the native AirPlay position and real video under the chrome, which need the
+  app on a Mac.
+- Independent review: no functional defects; three low issues fixed. Typecheck, ESLint, 419
+  frontend tests and the production build pass.
+
 ### Player layout zones (redesign R2) — 2026-11-15
 
 Contract and results: [`implementation/player-redesign.md`](implementation/player-redesign.md).
