@@ -359,7 +359,11 @@ pub(crate) async fn stream_subtitle_segment(
     headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("text/vtt"));
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     add_cors(&mut headers);
-    (headers, crate::captions::vtt(&window.cues)).into_response()
+    (
+        headers,
+        crate::captions::vtt(&window.cues, window.style.as_ref()),
+    )
+        .into_response()
 }
 
 fn playlist_response(body: String) -> Response {

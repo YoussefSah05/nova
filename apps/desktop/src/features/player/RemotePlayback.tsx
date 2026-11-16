@@ -43,8 +43,10 @@ import {
   DropdownMenuCheckItem,
   DropdownMenuContent,
   DropdownMenuLabel,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import type { CaptionTextColor } from "@/types";
 import { Slider } from "@/components/ui/slider";
 import { artworkSrc } from "@/lib/artwork";
 import { motion, AnimatePresence, fadeUp, staggerContainer, useReducedMotion } from "@/lib/motion";
@@ -91,12 +93,24 @@ const roundButton = cn(
   "disabled:pointer-events-none disabled:opacity-40"
 );
 
-/// The TV's caption tracks and which one shows (`null`: none).
+/// The TV's caption tracks and which one shows (`null`: none), and the
+/// look the TV can take: text colour, and a box or bare text.
 export type RemoteCaptions = {
   tracks: { id: string; name: string }[];
   selected: string | null;
   onSelect: (id: string | null) => void;
+  look?: {
+    textColor: CaptionTextColor;
+    boxed: boolean;
+    onChange: (patch: { textColor?: CaptionTextColor; boxed?: boolean }) => void;
+  };
 };
+
+const TV_TEXT_COLORS: [CaptionTextColor, string][] = [
+  ["white", "White"],
+  ["yellow", "Yellow"],
+  ["cyan", "Cyan"],
+];
 
 function captionsLabel(captions: RemoteCaptions): string {
   return captions.tracks.find((t) => t.id === captions.selected)?.name ?? "Off";
@@ -457,7 +471,12 @@ export function RemotePlaybackScreen({
                 </DropdownMenuTrigger>
                 {/* Portalled, so it carries the marker that keeps its clicks
                     off the local player underneath. */}
-                <DropdownMenuContent data-controls align="end" side="top" className="w-48">
+                <DropdownMenuContent
+                  data-controls
+                  align="end"
+                  side="top"
+                  className="max-h-[70vh] w-48 overflow-auto"
+                >
                   <DropdownMenuLabel>Captions on the TV</DropdownMenuLabel>
                   <DropdownMenuCheckItem
                     checked={captions.selected === null}
@@ -474,6 +493,45 @@ export function RemotePlaybackScreen({
                       {track.name}
                     </DropdownMenuCheckItem>
                   ))}
+                  {captions.look && (
+                    <>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuLabel>Text</DropdownMenuLabel>
+                      {TV_TEXT_COLORS.map(([color, label]) => (
+                        <DropdownMenuCheckItem
+                          key={color}
+                          checked={captions.look?.textColor === color}
+                          // The menu stays open to try another look.
+                          onSelect={(e) => {
+                            e.preventDefault();
+                            captions.look?.onChange({ textColor: color });
+                          }}
+                        >
+                          {label}
+                        </DropdownMenuCheckItem>
+                      ))}
+                      <DropdownMenuSeparator />
+                      <DropdownMenuLabel>Background</DropdownMenuLabel>
+                      <DropdownMenuCheckItem
+                        checked={captions.look.boxed}
+                        onSelect={(e) => {
+                          e.preventDefault();
+                          captions.look?.onChange({ boxed: true });
+                        }}
+                      >
+                        Box
+                      </DropdownMenuCheckItem>
+                      <DropdownMenuCheckItem
+                        checked={!captions.look.boxed}
+                        onSelect={(e) => {
+                          e.preventDefault();
+                          captions.look?.onChange({ boxed: false });
+                        }}
+                      >
+                        No box
+                      </DropdownMenuCheckItem>
+                    </>
+                  )}
                 </DropdownMenuContent>
               </DropdownMenu>
             )}

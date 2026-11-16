@@ -44,6 +44,20 @@ pub struct Cue {
 pub struct CaptionWindow {
     pub cues: Vec<Cue>,
     pub ready: bool,
+    /// How the receiver draws the cues, if set.
+    pub style: Option<CueStyle>,
+}
+
+/// A WebVTT `::cue` style. The user's TV (verified 2026-11-16) applies a
+/// `STYLE` block's colours, but not its font size or a cue's position.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CueStyle {
+    /// CSS colour of the text.
+    pub color: String,
+    /// CSS colour of the box behind it (`transparent` for none).
+    pub background: String,
+    /// CSS `text-shadow` for text without a box, where the receiver draws it.
+    pub shadow: Option<String>,
 }
 
 pub type CaptionFuture = Pin<Box<dyn Future<Output = CaptionWindow> + Send>>;
@@ -120,8 +134,20 @@ pub fn segment_span(duration_sec: f64, n: u32) -> Option<(f64, f64)> {
 
 /// A WebVTT segment. A cue crossing a segment boundary is in both segments
 /// with the same times, as HLS asks; the receiver shows it once.
-pub fn vtt(cues: &[Cue]) -> String {
+pub fn vtt(cues: &[Cue], style: Option<&CueStyle>) -> String {
     let mut out = format!("WEBVTT\n{TIMESTAMP_MAP}\n");
+    if let Some(style) = style {
+        let _ = write!(
+            out,
+            "\nSTYLE\n::cue {{\n  color: {};\n  background-color: {};\n",
+            css_value(&style.color),
+            css_value(&style.background)
+        );
+        if let Some(shadow) = &style.shadow {
+            let _ = writeln!(out, "  text-shadow: {};", css_value(shadow));
+        }
+        out.push_str("}\n");
+    }
     for cue in cues {
         let text = cue_text(&cue.text);
         if text.is_empty()
@@ -184,6 +210,16 @@ fn cue_text(text: &str) -> String {
         .join("\n")
 }
 
+/// A value that can't end the declaration or the block (no `;`, braces,
+/// blank lines or `-->`).
+fn css_value(value: &str) -> String {
+    value
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || " #(),.%-".contains(*c))
+        .collect::<String>()
+        .replace("--", "-")
+}
+
 /// A value safe inside a quoted playlist attribute.
 fn quoted(value: &str) -> String {
     value
@@ -219,6 +255,7 @@ mod tests {
                 CaptionWindow {
                     cues: vec![cue(from, from + 1.0, &format!("call {call}"))],
                     ready,
+                    style: None,
                 }
             })
         }
@@ -262,19 +299,38 @@ mod tests {
 
     #[test]
     fn a_segment_carries_the_timestamp_map_and_safe_cues() {
-        let out = vtt(&[
-            cue(3.5, 5.25, "Bonjour <b> & \"toi\""),
-            cue(3661.0, 3662.0, "ligne un\n\n ligne --> deux"),
-            cue(7.0, 7.0, "empty span"),
-            cue(8.0, 9.0, "   "),
-        ]);
+        let out = vtt(
+            &[
+                cue(3.5, 5.25, "Bonjour <b> & \"toi\""),
+                cue(3661.0, 3662.0, "ligne un\n\n ligne --> deux"),
+                cue(7.0, 7.0, "empty span"),
+                cue(8.0, 9.0, "   "),
+            ],
+            None,
+        );
         assert_eq!(
             out,
             "WEBVTT\nX-TIMESTAMP-MAP=MPEGTS:126000,LOCAL:00:00:00.000\n\
              \n00:00:03.500 --> 00:00:05.250\nBonjour &lt;b&gt; &amp; \"toi\"\n\
              \n01:01:01.000 --> 01:01:02.000\nligne un\nligne --&gt; deux\n"
         );
-        assert_eq!(vtt(&[]), format!("WEBVTT\n{TIMESTAMP_MAP}\n"));
+        assert_eq!(vtt(&[], None), format!("WEBVTT\n{TIMESTAMP_MAP}\n"));
+    }
+
+    #[test]
+    fn a_style_goes_in_a_style_block_before_the_cues() {
+        let style = CueStyle {
+            color: "#f5d90a".into(),
+            background: "transparent; } evil {".into(),
+            shadow: Some("0 0 4px #000".into()),
+        };
+        assert_eq!(
+            vtt(&[cue(1.0, 2.0, "Salut")], Some(&style)),
+            "WEBVTT\nX-TIMESTAMP-MAP=MPEGTS:126000,LOCAL:00:00:00.000\n\
+             \nSTYLE\n::cue {\n  color: #f5d90a;\n  background-color: transparent  evil ;\n\
+             \x20 text-shadow: 0 0 4px #000;\n}\n\
+             \n00:00:01.000 --> 00:00:02.000\nSalut\n"
+        );
     }
 
     #[test]

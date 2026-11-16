@@ -428,6 +428,37 @@ mod imp {
             self.apply_captions();
         }
 
+        /// Make the TV fetch the shown captions again (their style changed):
+        /// clear the selection now, and the next status tick selects it
+        /// again, so the TV drops what it loaded ahead.
+        fn reload_captions(&self) {
+            // SAFETY: main-thread reads and a media selection on the current
+            // item, which outlives the calls.
+            unsafe {
+                let Some(item) = self.player().currentItem() else {
+                    return;
+                };
+                if item.status() != AVPlayerItemStatus::ReadyToPlay
+                    || self.captions.borrow().want.is_none()
+                {
+                    return;
+                }
+                let Some(legible) = AVMediaCharacteristicLegible else {
+                    return;
+                };
+                #[allow(deprecated)]
+                let Some(group) = item
+                    .asset()
+                    .mediaSelectionGroupForMediaCharacteristic(legible)
+                else {
+                    return;
+                };
+                item.selectMediaOption_inMediaSelectionGroup(None, &group);
+                self.captions.borrow_mut().applied = Some((Retained::as_ptr(&item) as usize, None));
+                tracing::info!("airplay: captions reloaded");
+            }
+        }
+
         /// Select the item's subtitle rendition (or none) when it differs
         /// from what was applied to this item.
         fn apply_captions(&self) {
@@ -1133,6 +1164,10 @@ mod imp {
         with_main(engine, app, move |inner| inner.set_captions(track));
     }
 
+    pub fn reload_captions(engine: &Arc<AirPlayEngine>, app: &AppHandle) {
+        with_main(engine, app, |inner| inner.reload_captions());
+    }
+
     pub fn set_muted(engine: &Arc<AirPlayEngine>, app: &AppHandle, muted: bool) {
         let (engine2, app2) = (engine.clone(), app.clone());
         with_main(engine, app, move |inner| {
@@ -1215,6 +1250,12 @@ impl AirPlayEngine {
     pub fn set_captions(self: &Arc<Self>, _app: &tauri::AppHandle, _track: Option<usize>) {
         #[cfg(target_os = "macos")]
         imp::set_captions(self, _app, _track);
+    }
+
+    /// Make the TV fetch its captions again, as after a style change.
+    pub fn reload_captions(self: &Arc<Self>, _app: &tauri::AppHandle) {
+        #[cfg(target_os = "macos")]
+        imp::reload_captions(self, _app);
     }
 
     pub fn is_installed(self: &Arc<Self>) -> bool {

@@ -13,8 +13,8 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use nova_hls_proxy::{CaptionFuture, CaptionSource, CaptionWindow, Cue};
-use nova_storage::{SourceSegment, TranscriptRepository};
+use nova_hls_proxy::{CaptionFuture, CaptionSource, CaptionWindow, Cue, CueStyle};
+use nova_storage::{CaptionStyleRepository, SourceSegment, TranscriptRepository};
 use sqlx::SqlitePool;
 use tokio::sync::Mutex;
 
@@ -37,6 +37,26 @@ pub type Translate = Arc<
         + Send
         + Sync,
 >;
+
+/// The caption style for the TV: its text colour, and the box (with its
+/// opacity) or no box. The TV ignores size and position.
+pub fn cue_style(style: &nova_core::CaptionStyle) -> CueStyle {
+    let color = match style.text_color.as_str() {
+        "yellow" => "#f5d90a",
+        "cyan" => "#5fe3e0",
+        _ => "#ffffff",
+    };
+    let boxed = style.background == "box";
+    CueStyle {
+        color: color.into(),
+        background: if boxed {
+            format!("rgba(0,0,0,{:.2})", style.bg_opacity.clamp(0.0, 1.0))
+        } else {
+            "transparent".into()
+        },
+        shadow: (!boxed).then(|| "0 0 4px #000, 0 0 2px #000".into()),
+    }
+}
 
 /// Whether `windows` (`[start, end)`, any order) cover `[from, to)`.
 pub fn covers(windows: &[(f64, f64)], from: f64, to: f64) -> bool {
@@ -197,19 +217,21 @@ impl CaptionSource for TranslatedCaptions {
         let (inner, translate) = (Arc::clone(&self.inner), Arc::clone(&self.translate));
         Box::pin(async move {
             let (lines, ready) = inner.lines(from_sec, to_sec).await;
+            let style = Some(inner.style().await);
             // Translated once the span is final: a waiting segment looks
             // again every half second and would translate each time.
             if !ready || lines.is_empty() {
                 return CaptionWindow {
                     cues: Vec::new(),
                     ready,
+                    style,
                 };
             }
             let cues = match inner.language().await {
                 Some(language) => translate(language, lines).await.unwrap_or_default(),
                 None => Vec::new(),
             };
-            CaptionWindow { cues, ready }
+            CaptionWindow { cues, ready, style }
         })
     }
 }
@@ -285,7 +307,20 @@ impl Inner {
                 text: s.text,
             })
             .collect();
-        CaptionWindow { cues, ready }
+        CaptionWindow {
+            cues,
+            ready,
+            style: Some(self.style().await),
+        }
+    }
+
+    /// The profile's caption style, as the TV can draw it.
+    async fn style(&self) -> CueStyle {
+        let style = CaptionStyleRepository::new(&self.pool)
+            .get()
+            .await
+            .unwrap_or_default();
+        cue_style(&style)
     }
 }
 
@@ -299,6 +334,23 @@ impl CaptionSource for TranscriptCaptions {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_tv_style_is_a_box_or_bare_text_in_the_chosen_colour() {
+        let boxed = cue_style(&nova_core::CaptionStyle {
+            text_color: "yellow".into(),
+            background: "box".into(),
+            bg_opacity: 0.6,
+            ..Default::default()
+        });
+        assert_eq!(boxed.color, "#f5d90a");
+        assert_eq!(boxed.background, "rgba(0,0,0,0.60)");
+        assert!(boxed.shadow.is_none());
+        let bare = cue_style(&nova_core::CaptionStyle::default());
+        assert_eq!(bare.color, "#ffffff");
+        assert_eq!(bare.background, "transparent");
+        assert!(bare.shadow.is_some());
+    }
 
     #[test]
     fn coverage_joins_touching_windows_in_any_order() {
@@ -337,7 +389,8 @@ mod tests {
             Duration::ZERO,
         );
         // No transcript yet: nothing, not ready while a session transcribes.
-        assert_eq!(source.window(0.0, 4.0).await, CaptionWindow::default());
+        let empty = source.window(0.0, 4.0).await;
+        assert!(!empty.ready && empty.cues.is_empty());
 
         let repo = TranscriptRepository::new(&pool);
         let id = repo

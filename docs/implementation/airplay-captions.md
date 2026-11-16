@@ -146,3 +146,22 @@ the original captions.
 - the language menu switches the TV's captions;
 - translated lines arrive in time;
 - Stop AirPlay and quitting Nova clear the TV.
+
+## Caption look on the TV (2026-11-16)
+
+**Tested on the Samsung TV** with a QuickTime stream that had five subtitle tracks:
+- **Applied:** a WebVTT `STYLE` block's colours, and bold/italic markup.
+- **Not applied:** font size and cue position.
+
+**Built:**
+- **Style source:** subtitle segments carry a `STYLE ::cue` block made from the profile's
+  caption style: the text colour, then either a black box at its opacity or no box
+  (transparent, with a text shadow where the TV draws one).
+- **Menu:** the TV captions menu adds Text (White, Yellow, Cyan) and Background (Box, No box).
+  These save the profile's caption style, which the Mac player shares.
+- **Reload:** after the style is saved, `airplay_reload_captions` clears the TV's caption
+  selection. The next status tick selects it again, so the TV drops the captions it loaded
+  ahead (about a minute) and fetches them with the new look.
+
+**To check on the TV:** No box shows bare text, and the new look appears within a few seconds
+of a change.

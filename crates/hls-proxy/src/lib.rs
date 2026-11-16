@@ -37,7 +37,7 @@ use thiserror::Error;
 use tokio::net::TcpListener;
 use tokio::sync::oneshot;
 
-pub use captions::{CaptionFuture, CaptionSource, CaptionTrack, CaptionWindow, Cue};
+pub use captions::{CaptionFuture, CaptionSource, CaptionTrack, CaptionWindow, Cue, CueStyle};
 pub use cast::{CastError, CastLink};
 pub use manifest::{inject_subtitles, rewrite_manifest, SubtitleTrack};
 pub use nova_media::PlaybackRoute;
@@ -834,6 +834,7 @@ mod tests {
                         .into_iter()
                         .collect(),
                     ready,
+                    style: None,
                 }
             })
         }

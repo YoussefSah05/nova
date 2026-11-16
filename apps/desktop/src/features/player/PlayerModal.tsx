@@ -32,7 +32,7 @@ import {
 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
-import type { LiveChannelSummary } from "@/types";
+import type { CaptionTextColor, LiveChannelSummary } from "@/types";
 import { useProfileSettings } from "@/features/settings/useProfileSettings";
 
 import { CaptionOverlay, type CaptionMode, type Cue } from "./CaptionOverlay";
@@ -542,6 +542,20 @@ export function PlayerModal({
       track: tvCaptionIndex >= 0 ? tvCaptionIndex : null,
     }).catch(() => undefined);
   }, [airplay.engaged, airplay.captionTracks.length, tvCaptionIndex]);
+  // The TV's caption look is the profile's caption style; once stored, the
+  // TV fetches its captions again to show it.
+  const saveCaptionStyle = captionStyleState.saveStyle;
+  const changeTvLook = useCallback(
+    (patch: { textColor?: CaptionTextColor; boxed?: boolean }) => {
+      void saveCaptionStyle({
+        ...(patch.textColor ? { textColor: patch.textColor } : {}),
+        ...(patch.boxed === undefined ? {} : { background: patch.boxed ? "box" : "shadow" }),
+      })
+        .then(() => invoke("airplay_reload_captions"))
+        .catch(() => undefined);
+    },
+    [saveCaptionStyle]
+  );
   const chooseTvCaptions = useCallback(
     (id: string | null) => {
       if (id === null) setCaptionMode("off");
@@ -2061,6 +2075,11 @@ export function PlayerModal({
                       tracks: airplay.captionTracks,
                       selected: tvCaptions,
                       onSelect: chooseTvCaptions,
+                      look: {
+                        textColor: captionStyleState.style.textColor,
+                        boxed: captionStyleState.style.background === "box",
+                        onChange: changeTvLook,
+                      },
                     }
                   : null
               }

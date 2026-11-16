@@ -807,6 +807,16 @@ pub async fn airplay_set_captions(
     Ok(())
 }
 
+/// Make the TV fetch its captions again: their style changed.
+#[tauri::command]
+pub async fn airplay_reload_captions(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<(), ApiError> {
+    state.airplay.reload_captions(&app);
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn airplay_set_paused(
     paused: bool,

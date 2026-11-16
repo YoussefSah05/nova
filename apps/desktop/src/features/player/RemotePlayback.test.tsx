@@ -118,6 +118,36 @@ describe("RemotePlaybackScreen", () => {
     expect(onSelect).toHaveBeenLastCalledWith(null);
   });
 
+  it("sets the TV captions' colour and box, keeping the menu open", async () => {
+    const store = createRemoteStore();
+    store.report(report());
+    const onChange = vi.fn();
+    render(
+      <RemotePlaybackScreen
+        icon={null}
+        deviceLabel="AirPlay"
+        title="Fixture film"
+        isLive={false}
+        connecting={false}
+        store={store}
+        controls={{ setPaused: vi.fn(), seekTo: vi.fn() }}
+        stopLabel="Stop"
+        onStop={vi.fn()}
+        captions={{
+          tracks: [{ id: "source", name: "Original" }],
+          selected: "source",
+          onSelect: vi.fn(),
+          look: { textColor: "white", boxed: true, onChange },
+        }}
+      />
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Captions on the TV: Original" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Yellow" }));
+    expect(onChange).toHaveBeenCalledWith({ textColor: "yellow" });
+    await userEvent.click(screen.getByRole("menuitem", { name: "No box" }));
+    expect(onChange).toHaveBeenLastCalledWith({ boxed: false });
+  });
+
   it("offers no captions button where the route carries none", () => {
     const store = createRemoteStore();
     store.report(report());
