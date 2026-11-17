@@ -65,8 +65,8 @@ Source: [`evaluations/dub-emotion-lipsync-2026-11.md`](../evaluations/dub-emotio
    - `fit_translations` shortens lines too long for their room;
    - Fish's short lines are voiced from the speaker's dubbed French take
      (`Delivery::Dubbed`), as Fish infers the language.
-   - **Next:** the IWSLT Arabic LoRA converted to MLX for Arabic short lines, and DiariZen in
-     place of pyannote for speaker turns.
+   - the IWSLT Arabic LoRA (converted to MLX) and DiariZen were measured and not adopted:
+     no gain on this film (evaluation §6).
 3. **Keep the actor's pauses** (dropped): only 8 of 86 lines on Tears of Steel have a pause
    inside them (gaps of 0.15 s or more), because the line plan already splits at the actor's
    pauses. Voicing those few in phrases is not worth the work; the earlier "40% of lines"
