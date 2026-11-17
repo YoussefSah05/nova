@@ -1,0 +1,21 @@
+[package]
+name = "nova-dub-offline"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Dub one title from the command line (milestone D1)"
+
+[dependencies]
+nova-core = { path = "../../crates/core" }
+nova-dub = { path = "../../crates/dub" }
+nova-media = { path = "../../crates/media" }
+nova-storage = { path = "../../crates/storage" }
+nova-translate = { path = "../../crates/translate" }
+anyhow = { workspace = true }
+clap = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sqlx = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }

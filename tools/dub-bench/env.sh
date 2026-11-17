@@ -7,6 +7,9 @@ fi
 export UV_CACHE_DIR="$DUB_BENCH_ROOT/cache/uv"
 export UV_PYTHON_INSTALL_DIR="$DUB_BENCH_ROOT/cache/python"
 export HF_HOME="$DUB_BENCH_ROOT/cache/hf"
+# Moving HF_HOME also moves where the login token is looked up; keep the user's
+# own login (gated models such as pyannote need it).
+export HF_TOKEN_PATH="${HF_TOKEN_PATH:-$HOME/.cache/huggingface/token}"
 export TORCH_HOME="$DUB_BENCH_ROOT/cache/torch"
 export XDG_CACHE_HOME="$DUB_BENCH_ROOT/cache/xdg"
 export TMPDIR="$DUB_BENCH_ROOT/tmp"
