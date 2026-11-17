@@ -116,6 +116,15 @@ def separate(worker: Worker, req: dict) -> dict:
     if dialogue.shape[1] != mix.shape[1]:
         dialogue = np.repeat(dialogue[:, :1], mix.shape[1], axis=1)
     dialogue = dialogue[:n]
+    # The separator peak-normalises its stems (normalization_threshold), so the
+    # dialogue it writes can be quieter than it is inside the mix; subtracting it
+    # as written leaves the voice in the background (a third of it, about -10 dB,
+    # on Tears of Steel). Restore the dialogue's level in the mix by least squares
+    # first, so the stems sum back to the mix and loudness matches the actor.
+    level = float(np.vdot(mix[:n], dialogue) / max(float(np.vdot(dialogue, dialogue)), 1e-12))
+    if not 0.25 <= level <= 4.0:
+        raise RuntimeError(f"separated dialogue does not fit the mix (gain {level:.3f})")
+    dialogue = dialogue * level
     background = mix[:n] - dialogue
     final_dialogue = out_dir / "dialogue.wav"
     if dialogue_path != final_dialogue:
@@ -127,6 +136,7 @@ def separate(worker: Worker, req: dict) -> dict:
         "background": str(out_dir / "background.wav"),
         "sample_rate": rate,
         "seconds": round(n / rate, 3),
+        "dialogue_gain": round(level, 4),
     }
 
 

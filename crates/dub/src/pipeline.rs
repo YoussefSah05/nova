@@ -12,12 +12,14 @@ use thiserror::Error;
 
 use crate::fit::{self, Fit};
 use crate::mix::{self, Placement};
-use crate::plan::Line;
+use crate::plan::{self, Line};
 use crate::speakers::{self, Reference, Turn};
 use crate::worker::{Worker, WorkerError};
 
 /// The separator's native rate, and the mix's.
 const SEPARATION_RATE: u32 = 44_100;
+/// Bumped when the worker changes how stems are made, so old ones are not reused.
+const STEMS_FORMAT: &str = "v2";
 pub const MIX_RATE: u32 = 48_000;
 const SPEAKER_RATE: u32 = 16_000;
 const REFERENCE_RATE: u32 = 24_000;
@@ -101,6 +103,10 @@ pub struct Settings {
 
 /// What [`prepare`] made, shared by every target language.
 pub struct Prepared {
+    /// The lines, with their edges moved onto the speech diarization heard.
+    pub lines: Vec<Line>,
+    /// Diarization turns (empty without diarization).
+    pub turns: Vec<Turn>,
     pub dialogue: Pcm,
     pub background: Pcm,
     pub speakers: Vec<usize>,
@@ -121,6 +127,8 @@ pub struct PrepareReport {
     pub speaker_sec: f64,
     /// Diarization turns found (diarize method only).
     pub turns: Option<usize>,
+    /// Line edges moved onto diarized speech.
+    pub snapped: Option<speakers::Snapped>,
     /// Lines left undubbed because diarization heard no speech under them.
     pub no_speech_lines: usize,
     pub speaker_threshold: f32,
@@ -137,18 +145,20 @@ pub async fn prepare(
     lines: &[Line],
     settings: &Settings,
 ) -> Result<Prepared, DubError> {
+    let mut lines = lines.to_vec();
     let stems = work_dir.join("stems");
     let dialogue_path = stems.join("dialogue.wav");
     let background_path = stems.join("background.wav");
     let model_path = stems.join("model.txt");
     let started = Instant::now();
-    // Stems are reused only when the same separation model made them.
+    // Stems are reused only when the same separation model made them, in the
+    // current stem format (v2: dialogue restored to its level in the mix).
+    let marker = format!("{} {STEMS_FORMAT}", settings.separator_model);
     let stems_model = tokio::fs::read_to_string(&model_path)
         .await
         .unwrap_or_default();
-    let separated_now = !(dialogue_path.exists()
-        && background_path.exists()
-        && stems_model.trim() == settings.separator_model);
+    let separated_now =
+        !(dialogue_path.exists() && background_path.exists() && stems_model.trim() == marker);
     if separated_now {
         tokio::fs::create_dir_all(&stems).await?;
         let mix_path = work_dir.join("mix.wav");
@@ -168,7 +178,7 @@ pub async fn prepare(
             )
             .await?;
         tokio::fs::remove_file(&mix_path).await?;
-        tokio::fs::write(&model_path, &settings.separator_model).await?;
+        tokio::fs::write(&model_path, &marker).await?;
     }
     let separation_sec = started.elapsed().as_secs_f64();
 
@@ -177,26 +187,30 @@ pub async fn prepare(
     let voice_path = work_dir.join("dialogue-16k.wav");
     pcm::write_wav(&voice_path, &voice).await?;
     drop(voice);
-    let (speakers, has_speech, turns) = match settings.speakers {
+    let (speakers, has_speech, turns, snapped) = match settings.speakers {
         SpeakerMethod::Diarize => {
             let answer = worker
                 .request("diarize", json!({ "audio": voice_path }), EMBED_DEADLINE)
                 .await?;
             let turns = parse_turns(answer.get("turns"))?;
-            let speech = lines
+            // Speech is judged on the transcript's own bounds, before they move.
+            let speech: Vec<bool> = lines
                 .iter()
                 .map(|line| speakers::speech_share(line, &turns) >= MIN_SPEECH_SHARE)
                 .collect();
+            let snapped = speakers::snap_to_speech(&mut lines, &turns);
+            plan::set_rooms(&mut lines, f64::INFINITY);
             (
-                speakers::assign_turns(lines, &turns),
+                speakers::assign_turns(&lines, &turns),
                 speech,
-                Some(turns.len()),
+                turns,
+                Some(snapped),
             )
         }
         SpeakerMethod::Embeddings => {
             let spans: Vec<[f64; 2]> = (0..lines.len())
                 .map(|i| {
-                    let (start, end) = speakers::embedding_span(lines, i);
+                    let (start, end) = speakers::embedding_span(&lines, i);
                     [start, end]
                 })
                 .collect();
@@ -212,6 +226,7 @@ pub async fn prepare(
             (
                 speakers::cluster(&embeddings, settings.speaker_threshold),
                 speech,
+                Vec::new(),
                 None,
             )
         }
@@ -251,13 +266,16 @@ pub async fn prepare(
         separated_now,
         speaker_method: settings.speakers,
         speaker_sec,
-        turns,
+        turns: snapped.map(|_| turns.len()),
+        snapped,
         no_speech_lines: has_speech.iter().filter(|heard| !**heard).count(),
         speaker_threshold: settings.speaker_threshold,
         speaker_count,
         references: references.iter().map(|(r, _)| r.clone()).collect(),
     };
     Ok(Prepared {
+        lines,
+        turns,
         dialogue,
         background,
         speakers,
@@ -385,12 +403,12 @@ pub struct TrackReport {
 pub async fn dub(
     worker: &mut Worker,
     prepared: &Prepared,
-    lines: &[Line],
     translations: &[Option<String>],
     lang: &str,
     route: &Route,
     work_dir: &Path,
 ) -> Result<(Pcm, TrackReport), DubError> {
+    let lines = &prepared.lines;
     let wall = Instant::now();
     let takes_dir = work_dir.join(lang);
     tokio::fs::create_dir_all(&takes_dir).await?;
@@ -546,6 +564,12 @@ pub async fn dub(
             (detail.start, placed_end.max(detail.start + detail.slot_sec))
         })
         .collect();
+    let kept: Vec<(f64, f64)> = details
+        .iter()
+        .filter(|detail| detail.fit.is_none())
+        .map(|detail| (detail.start, detail.start + detail.slot_sec))
+        .collect();
+    let spans = mix::duck_spans(&spans, &kept, &prepared.turns);
     let envelope = mix::duck_envelope(prepared.background.frames(), MIX_RATE, &spans);
     let placements: Vec<Placement> = placed
         .iter()

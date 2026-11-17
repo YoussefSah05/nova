@@ -177,6 +177,83 @@ pub fn assign_turns(lines: &[Line], turns: &[Turn]) -> Vec<usize> {
         .collect()
 }
 
+/// A line edge in silence moves at most this far to reach the speech.
+pub const SNAP_MAX_SEC: f64 = 1.0;
+/// A line end inside speech that goes on is extended at most this far.
+pub const EXTEND_MAX_SEC: f64 = 0.6;
+
+/// How many line starts and ends [`snap_to_speech`] moved.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
+pub struct Snapped {
+    pub starts: usize,
+    pub ends: usize,
+}
+
+/// Move line edges onto the speech diarization heard. Whisper's word times run
+/// early by 0.2–0.9 s against the app's aligner on Tears of Steel, while pyannote
+/// onsets agree with the aligner within about 30 ms; a dub placed on the Whisper
+/// start talks before the actor does.
+///
+/// - **Start:** when it sits in silence, or in a turn that ends within
+///   [`SNAP_MAX_SEC`], it moves to the first turn starting within that distance
+///   (and before the line's end).
+/// - **End:** when it sits in silence, it moves back to the last turn ending
+///   within [`SNAP_MAX_SEC`] (and after the start); when the speech carries on, it
+///   extends to that turn's end, by at most [`EXTEND_MAX_SEC`] and never into the
+///   next line.
+///
+/// Lines stay in order; call [`crate::plan::set_rooms`] afterwards.
+pub fn snap_to_speech(lines: &mut [Line], turns: &[Turn]) -> Snapped {
+    let mut snapped = Snapped::default();
+    let containing = |t: f64| turns.iter().find(|turn| turn.start <= t && t < turn.end);
+    for i in 0..lines.len() {
+        let (start, end) = (lines[i].start, lines[i].end);
+        let previous_end = if i > 0 {
+            lines[i - 1].end
+        } else {
+            f64::NEG_INFINITY
+        };
+        let next_start = lines.get(i + 1).map_or(f64::INFINITY, |next| next.start);
+
+        let leaving_soon = containing(start).is_none_or(|turn| turn.end - start <= SNAP_MAX_SEC);
+        let onset = turns
+            .iter()
+            .map(|turn| turn.start)
+            .filter(|&t| t > start && t < (start + SNAP_MAX_SEC).min(end))
+            .min_by(f64::total_cmp);
+        let mut new_start = start;
+        if let (true, Some(onset)) = (leaving_soon, onset) {
+            new_start = onset;
+        }
+        new_start = new_start.max(previous_end);
+
+        let mut new_end = end;
+        match containing(end - 1e-6) {
+            None => {
+                let offset = turns
+                    .iter()
+                    .map(|turn| turn.end)
+                    .filter(|&t| t < end && t > (end - SNAP_MAX_SEC).max(new_start))
+                    .max_by(f64::total_cmp);
+                if let Some(offset) = offset {
+                    new_end = offset;
+                }
+            }
+            Some(turn) => {
+                new_end = turn.end.min(end + EXTEND_MAX_SEC).min(next_start).max(end);
+            }
+        }
+        if new_end <= new_start {
+            continue;
+        }
+        snapped.starts += usize::from(new_start != start);
+        snapped.ends += usize::from(new_end != end);
+        lines[i].start = new_start;
+        lines[i].end = new_end;
+    }
+    snapped
+}
+
 /// The share of `line` that diarization heard as speech (any speaker), 0–1.
 /// Whisper invents short lines over music ("Thank you."); they overlap no turn.
 pub fn speech_share(line: &Line, turns: &[Turn]) -> f64 {
@@ -327,6 +404,52 @@ mod tests {
         // nearest turn (3.0–5.0) is 00; line 3's nearest is 17–18 (2 s away, against 3 s).
         assert_eq!(assign_turns(&lines, &turns), vec![0, 1, 1, 0]);
         assert_eq!(assign_turns(&lines, &[]), vec![0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn early_starts_move_onto_the_speech() {
+        // Whisper's starts run early: line 0 starts in silence, line 1 inside the
+        // last moments of another speaker's turn.
+        let mut lines = vec![line(0, 4.32, 6.24), line(1, 30.0, 34.28)];
+        let turns = [
+            turn(4.705, 6.9, "A"),
+            turn(23.9, 30.19, "B"),
+            turn(30.42, 35.97, "C"),
+        ];
+        let snapped = snap_to_speech(&mut lines, &turns);
+        assert_eq!((lines[0].start, lines[1].start), (4.705, 30.42));
+        // Line 0's end is inside speech that goes on: extended to the turn's end.
+        assert!((lines[0].end - 6.84).abs() < 1e-9, "{}", lines[0].end);
+        // Line 1's end is inside a turn that goes on past the cap.
+        assert!((lines[1].end - 34.88).abs() < 1e-9, "{}", lines[1].end);
+        assert_eq!(snapped, Snapped { starts: 2, ends: 2 });
+    }
+
+    #[test]
+    fn edges_in_speech_or_far_from_it_stay() {
+        // Start inside a long turn (a sentence boundary mid-speech) stays; an end
+        // in silence with no turn ending within reach stays.
+        let mut lines = vec![line(0, 10.0, 12.0), line(1, 20.0, 22.0)];
+        let turns = [turn(5.0, 11.5, "A"), turn(20.5, 20.9, "A")];
+        snap_to_speech(&mut lines, &turns);
+        assert_eq!(lines[0].start, 10.0);
+        assert_eq!(lines[0].end, 11.5);
+        // Line 1 starts in silence and moves to the onset; its end is in silence
+        // but the last turn ended more than a second earlier, so it stays.
+        assert_eq!((lines[1].start, lines[1].end), (20.5, 22.0));
+        // Nothing heard: nothing moves.
+        let mut alone = vec![line(0, 1.0, 2.0)];
+        assert_eq!(snap_to_speech(&mut alone, &[]), Snapped::default());
+        assert_eq!((alone[0].start, alone[0].end), (1.0, 2.0));
+    }
+
+    #[test]
+    fn an_extension_never_reaches_the_next_line() {
+        let mut lines = vec![line(0, 0.0, 2.0), line(1, 2.2, 4.0)];
+        let turns = [turn(0.0, 3.0, "A"), turn(3.0, 4.5, "B")];
+        snap_to_speech(&mut lines, &turns);
+        assert_eq!(lines[0].end, 2.2);
+        assert!(lines[1].start >= lines[0].end);
     }
 
     #[test]

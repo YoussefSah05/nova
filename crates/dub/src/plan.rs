@@ -66,25 +66,32 @@ pub fn lines(source: &[SourceLine], media_end: f64) -> Vec<Line> {
         merged.push((segment.start, segment.end, text.to_string()));
     }
 
-    let starts: Vec<f64> = merged.iter().map(|(s, _, _)| *s).collect();
-    merged
+    let mut lines: Vec<Line> = merged
         .into_iter()
         .enumerate()
-        .map(|(index, (start, end, text))| {
-            let next = starts.get(index + 1).copied().unwrap_or(f64::INFINITY);
-            let room_end = (next - NEXT_LINE_GUARD_SEC)
-                .min(end + MAX_SPILL_SEC)
-                .min(media_end)
-                .max(end);
-            Line {
-                index,
-                start,
-                end,
-                room_end,
-                text,
-            }
+        .map(|(index, (start, end, text))| Line {
+            index,
+            start,
+            end,
+            room_end: end,
+            text,
         })
-        .collect()
+        .collect();
+    set_rooms(&mut lines, media_end);
+    lines
+}
+
+/// Set each line's `room_end` from the line after it (call again after moving
+/// line bounds).
+pub fn set_rooms(lines: &mut [Line], media_end: f64) {
+    for i in 0..lines.len() {
+        let next = lines.get(i + 1).map_or(f64::INFINITY, |next| next.start);
+        let end = lines[i].end;
+        lines[i].room_end = (next - NEXT_LINE_GUARD_SEC)
+            .min(end + MAX_SPILL_SEC)
+            .min(media_end)
+            .max(end);
+    }
 }
 
 /// Whether `text` ends a sentence (closing quotes and brackets aside).

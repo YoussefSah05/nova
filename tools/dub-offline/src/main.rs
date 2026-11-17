@@ -140,7 +140,6 @@ async fn main() -> Result<()> {
         let (track, report) = pipeline::dub(
             &mut worker,
             &prepared,
-            &lines,
             &translations,
             lang,
             &route,

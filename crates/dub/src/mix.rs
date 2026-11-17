@@ -8,6 +8,8 @@
 use ebur128::{EbuR128, Mode};
 use nova_media::pcm::Pcm;
 
+use crate::speakers::Turn;
+
 /// Line gains are clamped to this many dB either way.
 pub const MAX_GAIN_DB: f64 = 12.0;
 /// Fade in and out of each placed line.
@@ -37,6 +39,40 @@ pub fn loudness_dual_mono(samples: &[f32], rate: u32) -> Option<f64> {
 /// The gain that brings a dub at `dub_lufs` to `target_lufs`, clamped.
 pub fn gain_db(target_lufs: f64, dub_lufs: f64) -> f64 {
     (target_lufs - dub_lufs).clamp(-MAX_GAIN_DB, MAX_GAIN_DB)
+}
+
+/// Where the original dialogue is ducked: each dubbed span, plus every speech
+/// turn that overlaps one (so speech running past a line's edges is replaced,
+/// not heard in English under the dub), less the spans of lines kept in the
+/// original on purpose. Speech that touches no dubbed line stays as it is.
+pub fn duck_spans(dubbed: &[(f64, f64)], kept: &[(f64, f64)], turns: &[Turn]) -> Vec<(f64, f64)> {
+    let mut spans = dubbed.to_vec();
+    for turn in turns {
+        let touches = dubbed
+            .iter()
+            .any(|&(start, end)| turn.start < end && start < turn.end);
+        if !touches {
+            continue;
+        }
+        let mut pieces = vec![(turn.start, turn.end)];
+        for &(keep_start, keep_end) in kept {
+            pieces = pieces
+                .into_iter()
+                .flat_map(|(start, end)| {
+                    if keep_end <= start || end <= keep_start {
+                        vec![(start, end)]
+                    } else {
+                        [(start, keep_start), (keep_end, end)]
+                            .into_iter()
+                            .filter(|(a, b)| b > a)
+                            .collect()
+                    }
+                })
+                .collect();
+        }
+        spans.extend(pieces);
+    }
+    spans
 }
 
 /// The dialogue stem's gain over `frames` frames: 1 outside dubbed spans, 0
@@ -158,6 +194,33 @@ mod tests {
         assert!(envelope[215] > 0.0 && envelope[215] < 1.0);
         assert_eq!(envelope[219], 1.0);
         assert_eq!(envelope[399], 1.0);
+    }
+
+    fn turn(start: f64, end: f64) -> Turn {
+        Turn {
+            start,
+            end,
+            label: "A".into(),
+        }
+    }
+
+    #[test]
+    fn whole_turns_around_dubbed_lines_are_ducked_except_kept_lines() {
+        let turns = [turn(0.0, 5.0), turn(10.0, 12.0), turn(20.0, 30.0)];
+        let spans = duck_spans(&[(1.0, 3.0), (21.0, 22.0)], &[(25.0, 26.0)], &turns);
+        // The dubbed spans, the first turn whole, the third without the kept line;
+        // the second turn touches no dubbed line and stays.
+        assert_eq!(
+            spans,
+            vec![
+                (1.0, 3.0),
+                (21.0, 22.0),
+                (0.0, 5.0),
+                (20.0, 25.0),
+                (26.0, 30.0)
+            ]
+        );
+        assert_eq!(duck_spans(&[], &[], &turns), vec![]);
     }
 
     #[test]
