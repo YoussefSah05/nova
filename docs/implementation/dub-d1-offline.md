@@ -1,6 +1,6 @@
 # Dub D1: one title dubbed end to end, offline
 
-Status: done 2026-11-17, branch `feat/dub-d1-offline`. Owner listening check pending.
+Status: done 2026-11-17 (`feat/dub-d1-offline`), listening fixes on `fix/dub-sync-and-original-leak`.
 Plan: [`ai-engine-plan-2026-11.md`](ai-engine-plan-2026-11.md) (E5 fast dub, E6 full dub).
 Voice picks: E0 in [`../nova-implementation-status.md`](../nova-implementation-status.md).
 Research: [`../research/dubbing-sota-2026-11.md`](../research/dubbing-sota-2026-11.md).
@@ -235,3 +235,57 @@ These figures are from the run after the review fixes. The first run used stoppe
    translations, since the latter belong to lever 1.
 3. **Keeping short real lines** that diarization misses: a lower share threshold when the
    ASR words carry confidence.
+
+## Listening fixes (2026-11-17)
+
+The owner's listening check said the voices were good. Two problems remained: the original
+voices could still be heard under the dub, and the dub was not fully in sync.
+
+**Causes, as measured**
+
+- **Separation left the voice in the background.**
+  - audio-separator peak-normalises its stems (`normalization_threshold` 0.9). The dialogue
+    it wrote sat in the mix at 1.32× its stored level.
+  - "Mix minus dialogue" therefore kept about a third of the voice in the background stem,
+    about −10 dB.
+  - Whisper understood the background stem alone on 12 of the 12 longest lines.
+  - The same scaling made every dub about 2.4 dB quieter than the actor, because loudness
+    was matched to the scaled stem.
+- **The lines started early.**
+  - The mlx-whisper start times were 0.2–0.9 s early against the app's CTC-aligned
+    transcript (median 0.43 s early; only 1 of 16 lines within 0.15 s).
+  - pyannote's onsets agree with the aligner within about 30 ms.
+- **Speech past a line's edges was not ducked:** 31 s of the 140 s of diarized speech.
+
+**Fixes**
+
+- **Worker:** restores the dialogue's level in the mix (least squares) before subtracting
+  it. Stems now carry a format marker (`v2`), so the old stems were made again. The gain
+  after the fix is 0.993.
+- **`speakers::snap_to_speech`:** line edges that fall in silence (or at the tail of
+  another turn) move onto diarized speech, by at most 1 s. Edges inside continuing speech
+  extend by at most 0.6 s, never into the next line. On this film 77 starts and 92 ends
+  moved.
+- **`mix::duck_spans`:** the original dialogue is ducked over every speech turn that
+  touches a dubbed line, except lines kept in the original on purpose.
+
+**After the fixes** (same film, both languages)
+
+| | Before | After |
+|---|---|---|
+| Background alone understood by Whisper (12 longest lines) | 12 of 12 | 4 of 12, mostly garbled |
+| Dub start against the aligned start, median | 0.43 s early | 0.05 s early |
+| Lines within 0.15 s of the aligned start | 1 of 16 | 10–11 of 16 |
+| Round-trip error, mean over all lines (fr WER / ar CER) | 0.40 / 0.59 | 0.25 / 0.40 |
+| Diarized speech left un-ducked | 31 s | 23 s |
+
+**Notes on the "after" figures**
+
+- **What is left un-ducked:** 23 s of speech that neither transcript has words for (shouts,
+  efforts, breaths, robot sounds). Keeping it is intended.
+- **Speaker similarity** fell from 0.81 to 0.76 (fr) and from 0.76 to 0.75 (ar). Before the
+  fix, the actor's own voice leaked into the scored clips, which flattered the score
+  against a reference cut from that voice.
+- **Remaining bleed** is on loud or reverberant lines (the nightmare line at 39.5 s). If
+  listening still finds it, the next step is a gentle background duck under dubbed lines,
+  or a separation model trained on dialogue.

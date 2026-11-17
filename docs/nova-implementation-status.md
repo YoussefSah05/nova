@@ -290,6 +290,15 @@ Contract and results: [`implementation/dub-d1-offline.md`](implementation/dub-d1
 
   Accepted as known limits in the contract: one failure ends a track, whole-file buffers,
   overlapping source segments.
+- **Listening fixes (owner check 2026-11-17: "voices are good", but English under the dub and
+  not fully in sync):**
+  - the worker restores the separated dialogue's level before subtracting it (the separator
+    normalised it, which left a third of the voice in the background);
+  - line edges snap onto diarized speech (mlx-whisper starts ran 0.43 s early);
+  - whole speech turns around dubbed lines are ducked.
+  - Results: background-only English went from 12 of 12 lines to 4 of 12, mostly garbled;
+    the median start error went from 0.43 s to 0.05 s; round-trip error went from 0.40 to
+    0.25 (fr) and from 0.59 to 0.40 (ar).
 - **Not in the app yet (D2):** worker lifecycle and leases, manifest entries, the HLS
   alternate audio rendition, the audio picker, storage and caching.
 
