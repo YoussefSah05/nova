@@ -17,9 +17,13 @@
 //! [`vod_hls::VodHls`] serves a title as seekable VOD HLS, cutting segments on
 //! demand (AirPlay, where a single file can't be seeked ahead).
 //!
+//! [`pcm`] moves float PCM in and out of ffmpeg for the dubbing pipeline: decode,
+//! float WAV, `atempo` and the dub MKV mux.
+//!
 //! See `docs/reference/ffmpeg.md` for canonical FFmpeg invocations.
 
 pub mod audio;
+pub mod pcm;
 pub mod probe;
 pub mod remux;
 pub mod thumbnail;
