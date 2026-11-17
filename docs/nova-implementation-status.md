@@ -250,6 +250,49 @@ Contract and as-built notes: [`implementation/e2-scheduler.md`](implementation/e
   - Deadlines for ASR windows.
   - Lanes and pressure have not yet been checked in the running app.
 
+### Offline dub of one title (D1) — 2026-11-17
+
+Contract and results: [`implementation/dub-d1-offline.md`](implementation/dub-d1-offline.md).
+
+- **What exists:** a film can be dubbed end to end from the command line
+  (`tools/dub-offline`), with no app involved:
+  **separate → diarize → voice references → Opus-MT → TTS → fit → mix → MKV**.
+- **Pieces D2 reuses:**
+  - `crates/dub`: line plan, speakers, fitting ladder, BS.1770 mix, worker client;
+  - `crates/media::pcm`: decode, float WAV, `atempo`, dub mux;
+  - the Python dub worker in `resources/dub-worker/`, with the ADR-0011 protocol and one
+    model at a time.
+- **Models:**
+  - separation: Mel-RoFormer (vocals);
+  - speakers: pyannote community-1 on MPS (the owner accepted its terms); WavLM-SV
+    clustering is the fallback;
+  - voices: Qwen3-TTS 1.7B (fr) and VoxCPM2 (ar).
+- **Tears of Steel (734 s), fr and ar:**
+  - 92 (fr) and 91 (ar) of 105 lines dubbed;
+  - about 5 minutes per language after a 186 s separation and a 35–46 s diarization;
+  - lines ≥ 1.5 s: round-trip WER 0.11 (fr) and CER 0.15 (ar), speaker similarity
+    0.85 / 0.84.
+- **Known gaps:**
+  - 3 French and 5 Arabic lines are still too long after a 1.15× stretch;
+  - 2 French and 3 Arabic lines keep the original, because the runaway guard stopped every
+    take;
+  - 6 real short lines stay in English because diarization did not hear them;
+  - short-line scores are noisy (Whisper inventions on clips under 0.7 s);
+  - the owner's listening check is pending.
+- **Independent review:** 11 findings. Fixed:
+  - stopped takes are never used;
+  - slot tolerance stops at the room;
+  - the limiter's latency is compensated;
+  - decode pads from time zero;
+  - `atempo` stderr no longer fills up;
+  - worker answers that cannot be encoded are reported as errors;
+  - stems are checked against the separation model.
+
+  Accepted as known limits in the contract: one failure ends a track, whole-file buffers,
+  overlapping source segments.
+- **Not in the app yet (D2):** worker lifecycle and leases, manifest entries, the HLS
+  alternate audio rendition, the audio picker, storage and caching.
+
 ### Dubbing voice bake-off (E0) — parked 2026-11-16
 
 `tools/dub-bench` measured voice-cloning TTS on FLEURS en/fr/ar (40 lines per direction, M3 Pro).
