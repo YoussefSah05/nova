@@ -68,6 +68,10 @@ struct Args {
     /// Clustering threshold for `--embedding-speakers`.
     #[arg(long, default_value_t = DEFAULT_THRESHOLD)]
     speaker_threshold: f32,
+    /// Clone every line from its speaker's reference only, as D1 did, instead of
+    /// from the line's own delivery.
+    #[arg(long)]
+    speaker_reference_only: bool,
     /// Use Chatterbox instead of VoxCPM2 for Arabic.
     #[arg(long)]
     arabic_chatterbox: bool,
@@ -117,6 +121,7 @@ async fn main() -> Result<()> {
             SpeakerMethod::Diarize
         },
         speaker_threshold: args.speaker_threshold,
+        line_delivery: !args.speaker_reference_only,
     };
     tracing::info!("separating, grouping speakers, cutting references");
     let prepared =

@@ -25,6 +25,14 @@ const SPEAKER_RATE: u32 = 16_000;
 const REFERENCE_RATE: u32 = 24_000;
 /// Silence between the clips of a voice reference.
 const REFERENCE_GAP_SEC: f64 = 0.25;
+/// A line at least this long is voiced from its own original audio, which carries
+/// the actor's delivery; a shorter clip holds too little voice to clone from, so it
+/// follows the speaker's reference instead
+/// (`docs/evaluations/dub-emotion-lipsync-2026-11.md`).
+const OWN_DELIVERY_MIN_SEC: f64 = 3.0;
+/// Below this a line keeps the speaker's reference: too short to carry much delivery,
+/// and outside the range the emotion bench measured (round-trip error rose on it).
+const DELIVERY_MIN_SEC: f64 = 1.5;
 /// A take may run to this multiple of the line's room before the guard stops it.
 const RUNAWAY_FACTOR: f64 = 1.5;
 const RUNAWAY_FLOOR_SEC: f64 = 2.5;
@@ -99,6 +107,9 @@ pub struct Settings {
     pub separator_dir: PathBuf,
     pub speakers: SpeakerMethod,
     pub speaker_threshold: f32,
+    /// Clone each line from its own original delivery (see [`OWN_DELIVERY_MIN_SEC`])
+    /// rather than from the speaker's reference alone.
+    pub line_delivery: bool,
 }
 
 /// What [`prepare`] made, shared by every target language.
@@ -114,6 +125,9 @@ pub struct Prepared {
     /// diarization).
     pub has_speech: Vec<bool>,
     pub references: Vec<(Reference, PathBuf)>,
+    /// The separated dialogue, mono at the reference rate, for per-line references.
+    pub voice: Pcm,
+    pub line_delivery: bool,
     pub report: PrepareReport,
 }
 
@@ -281,6 +295,8 @@ pub async fn prepare(
         speakers,
         has_speech,
         references,
+        voice: reference_audio,
+        line_delivery: settings.line_delivery,
         report,
     })
 }
@@ -323,6 +339,65 @@ fn parse_turns(value: Option<&Value>) -> Result<Vec<Turn>, DubError> {
         .collect()
 }
 
+/// How a line's voice reference was made.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Delivery {
+    /// The speaker's reference clip.
+    Speaker,
+    /// The line's own original audio.
+    Own,
+    /// The speaker's reference followed by the line's own audio.
+    Combined,
+}
+
+/// The clips (and their transcript) to clone `line` from: its own delivery when it
+/// is long enough, the speaker's reference with the line appended (so the take
+/// continues in the line's tone) when it is shorter, and the speaker's reference
+/// alone for very short lines and lines the reference already holds.
+fn delivery_clips(
+    line: &Line,
+    lines: &[Line],
+    reference: &Reference,
+    line_delivery: bool,
+) -> (Delivery, Vec<(f64, f64)>, String) {
+    let own = (line.start, line.start + line.slot_sec());
+    let speaker = || {
+        let clips = reference
+            .lines
+            .iter()
+            .map(|&i| (lines[i].start, lines[i].end))
+            .collect();
+        (Delivery::Speaker, clips, reference.text.clone())
+    };
+    if !line_delivery || line.slot_sec() < DELIVERY_MIN_SEC {
+        return speaker();
+    }
+    if line.slot_sec() >= OWN_DELIVERY_MIN_SEC {
+        return (Delivery::Own, vec![own], line.text.clone());
+    }
+    // The line goes last, where the take continues from; when the reference
+    // already holds it, it moves there rather than being heard twice (the model
+    // then repeats it).
+    let others: Vec<usize> = reference
+        .lines
+        .iter()
+        .copied()
+        .filter(|&i| i != line.index)
+        .collect();
+    if others.is_empty() {
+        return speaker();
+    }
+    let mut clips: Vec<(f64, f64)> = others
+        .iter()
+        .map(|&i| (lines[i].start, lines[i].end))
+        .collect();
+    clips.push(own);
+    let mut text: Vec<&str> = others.iter().map(|&i| lines[i].text.as_str()).collect();
+    text.push(&line.text);
+    (Delivery::Combined, clips, text.join(" "))
+}
+
 /// `clips` of mono `audio`, joined with short silences.
 fn join_clips(audio: &Pcm, clips: &[(f64, f64)]) -> Pcm {
     let rate = audio.rate as f64;
@@ -350,6 +425,7 @@ pub struct LineReport {
     pub slot_sec: f64,
     pub room_sec: f64,
     pub speaker: usize,
+    pub delivery: Option<Delivery>,
     pub source: String,
     pub text: Option<String>,
     pub takes: Vec<TakeReport>,
@@ -427,6 +503,7 @@ pub async fn dub(
             slot_sec: line.slot_sec(),
             room_sec: line.room_sec(),
             speaker,
+            delivery: None,
             source: line.text.clone(),
             text: None,
             takes: Vec::new(),
@@ -449,11 +526,21 @@ pub async fn dub(
             .references
             .iter()
             .find(|(r, _)| r.speaker == speaker);
-        let (Some(text), Some((reference, ref_path))) = (text, reference) else {
+        let (Some(text), Some((reference, speaker_ref))) = (text, reference) else {
             details.push(detail);
             continue;
         };
         detail.text = Some(text.to_string());
+        let (delivery, clips, ref_text) =
+            delivery_clips(line, lines, reference, prepared.line_delivery);
+        detail.delivery = Some(delivery);
+        let ref_path = if delivery == Delivery::Speaker {
+            speaker_ref.clone()
+        } else {
+            let path = takes_dir.join(format!("line-{:04}-ref.wav", line.index));
+            pcm::write_wav(&path, &join_clips(&prepared.voice, &clips)).await?;
+            path
+        };
 
         let max_sec = (line.room_sec() * RUNAWAY_FACTOR).max(RUNAWAY_FLOOR_SEC);
         let mut takes: Vec<Vec<f32>> = Vec::new();
@@ -470,7 +557,7 @@ pub async fn dub(
                         "text": text,
                         "lang": lang,
                         "ref_audio": ref_path,
-                        "ref_text": reference.text,
+                        "ref_text": ref_text,
                         "out": out,
                         "max_sec": max_sec,
                         "seed": seed,
@@ -663,6 +750,63 @@ mod tests {
         assert!(Route::vod("fr").unwrap().model.contains("1.7B"));
         assert_eq!(Route::vod("ar").unwrap().family, "voxcpm2");
         assert!(Route::vod("de").is_none());
+    }
+
+    fn spoken(index: usize, start: f64, end: f64, text: &str) -> Line {
+        Line {
+            index,
+            start,
+            end,
+            room_end: end,
+            text: text.into(),
+        }
+    }
+
+    #[test]
+    fn long_lines_clone_their_own_delivery_and_short_ones_follow_the_speaker() {
+        let lines = vec![
+            spoken(0, 1.0, 3.0, "Hello there."),
+            spoken(1, 5.0, 9.0, "Get out of here, now!"),
+            spoken(2, 10.0, 11.5, "Run!"),
+            spoken(3, 12.0, 13.0, "Go."),
+            spoken(4, 14.0, 16.0, "Not again."),
+        ];
+        let reference = Reference {
+            speaker: 0,
+            lines: vec![0, 2, 1],
+            seconds: 7.5,
+            text: "Hello there. Run! Get out of here, now!".into(),
+        };
+        let speaker_clips = vec![(1.0, 3.0), (10.0, 11.5), (5.0, 9.0)];
+
+        // Long enough: its own delivery, even though the reference holds it.
+        let (kind, clips, text) = delivery_clips(&lines[1], &lines, &reference, true);
+        assert_eq!(kind, Delivery::Own);
+        assert_eq!(clips, vec![(5.0, 9.0)]);
+        assert_eq!(text, "Get out of here, now!");
+
+        // Shorter: the speaker's reference, then the line.
+        let (kind, clips, text) = delivery_clips(&lines[4], &lines, &reference, true);
+        assert_eq!(kind, Delivery::Combined);
+        assert_eq!(
+            clips,
+            vec![(1.0, 3.0), (10.0, 11.5), (5.0, 9.0), (14.0, 16.0)]
+        );
+        assert_eq!(text, "Hello there. Run! Get out of here, now! Not again.");
+
+        // Already in the reference: moved to the end, not heard twice.
+        let (kind, clips, text) = delivery_clips(&lines[2], &lines, &reference, true);
+        assert_eq!(kind, Delivery::Combined);
+        assert_eq!(clips, vec![(1.0, 3.0), (5.0, 9.0), (10.0, 11.5)]);
+        assert_eq!(text, "Hello there. Get out of here, now! Run!");
+
+        // Too short, or delivery off: the speaker's reference as is.
+        for (line, on) in [(&lines[3], true), (&lines[1], false)] {
+            let (kind, clips, text) = delivery_clips(line, &lines, &reference, on);
+            assert_eq!(kind, Delivery::Speaker);
+            assert_eq!(clips, speaker_clips);
+            assert_eq!(text, reference.text);
+        }
     }
 
     #[test]
