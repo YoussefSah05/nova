@@ -158,7 +158,11 @@ a time on the GPU:
 - **Pitch** matches the actors within 4%.
 - **Pace** is uneven from line to line. The dub's syllable rate is 0.86–1.40× the actor's
   (interquartile range), and 28% of lines run more than 1.4× faster.
-- **Pauses:** the actor pauses inside 40% of lines; the dub kept 16%.
+- **Pauses:** a first, loose measure said the actor pauses inside 40% of lines and the dub
+  kept 16%. **Corrected later the same day:** measured on the separated dialogue (energy within
+  30 dB of the line peak, gaps of 0.15 s or more), only 8 of 86 lines have a pause inside them.
+  The line plan already splits lines at the actor's pauses, so those silences are kept between
+  lines.
 - **Invented text:** Opus-MT adds subtitle-corpus material to short lines:
   - "Tom." → "C'est toi qui as fait ça.";
   - "No!" → "Non, c'est pas vrai !";
