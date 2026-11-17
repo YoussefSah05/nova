@@ -319,3 +319,35 @@ was 0.94 of the file. So the earlier length rules made lines slow rather than pa
   - Speaker identity is better here, and much better on IWSLT's ECAPA measure.
 - **Open:** the IWSLT Arabic LoRA (`amanuelbyte/omnivoice-lora-ar`, lower CER than base in
   the task) is in PyTorch format; it would need converting to MLX.
+
+## 6. Arabic-tuned OmniVoice and DiariZen: both measured, neither adopted (2026-11-17)
+
+**IWSLT Arabic LoRA** (`amanuelbyte/omnivoice-lora-ar`)
+- **Format:** a PEFT checkpoint holding the base weights with their LoRA (r 32, α 64,
+  rsLoRA). The audio embeddings and heads were also retrained.
+- **Conversion:** merged into k2-format weights (196 layers, scale 11.3) and laid out as the
+  MLX build. It loads and runs in mlx-audio.
+- **Result on 65 Arabic short lines at the pipeline's pace:** CER 0.21 against 0.22 for the
+  base model. No gain, so it was not adopted.
+
+**Where Arabic short lines lose their words**
+- The raw takes score 0.27 CER; the same lines in the mixed track score 0.42.
+- The dub sits at the actor's loudness (about 5 dB over the background in both languages).
+- Arabic recognition degrades under music and effects: 0.48 on short lines below the median
+  dub-to-background ratio, against 0.35 above.
+- The remaining gap is the mix and the scorer, not the voice. A dialogue lift for Arabic is
+  the lever if the owner hears it too.
+
+**DiariZen** (`BUT-FIT/diarizen-wavlm-large-s80-md-v2`, own Python 3.10 / torch 2.1.1 env)
+
+| | pyannote community-1 | DiariZen large-s80-md-v2 |
+|---|---|---|
+| Time for the 734 s film | ≈45 s (MPS) | **998 s (CPU only)** |
+| Peak memory | not measured | 12.7 GB RSS |
+| Speakers found | 5 | 5 |
+| WeSpeaker margin, same vs other speaker (lines ≥ 1 s) | 0.05 | 0.04 |
+| Lines in their speaker's minority voice type (pitch split at 165 Hz) | 26% | 25% |
+
+- The two agree on 73% of line pairs.
+- **No measurable gain on this film, at 20× the time and memory,** so pyannote stays.
+- **Caveat:** there is no ground-truth RTTM for Tears of Steel, and both proxies are coarse.
