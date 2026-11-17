@@ -356,6 +356,20 @@ Contract and results: [`implementation/dub-d1-offline.md`](implementation/dub-d1
 - **Not in the app yet (D2):** worker lifecycle and leases, manifest entries, the HLS
   alternate audio rendition, the audio picker, storage and caching.
 
+### Dubbing: emotion, lip-sync cost, instant start (D2) — started 2026-11-17
+
+Contract: [`implementation/dub-d2-instant.md`](implementation/dub-d2-instant.md). Evaluation:
+[`evaluations/dub-emotion-lipsync-2026-11.md`](evaluations/dub-emotion-lipsync-2026-11.md).
+
+- **Emotion:** each line is cloned from its own original delivery. Lines of 3 s or more use
+  their own audio; lines of 1.5–3 s use the speaker reference followed by the line.
+  - French: arousal tracking went from 0.64 to 0.86 on the whole film.
+  - Arabic: no gain in the pipeline (0.62), against 0.78 on the bench. Open.
+- **Lip-sync:** MuseTalk 1.5 renders 2.6 faces/s on the M3 Pro, about a tenth of what playback
+  needs, so it is not in the instant dub. Sync is by timing instead.
+- **Instant start:** the pipeline costs 0.6–0.65 s per second of film. The windowed pipeline,
+  resident models, the in-app session and HLS audio delivery are next.
+
 ### Dubbing voice bake-off (E0) — parked 2026-11-16
 
 `tools/dub-bench` measured voice-cloning TTS on FLEURS en/fr/ar (40 lines per direction, M3 Pro).
