@@ -1,0 +1,17 @@
+//! Nova's dubbing pipeline (plan: `docs/implementation/ai-engine-plan-2026-11.md`,
+//! D1 contract: `docs/implementation/dub-d1-offline.md`).
+//!
+//! - [`plan`]: transcript segments merged into lines, with slot and room.
+//! - [`speakers`]: provisional speaker grouping and voice references.
+//! - [`fit`]: the fitting ladder (slot → room → retake → stretch → overflow).
+//! - [`mix`]: BS.1770 loudness matching, the dialogue duck and the mix.
+//! - [`worker`]: the client for the out-of-process dub worker (separation,
+//!   speaker embeddings, voice-cloning TTS).
+//! - [`pipeline`]: one title end to end, over those pieces.
+
+pub mod fit;
+pub mod mix;
+pub mod pipeline;
+pub mod plan;
+pub mod speakers;
+pub mod worker;

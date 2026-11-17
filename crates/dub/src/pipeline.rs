@@ -1,0 +1,681 @@
+//! One title, end to end: [`prepare`] separates the dialogue, groups speakers and
+//! cuts their voice references once; [`dub`] then synthesises, fits and mixes one
+//! target language over them.
+
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use nova_media::pcm::{self, Pcm, PcmError};
+use serde::Serialize;
+use serde_json::{json, Value};
+use thiserror::Error;
+
+use crate::fit::{self, Fit};
+use crate::mix::{self, Placement};
+use crate::plan::Line;
+use crate::speakers::{self, Reference, Turn};
+use crate::worker::{Worker, WorkerError};
+
+/// The separator's native rate, and the mix's.
+const SEPARATION_RATE: u32 = 44_100;
+pub const MIX_RATE: u32 = 48_000;
+const SPEAKER_RATE: u32 = 16_000;
+const REFERENCE_RATE: u32 = 24_000;
+/// Silence between the clips of a voice reference.
+const REFERENCE_GAP_SEC: f64 = 0.25;
+/// A take may run to this multiple of the line's room before the guard stops it.
+const RUNAWAY_FACTOR: f64 = 1.5;
+const RUNAWAY_FLOOR_SEC: f64 = 2.5;
+/// With diarization, a line heard as speech for less than this share is taken
+/// for an ASR invention over music and keeps the original audio.
+pub const MIN_SPEECH_SHARE: f64 = 0.3;
+const NO_SPEECH: &str = "no speech heard under the line";
+
+const SEPARATE_DEADLINE: Duration = Duration::from_secs(3 * 3600);
+const EMBED_DEADLINE: Duration = Duration::from_secs(1800);
+const SYNTH_DEADLINE: Duration = Duration::from_secs(300);
+const FFMPEG_DEADLINE: Duration = Duration::from_secs(1800);
+
+#[derive(Debug, Error)]
+pub enum DubError {
+    #[error(transparent)]
+    Worker(#[from] WorkerError),
+    #[error(transparent)]
+    Media(#[from] PcmError),
+    #[error("I/O error: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("unexpected worker answer: {0}")]
+    Answer(String),
+}
+
+/// A TTS route: the worker's model family and the model to load.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Route {
+    pub family: String,
+    pub model: String,
+}
+
+impl Route {
+    fn new(family: &str, model: &str) -> Self {
+        Self {
+            family: family.into(),
+            model: model.into(),
+        }
+    }
+
+    /// The VOD route per target language, from the E0 picks (balanced tier).
+    pub fn vod(lang: &str) -> Option<Self> {
+        match lang {
+            "en" | "fr" => Some(Self::new(
+                "qwen3",
+                "mlx-community/Qwen3-TTS-12Hz-1.7B-Base-bf16",
+            )),
+            "ar" => Some(Self::new("voxcpm2", "mlx-community/VoxCPM2-bf16")),
+            _ => None,
+        }
+    }
+
+    /// The measured Arabic fallback.
+    pub fn chatterbox() -> Self {
+        Self::new("chatterbox", "mlx-community/chatterbox-fp16")
+    }
+}
+
+/// How lines are given speakers.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SpeakerMethod {
+    /// pyannote diarization turns (the default).
+    Diarize,
+    /// Per-line embeddings clustered at `speaker_threshold` (no gated model).
+    Embeddings,
+}
+
+#[derive(Debug, Clone)]
+pub struct Settings {
+    pub separator_model: String,
+    pub separator_dir: PathBuf,
+    pub speakers: SpeakerMethod,
+    pub speaker_threshold: f32,
+}
+
+/// What [`prepare`] made, shared by every target language.
+pub struct Prepared {
+    pub dialogue: Pcm,
+    pub background: Pcm,
+    pub speakers: Vec<usize>,
+    /// Per line, whether diarization heard speech under it (always true without
+    /// diarization).
+    pub has_speech: Vec<bool>,
+    pub references: Vec<(Reference, PathBuf)>,
+    pub report: PrepareReport,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PrepareReport {
+    pub media_sec: f64,
+    pub separation_sec: f64,
+    /// False when the stems were already in the work folder.
+    pub separated_now: bool,
+    pub speaker_method: SpeakerMethod,
+    pub speaker_sec: f64,
+    /// Diarization turns found (diarize method only).
+    pub turns: Option<usize>,
+    /// Lines left undubbed because diarization heard no speech under them.
+    pub no_speech_lines: usize,
+    pub speaker_threshold: f32,
+    pub speaker_count: usize,
+    pub references: Vec<Reference>,
+}
+
+/// Separate `media`'s dialogue (reusing stems already in `work_dir`), group the
+/// lines by speaker and write one voice reference per speaker.
+pub async fn prepare(
+    worker: &mut Worker,
+    media: &Path,
+    work_dir: &Path,
+    lines: &[Line],
+    settings: &Settings,
+) -> Result<Prepared, DubError> {
+    let stems = work_dir.join("stems");
+    let dialogue_path = stems.join("dialogue.wav");
+    let background_path = stems.join("background.wav");
+    let model_path = stems.join("model.txt");
+    let started = Instant::now();
+    // Stems are reused only when the same separation model made them.
+    let stems_model = tokio::fs::read_to_string(&model_path)
+        .await
+        .unwrap_or_default();
+    let separated_now = !(dialogue_path.exists()
+        && background_path.exists()
+        && stems_model.trim() == settings.separator_model);
+    if separated_now {
+        tokio::fs::create_dir_all(&stems).await?;
+        let mix_path = work_dir.join("mix.wav");
+        let source = pcm::decode(media, SEPARATION_RATE, 2, FFMPEG_DEADLINE).await?;
+        pcm::write_wav(&mix_path, &source).await?;
+        drop(source);
+        worker
+            .request(
+                "separate",
+                json!({
+                    "input": mix_path,
+                    "out_dir": stems,
+                    "model": settings.separator_model,
+                    "model_dir": settings.separator_dir,
+                }),
+                SEPARATE_DEADLINE,
+            )
+            .await?;
+        tokio::fs::remove_file(&mix_path).await?;
+        tokio::fs::write(&model_path, &settings.separator_model).await?;
+    }
+    let separation_sec = started.elapsed().as_secs_f64();
+
+    let started = Instant::now();
+    let voice = pcm::decode(&dialogue_path, SPEAKER_RATE, 1, FFMPEG_DEADLINE).await?;
+    let voice_path = work_dir.join("dialogue-16k.wav");
+    pcm::write_wav(&voice_path, &voice).await?;
+    drop(voice);
+    let (speakers, has_speech, turns) = match settings.speakers {
+        SpeakerMethod::Diarize => {
+            let answer = worker
+                .request("diarize", json!({ "audio": voice_path }), EMBED_DEADLINE)
+                .await?;
+            let turns = parse_turns(answer.get("turns"))?;
+            let speech = lines
+                .iter()
+                .map(|line| speakers::speech_share(line, &turns) >= MIN_SPEECH_SHARE)
+                .collect();
+            (
+                speakers::assign_turns(lines, &turns),
+                speech,
+                Some(turns.len()),
+            )
+        }
+        SpeakerMethod::Embeddings => {
+            let spans: Vec<[f64; 2]> = (0..lines.len())
+                .map(|i| {
+                    let (start, end) = speakers::embedding_span(lines, i);
+                    [start, end]
+                })
+                .collect();
+            let answer = worker
+                .request(
+                    "embed",
+                    json!({ "audio": voice_path, "spans": spans }),
+                    EMBED_DEADLINE,
+                )
+                .await?;
+            let embeddings = parse_embeddings(answer.get("embeddings"), lines.len())?;
+            let speech = vec![true; lines.len()];
+            (
+                speakers::cluster(&embeddings, settings.speaker_threshold),
+                speech,
+                None,
+            )
+        }
+    };
+    let speaker_sec = started.elapsed().as_secs_f64();
+
+    let refs_dir = work_dir.join("references");
+    tokio::fs::create_dir_all(&refs_dir).await?;
+    let reference_audio = pcm::decode(&dialogue_path, REFERENCE_RATE, 1, FFMPEG_DEADLINE).await?;
+    let speaker_count = speakers.iter().max().map_or(0, |max| max + 1);
+    let mut references = Vec::new();
+    for speaker in 0..speaker_count {
+        // References are cut from lines with speech only.
+        let heard: Vec<Line> = lines
+            .iter()
+            .filter(|line| has_speech[line.index])
+            .cloned()
+            .collect();
+        let Some(reference) = speakers::reference(&heard, &speakers, speaker) else {
+            continue;
+        };
+        let clips: Vec<(f64, f64)> = reference
+            .lines
+            .iter()
+            .map(|&i| (lines[i].start, lines[i].end))
+            .collect();
+        let path = refs_dir.join(format!("speaker-{speaker}.wav"));
+        pcm::write_wav(&path, &join_clips(&reference_audio, &clips)).await?;
+        references.push((reference, path));
+    }
+
+    let dialogue = pcm::decode(&dialogue_path, MIX_RATE, 2, FFMPEG_DEADLINE).await?;
+    let background = pcm::decode(&background_path, MIX_RATE, 2, FFMPEG_DEADLINE).await?;
+    let report = PrepareReport {
+        media_sec: background.seconds(),
+        separation_sec,
+        separated_now,
+        speaker_method: settings.speakers,
+        speaker_sec,
+        turns,
+        no_speech_lines: has_speech.iter().filter(|heard| !**heard).count(),
+        speaker_threshold: settings.speaker_threshold,
+        speaker_count,
+        references: references.iter().map(|(r, _)| r.clone()).collect(),
+    };
+    Ok(Prepared {
+        dialogue,
+        background,
+        speakers,
+        has_speech,
+        references,
+        report,
+    })
+}
+
+fn parse_embeddings(
+    value: Option<&Value>,
+    expected: usize,
+) -> Result<Vec<Option<Vec<f32>>>, DubError> {
+    let list = value
+        .and_then(Value::as_array)
+        .filter(|list| list.len() == expected)
+        .ok_or_else(|| DubError::Answer("embeddings missing or the wrong length".into()))?;
+    Ok(list
+        .iter()
+        .map(|item| {
+            item.as_array().map(|vector| {
+                vector
+                    .iter()
+                    .map(|x| x.as_f64().unwrap_or(0.0) as f32)
+                    .collect()
+            })
+        })
+        .collect())
+}
+
+fn parse_turns(value: Option<&Value>) -> Result<Vec<Turn>, DubError> {
+    let bad = || DubError::Answer("turns missing or malformed".into());
+    value
+        .and_then(Value::as_array)
+        .ok_or_else(bad)?
+        .iter()
+        .map(|item| match item.as_array().map(Vec::as_slice) {
+            Some([start, end, label]) => Ok(Turn {
+                start: start.as_f64().ok_or_else(bad)?,
+                end: end.as_f64().ok_or_else(bad)?,
+                label: label.as_str().ok_or_else(bad)?.to_string(),
+            }),
+            _ => Err(bad()),
+        })
+        .collect()
+}
+
+/// `clips` of mono `audio`, joined with short silences.
+fn join_clips(audio: &Pcm, clips: &[(f64, f64)]) -> Pcm {
+    let rate = audio.rate as f64;
+    let gap = (REFERENCE_GAP_SEC * rate) as usize;
+    let mut samples = Vec::new();
+    for (k, &(start, end)) in clips.iter().enumerate() {
+        if k > 0 {
+            samples.extend(std::iter::repeat_n(0.0, gap));
+        }
+        let from = ((start * rate) as usize).min(audio.samples.len());
+        let to = ((end * rate) as usize).min(audio.samples.len());
+        samples.extend_from_slice(&audio.samples[from..to]);
+    }
+    Pcm {
+        samples,
+        rate: audio.rate,
+        channels: 1,
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct LineReport {
+    pub index: usize,
+    pub start: f64,
+    pub slot_sec: f64,
+    pub room_sec: f64,
+    pub speaker: usize,
+    pub source: String,
+    pub text: Option<String>,
+    pub takes: Vec<TakeReport>,
+    pub speech_sec: Option<f64>,
+    pub fit: Option<Fit>,
+    pub gain_db: Option<f64>,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct TakeReport {
+    pub seed: u64,
+    pub speech_sec: f64,
+    pub hit_limit: bool,
+    pub synth_sec: f64,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct FitCounts {
+    pub slot: usize,
+    pub room: usize,
+    pub stretched: usize,
+    pub overflow: usize,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct TrackReport {
+    pub lang: String,
+    pub route: Route,
+    pub lines: usize,
+    pub dubbed: usize,
+    pub untranslated: usize,
+    /// Left undubbed: diarization heard no speech (see [`MIN_SPEECH_SHARE`]).
+    pub no_speech: usize,
+    pub failed: usize,
+    pub fits: FitCounts,
+    pub retakes: usize,
+    pub runaway_takes: usize,
+    pub synth_sec: f64,
+    pub speech_sec: f64,
+    /// Synthesis time over the speech it produced (all takes).
+    pub rtf: f64,
+    pub accel_peak_mb: f64,
+    pub wall_sec: f64,
+    pub detail: Vec<LineReport>,
+}
+
+/// Dub `lines` into `lang` with `route`, `translations[i]` being line i's text
+/// (`None` keeps the original there). Writes takes under `work_dir/<lang>/` and
+/// returns the mixed track at [`MIX_RATE`], stereo.
+pub async fn dub(
+    worker: &mut Worker,
+    prepared: &Prepared,
+    lines: &[Line],
+    translations: &[Option<String>],
+    lang: &str,
+    route: &Route,
+    work_dir: &Path,
+) -> Result<(Pcm, TrackReport), DubError> {
+    let wall = Instant::now();
+    let takes_dir = work_dir.join(lang);
+    tokio::fs::create_dir_all(&takes_dir).await?;
+    let mut details = Vec::with_capacity(lines.len());
+    let mut placed: Vec<(usize, Vec<f32>)> = Vec::new();
+    let mut accel_peak_mb = 0f64;
+
+    for line in lines {
+        if line.index % 20 == 0 {
+            tracing::info!(lang, line = line.index, of = lines.len(), "dubbing lines");
+        }
+        let speaker = prepared.speakers.get(line.index).copied().unwrap_or(0);
+        let mut detail = LineReport {
+            index: line.index,
+            start: line.start,
+            slot_sec: line.slot_sec(),
+            room_sec: line.room_sec(),
+            speaker,
+            source: line.text.clone(),
+            text: None,
+            takes: Vec::new(),
+            speech_sec: None,
+            fit: None,
+            gain_db: None,
+            error: None,
+        };
+        let text = translations
+            .get(line.index)
+            .and_then(|t| t.as_deref())
+            .map(str::trim)
+            .filter(|t| !t.is_empty());
+        if !prepared.has_speech.get(line.index).copied().unwrap_or(true) {
+            detail.error = Some(NO_SPEECH.into());
+            details.push(detail);
+            continue;
+        }
+        let reference = prepared
+            .references
+            .iter()
+            .find(|(r, _)| r.speaker == speaker);
+        let (Some(text), Some((reference, ref_path))) = (text, reference) else {
+            details.push(detail);
+            continue;
+        };
+        detail.text = Some(text.to_string());
+
+        let max_sec = (line.room_sec() * RUNAWAY_FACTOR).max(RUNAWAY_FLOOR_SEC);
+        let mut takes: Vec<Vec<f32>> = Vec::new();
+        let mut failure = None;
+        for attempt in 0..=fit::RETAKES as u64 {
+            let seed = line.index as u64 * 10 + attempt;
+            let out = takes_dir.join(format!("line-{:04}-take{attempt}.wav", line.index));
+            let answer = worker
+                .request(
+                    "synthesize",
+                    json!({
+                        "family": route.family,
+                        "model": route.model,
+                        "text": text,
+                        "lang": lang,
+                        "ref_audio": ref_path,
+                        "ref_text": reference.text,
+                        "out": out,
+                        "max_sec": max_sec,
+                        "seed": seed,
+                    }),
+                    SYNTH_DEADLINE,
+                )
+                .await;
+            let answer = match answer {
+                Ok(answer) => answer,
+                Err(WorkerError::Failed(message)) => {
+                    failure = Some(message);
+                    break;
+                }
+                Err(other) => return Err(other.into()),
+            };
+            let number = |key: &str| answer.get(key).and_then(Value::as_f64).unwrap_or(0.0);
+            accel_peak_mb = accel_peak_mb.max(number("accel_peak_mb"));
+            let hit_limit = answer
+                .get("hit_limit")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let audio = pcm::decode(&out, MIX_RATE, 1, FFMPEG_DEADLINE).await?;
+            let speech = match fit::speech_bounds(&audio.samples, MIX_RATE) {
+                Some((from, to)) => audio.samples[from..to].to_vec(),
+                None => Vec::new(),
+            };
+            let speech_sec = speech.len() as f64 / MIX_RATE as f64;
+            detail.takes.push(TakeReport {
+                seed,
+                speech_sec,
+                hit_limit,
+                synth_sec: number("synth_sec"),
+            });
+            takes.push(speech);
+            let fits = fit::judge(speech_sec, line.slot_sec(), line.room_sec()).is_some();
+            if fits && !hit_limit && speech_sec > 0.0 {
+                break;
+            }
+        }
+        let summary: Vec<(f64, bool)> = detail
+            .takes
+            .iter()
+            .map(|t| (t.speech_sec, t.hit_limit))
+            .collect();
+        let Some(best) = fit::best_take(&summary) else {
+            detail.error = Some(
+                failure.unwrap_or_else(|| "every take was silent or stopped by the guard".into()),
+            );
+            details.push(detail);
+            continue;
+        };
+        let mut speech = std::mem::take(&mut takes[best]);
+        let speech_sec = speech.len() as f64 / MIX_RATE as f64;
+        let fit = match fit::judge(speech_sec, line.slot_sec(), line.room_sec()) {
+            Some(fit) => fit,
+            None => fit::stretch(speech_sec, line.room_sec()),
+        };
+        if let Fit::Stretched { tempo } | Fit::Overflow { tempo, .. } = fit {
+            let mono = Pcm {
+                samples: speech,
+                rate: MIX_RATE,
+                channels: 1,
+            };
+            speech = pcm::change_tempo(&mono, tempo, FFMPEG_DEADLINE)
+                .await?
+                .samples;
+        }
+        detail.speech_sec = Some(speech.len() as f64 / MIX_RATE as f64);
+        detail.fit = Some(fit);
+        detail.gain_db = line_gain(&prepared.dialogue, line, &speech);
+        placed.push((details.len(), speech));
+        details.push(detail);
+    }
+
+    // Lines too short to measure take the median gain of the measured ones.
+    let mut measured: Vec<f64> = placed
+        .iter()
+        .filter_map(|(d, _)| details[*d].gain_db)
+        .collect();
+    measured.sort_by(f64::total_cmp);
+    let median = measured.get(measured.len() / 2).copied().unwrap_or(0.0);
+    for (d, _) in &placed {
+        details[*d].gain_db.get_or_insert(median);
+    }
+
+    let spans: Vec<(f64, f64)> = placed
+        .iter()
+        .map(|(d, speech)| {
+            let detail = &details[*d];
+            let placed_end = detail.start + speech.len() as f64 / MIX_RATE as f64;
+            (detail.start, placed_end.max(detail.start + detail.slot_sec))
+        })
+        .collect();
+    let envelope = mix::duck_envelope(prepared.background.frames(), MIX_RATE, &spans);
+    let placements: Vec<Placement> = placed
+        .iter()
+        .map(|(d, speech)| Placement {
+            start_sec: details[*d].start,
+            samples: speech,
+            gain_db: details[*d].gain_db.unwrap_or(0.0),
+        })
+        .collect();
+    let track = mix::mix(
+        &prepared.background,
+        &prepared.dialogue,
+        &envelope,
+        &placements,
+    );
+
+    let report = track_report(lang, route, lines.len(), details, accel_peak_mb, wall);
+    Ok((track, report))
+}
+
+/// The gain that matches `speech` to the original line on the dialogue stem.
+fn line_gain(dialogue: &Pcm, line: &Line, speech: &[f32]) -> Option<f64> {
+    let channels = dialogue.channels as usize;
+    let from = ((line.start * MIX_RATE as f64) as usize * channels).min(dialogue.samples.len());
+    let to = ((line.end * MIX_RATE as f64) as usize * channels).min(dialogue.samples.len());
+    let original = mix::loudness(&dialogue.samples[from..to], MIX_RATE, dialogue.channels)?;
+    let dub = mix::loudness_dual_mono(speech, MIX_RATE)?;
+    Some(mix::gain_db(original, dub))
+}
+
+fn track_report(
+    lang: &str,
+    route: &Route,
+    lines: usize,
+    detail: Vec<LineReport>,
+    accel_peak_mb: f64,
+    wall: Instant,
+) -> TrackReport {
+    let mut fits = FitCounts::default();
+    for fit in detail.iter().filter_map(|d| d.fit) {
+        match fit {
+            Fit::Slot => fits.slot += 1,
+            Fit::Room => fits.room += 1,
+            Fit::Stretched { .. } => fits.stretched += 1,
+            Fit::Overflow { .. } => fits.overflow += 1,
+        }
+    }
+    let takes = detail.iter().flat_map(|d| d.takes.iter());
+    let synth_sec: f64 = takes.clone().map(|t| t.synth_sec).sum();
+    let speech_sec: f64 = takes.clone().map(|t| t.speech_sec).sum();
+    TrackReport {
+        lang: lang.into(),
+        route: route.clone(),
+        lines,
+        dubbed: detail.iter().filter(|d| d.fit.is_some()).count(),
+        untranslated: detail
+            .iter()
+            .filter(|d| d.text.is_none() && d.error.is_none())
+            .count(),
+        no_speech: detail
+            .iter()
+            .filter(|d| d.error.as_deref() == Some(NO_SPEECH))
+            .count(),
+        failed: detail
+            .iter()
+            .filter(|d| d.error.as_deref().is_some_and(|e| e != NO_SPEECH))
+            .count(),
+        retakes: detail.iter().map(|d| d.takes.len().saturating_sub(1)).sum(),
+        runaway_takes: takes.clone().filter(|t| t.hit_limit).count(),
+        synth_sec,
+        speech_sec,
+        rtf: if speech_sec > 0.0 {
+            synth_sec / speech_sec
+        } else {
+            0.0
+        },
+        fits,
+        accel_peak_mb,
+        wall_sec: wall.elapsed().as_secs_f64(),
+        detail,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn routes_follow_the_e0_picks() {
+        assert_eq!(Route::vod("fr").unwrap().family, "qwen3");
+        assert!(Route::vod("fr").unwrap().model.contains("1.7B"));
+        assert_eq!(Route::vod("ar").unwrap().family, "voxcpm2");
+        assert!(Route::vod("de").is_none());
+    }
+
+    #[test]
+    fn reference_clips_are_joined_with_gaps() {
+        let audio = Pcm {
+            samples: (0..100).map(|i| i as f32).collect(),
+            rate: 20,
+            channels: 1,
+        };
+        let joined = join_clips(&audio, &[(0.5, 1.0), (2.0, 2.25), (4.9, 9.0)]);
+        // 10 + 5 (gap) + 5 + 5 (gap) + 2 (cut at the end).
+        assert_eq!(joined.samples.len(), 27);
+        assert_eq!(joined.samples[0], 10.0);
+        assert_eq!(joined.samples[10], 0.0);
+        assert_eq!(joined.samples[15], 40.0);
+        assert_eq!(joined.samples[26], 99.0);
+    }
+
+    #[test]
+    fn turns_are_read_from_the_worker_answer() {
+        let value = json!([[0.5, 2.0, "SPEAKER_01"], [2.0, 3.5, "SPEAKER_00"]]);
+        let turns = parse_turns(Some(&value)).unwrap();
+        assert_eq!(turns.len(), 2);
+        assert_eq!(
+            (turns[1].start, turns[1].label.as_str()),
+            (2.0, "SPEAKER_00")
+        );
+        assert!(parse_turns(Some(&json!([[0.5, "x", "A"]]))).is_err());
+        assert!(parse_turns(None).is_err());
+    }
+
+    #[test]
+    fn embeddings_must_match_the_lines() {
+        let value = json!([[0.1, 0.2], null]);
+        let parsed = parse_embeddings(Some(&value), 2).unwrap();
+        assert_eq!(parsed, vec![Some(vec![0.1, 0.2]), None]);
+        assert!(parse_embeddings(Some(&value), 3).is_err());
+        assert!(parse_embeddings(None, 0).is_err());
+    }
+}

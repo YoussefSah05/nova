@@ -1,0 +1,17 @@
+[package]
+name = "nova-dub"
+version = "0.1.0"
+edition = "2021"
+description = "Dubbing pipeline: line plan, speakers, fitting, mix and the dub worker client"
+
+[dependencies]
+nova-media = { path = "../media" }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+ebur128 = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
