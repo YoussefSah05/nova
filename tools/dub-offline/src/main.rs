@@ -72,9 +72,15 @@ struct Args {
     /// from the line's own delivery.
     #[arg(long)]
     speaker_reference_only: bool,
-    /// Use Chatterbox instead of VoxCPM2 for Arabic.
+    /// Voice model for French instead of OmniVoice: fish, qwen3 or voxcpm2.
     #[arg(long)]
-    arabic_chatterbox: bool,
+    french_voice: Option<String>,
+    /// Voice model for Arabic instead of OmniVoice: voxcpm2, fish or chatterbox.
+    #[arg(long)]
+    arabic_voice: Option<String>,
+    /// Keep the machine translation as it is, without fitting it to the actors' time.
+    #[arg(long)]
+    no_fit: bool,
     /// Dub only the first N lines (quick checks); the rest keep the original.
     #[arg(long)]
     max_lines: Option<usize>,
@@ -136,11 +142,21 @@ async fn main() -> Result<()> {
     let mut reports = Vec::new();
     for lang in &args.targets {
         let route = match lang.as_str() {
-            "ar" if args.arabic_chatterbox => Route::chatterbox(),
+            "fr" if args.french_voice.is_some() => voice(args.french_voice.as_deref())?,
+            "ar" if args.arabic_voice.is_some() => voice(args.arabic_voice.as_deref())?,
             other => Route::vod(other).with_context(|| format!("no dub route for {other}"))?,
         };
         let texts: Vec<String> = lines.iter().map(|line| line.text.clone()).collect();
-        let translations = translate(&args.opus, &source_lang, lang, texts).await?;
+        let mut translations = translate(&args.opus, &source_lang, lang, texts).await?;
+        if route.sets_length() && pipeline::FIT_LANGS.contains(&lang.as_str()) && !args.no_fit {
+            tracing::info!(%lang, model = pipeline::FIT_MODEL, "fitting translations to the actors' time");
+            let (fitted, account) =
+                pipeline::fit_translations(&mut worker, &prepared.lines, &translations, lang)
+                    .await?;
+            translations = fitted;
+            let account_path = args.out.join(format!("fit-{lang}.json"));
+            tokio::fs::write(&account_path, serde_json::to_vec_pretty(&account)?).await?;
+        }
         tracing::info!(%lang, model = %route.model, "dubbing");
         let (track, report) = pipeline::dub(
             &mut worker,
@@ -297,4 +313,16 @@ fn track_label(lang: &str) -> (&'static str, &'static str) {
         "en" => ("eng", "English (AI dub)"),
         _ => ("und", "AI dub"),
     }
+}
+
+/// A voice model chosen by name on the command line.
+fn voice(name: Option<&str>) -> anyhow::Result<Route> {
+    Ok(match name.unwrap_or_default() {
+        "omnivoice" => Route::omnivoice(),
+        "fish" => Route::fish(),
+        "qwen3" => Route::qwen3(),
+        "voxcpm2" => Route::voxcpm2(),
+        "chatterbox" => Route::chatterbox(),
+        other => anyhow::bail!("unknown voice {other:?}"),
+    })
 }

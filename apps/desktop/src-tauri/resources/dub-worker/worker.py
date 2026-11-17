@@ -37,8 +37,49 @@ PROTOCOL = 1
 # a token limit (the runaway guard). Qwen3-TTS-12Hz codes at 12.5 Hz, Chatterbox's
 # S3 speech tokens run at 25 Hz, and VoxCPM2 emits one token per 4 latents of a
 # 640-sample hop at 16 kHz (6.25 Hz).
-TOKENS_PER_SEC = {"qwen3": 12.5, "chatterbox": 25.0, "voxcpm2": 6.25}
+# Audio tokens per second of speech, per model family (Fish: 44.1 kHz / 2048).
+TOKENS_PER_SEC = {
+    "qwen3": 12.5,
+    "chatterbox": 25.0,
+    "voxcpm2": 6.25,
+    "fish": 44_100 / 2048,
+    "omnivoice": 25.0,
+}
+# OmniVoice is told each take's length. A line forced much shorter than its natural
+# length garbles ("لا يهم يا توم" in 1.1 s instead of 1.9 s), and a much longer one drawls,
+# so the actor's length is kept within these bounds of the model's own estimate.
+OMNI_FASTEST = 0.9
+OMNI_SLOWEST = 1.25
+# OmniVoice's rule-based length estimate is calibrated for slow read speech: lines
+# Qwen3-TTS, Fish and VoxCPM2 generated at their own pace took 0.52x the estimate
+# when it is under 2 s and 0.65-0.79x above, and OmniVoice said 125 short lines at
+# 0.55x as accurately as at 0.85x. Natural length is the estimate scaled by these.
+# Per language: (pace when the estimate is short, pace when long, shortest take).
+# Arabic one-word lines said in about half a second came out garbled in the film
+# (round-trip CER 0.44 on short lines at 0.55x, against 0.20 at 0.7x isolated).
+OMNI_PACE = {"ar": (0.7, 0.8, 0.8)}
+OMNI_PACE_DEFAULT = (0.55, 0.75, 0.4)
+OMNI_PACE_SPLIT_SEC = 2.0
+# Either way a take stays within the line's room (the gap before the next line), at
+# the fitting's top tempo, unless that would squeeze it under OMNI_FASTEST: a take
+# longer than that runs into the next line and both are lost (first whole-film run
+# with the short-line rule alone: 37 overflows, round-trip error 0.36 → 0.48).
+OMNI_ROOM_TEMPO = 1.15
+# Room for a speaker reference plus a line (delivery references) before clipping.
+OMNI_REF_MAX_SEC = 20.0
 QWEN3_LANGS = {"en": "english", "fr": "french"}
+# Fitting translations to the actor's time (`fit_text`). A line whose natural length
+# (OmniVoice's own estimate) exceeds its room at the fitting's top tempo is rewritten
+# shorter by a translation LLM, given the scene so far; a rewrite is kept only if it
+# still means what the actor said (LaBSE against the source).
+FIT_LANGS = {"fr": "French", "ar": "Modern Standard Arabic"}
+FIT_CONTEXT_LINES = 6
+FIT_OPTIONS = 3
+# A rewrite may lose at most this much LaBSE similarity to the source, and never
+# falls under FIT_MIN_SIMILARITY.
+FIT_MAX_DROP = 0.05
+FIT_MIN_SIMILARITY = 0.70
+LABSE_MODEL = "sentence-transformers/LaBSE"
 SPEAKER_MODEL = "microsoft/wavlm-base-plus-sv"
 # Gated on Hugging Face: the owner's login must have accepted its terms.
 DIARIZATION_MODEL = "pyannote/speaker-diarization-community-1"
@@ -243,6 +284,28 @@ def synthesize(worker: Worker, req: dict) -> dict:
         )
     elif family == "chatterbox":
         kwargs.update(ref_audio=req["ref_audio"], lang_code=lang, max_new_tokens=max_tokens)
+    elif family == "fish":  # reference audio and its transcript, language from the text
+        kwargs.update(
+            ref_audio=load_audio(req["ref_audio"], sample_rate=model.sample_rate),
+            ref_text=req["ref_text"],
+            max_tokens=max_tokens,
+        )
+    elif family == "omnivoice":  # told the language and the take's length
+        natural = natural_sec(req["text"], lang)
+        target = float(req.get("target_sec") or natural)
+        shortest = OMNI_PACE.get(lang, OMNI_PACE_DEFAULT)[2]
+        duration = min(max(target, natural * OMNI_FASTEST), natural * OMNI_SLOWEST)
+        room = req.get("room_sec")
+        if room is not None:
+            duration = min(duration, max(float(room) * OMNI_ROOM_TEMPO, natural * OMNI_FASTEST))
+        duration = max(duration, shortest)
+        kwargs.update(
+            ref_audio=req["ref_audio"],
+            ref_text=req["ref_text"],
+            language=lang,
+            duration_s=duration,
+            ref_audio_max_duration_s=OMNI_REF_MAX_SEC,
+        )
     else:  # voxcpm2: reference cloning, language from the text
         kwargs.update(
             ref_audio=load_audio(req["ref_audio"], sample_rate=model.sample_rate),
@@ -264,9 +327,106 @@ def synthesize(worker: Worker, req: dict) -> dict:
         "sample_rate": rate,
         "seconds": round(seconds, 3),
         "synth_sec": round(elapsed, 3),
-        "hit_limit": seconds >= max_sec - 0.25,
+        # A take told its length cannot run away.
+        "hit_limit": family != "omnivoice" and seconds >= max_sec - 0.25,
         "accel_peak_mb": round(mx.get_peak_memory() / 1e6, 1),
     }
+
+
+def natural_sec(text: str, lang: str) -> float:
+    """How long `text` takes at a natural film pace: OmniVoice's own estimate (as it
+    computes it when given no length), scaled to measured speech."""
+    from mlx_audio.tts.models.omnivoice.duration import RuleDurationEstimator
+
+    tokens = RuleDurationEstimator().estimate_duration(text, "Nice to meet you.", 25)
+    estimate = max(tokens * 1.15, 10) / TOKENS_PER_SEC["omnivoice"]
+    short, long, shortest = OMNI_PACE.get(lang, OMNI_PACE_DEFAULT)
+    pace = short if estimate < OMNI_PACE_SPLIT_SEC else long
+    return max(estimate * pace, shortest)
+
+
+def fit_prompt(lang: str, scene: list[tuple[str, str]], source: str, text: str, chars: int) -> str:
+    name = FIT_LANGS[lang]
+    lines = "\n".join(f"- {s} → {t}" for s, t in scene) or "(start of the film)"
+    return (
+        f"You adapt film dialogue for {name} dubbing. The dubbed line must be spoken in the "
+        f"time the actor takes, so it has to be shorter than this translation.\n\n"
+        f"The scene so far (English → {name}):\n{lines}\n\n"
+        f"Actor's line: {source}\n"
+        f"Current translation: {text}\n\n"
+        f"Write {FIT_OPTIONS} shorter {name} versions, from slightly shorter to much shorter, "
+        f"the shortest at most {chars} characters. Keep the meaning, names and tone; speak "
+        f"naturally, as people do in films; keep the forms of address used in the scene "
+        f"(tu/vous, gender agreement). Answer with a JSON array of strings only."
+    )
+
+
+def parse_options(answer: str) -> list[str]:
+    start, end = answer.find("["), answer.rfind("]")
+    if start < 0 or end <= start:
+        return []
+    try:
+        items = json.loads(answer[start : end + 1])
+    except json.JSONDecodeError:
+        return []
+    return [i.strip() for i in items if isinstance(i, str) and i.strip()]
+
+
+def fit_text(worker: Worker, req: dict) -> dict:
+    """Fit each line's translation to its room. `lines`: [{index, source, text, room}],
+    in film order; `text` may be null (the line keeps the original). Returns one entry
+    per line with the chosen text and why."""
+    from mlx_lm import generate, load
+    from sentence_transformers import SentenceTransformer
+
+    lang = req["lang"]
+    if lang not in FIT_LANGS:
+        raise ValueError(f"no fitting for {lang!r}")
+    tempo = float(req.get("tempo", OMNI_ROOM_TEMPO))
+    llm, tokenizer = worker.use("llm", req["model"], lambda: load(req["model"]))
+    # LaBSE is small (1.8 GB) and only lives for this request.
+    labse = SentenceTransformer(req.get("labse", LABSE_MODEL), device="cpu")
+
+    def similarity(source: str, texts: list[str]) -> list[float]:
+        vectors = labse.encode([source, *texts], normalize_embeddings=True)
+        return [float(vectors[0] @ v) for v in vectors[1:]]
+
+    scene: list[tuple[str, str]] = []
+    results = []
+    for line in req["lines"]:
+        text = line.get("text")
+        if not text:
+            results.append({"index": line["index"], "text": None, "fit": "untranslated"})
+            continue
+        source = line["source"]
+        budget = float(line["room"]) * tempo
+        natural = natural_sec(text, lang)
+        result = {"index": line["index"], "text": text, "natural": round(natural, 2), "budget": round(budget, 2)}
+        if natural <= budget:
+            result["fit"] = "fits"
+        else:
+            chars = max(4, int(len(text) * budget / natural))
+            prompt = tokenizer.apply_chat_template(
+                [{"role": "user", "content": fit_prompt(lang, scene[-FIT_CONTEXT_LINES:], source, text, chars)}],
+                add_generation_prompt=True,
+                tokenize=False,
+            )
+            options = parse_options(generate(llm, tokenizer, prompt=prompt, max_tokens=300, verbose=False))
+            sims = similarity(source, [text, *options])
+            floor = max(FIT_MIN_SIMILARITY, sims[0] - FIT_MAX_DROP)
+            kept = [(o, s, natural_sec(o, lang)) for o, s in zip(options, sims[1:]) if s >= floor]
+            fitting = [k for k in kept if k[2] <= budget]
+            # The longest version that fits, else the shortest faithful one if shorter.
+            pick = max(fitting, key=lambda k: k[2]) if fitting else min(kept, key=lambda k: k[2], default=None)
+            result.update(options=options, similarity=round(sims[0], 3))
+            if pick and pick[2] < natural:
+                result.update(text=pick[0], fit="shortened" if pick in fitting else "shorter",
+                              natural_after=round(pick[2], 2), similarity_after=round(pick[1], 3))
+            else:
+                result["fit"] = "kept"
+        scene.append((source, result["text"]))
+        results.append(result)
+    return {"lines": results}
 
 
 def unload(worker: Worker, _req: dict) -> dict:
@@ -279,6 +439,7 @@ OPS: dict[str, Callable[[Worker, dict], dict]] = {
     "embed": embed,
     "diarize": diarize,
     "synthesize": synthesize,
+    "fit_text": fit_text,
     "unload": unload,
 }
 

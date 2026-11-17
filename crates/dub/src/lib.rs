@@ -3,6 +3,8 @@
 //!
 //! - [`plan`]: transcript segments merged into lines, with slot and room.
 //! - [`speakers`]: provisional speaker grouping and voice references.
+//! - [`script`]: what each line says: the cleaned translation, or the actor's own
+//!   audio for efforts, lone names and invented translations.
 //! - [`fit`]: the fitting ladder (slot → room → retake → stretch → overflow).
 //! - [`mix`]: BS.1770 loudness matching, the dialogue duck and the mix.
 //! - [`worker`]: the client for the out-of-process dub worker (separation,
@@ -13,5 +15,6 @@ pub mod fit;
 pub mod mix;
 pub mod pipeline;
 pub mod plan;
+pub mod script;
 pub mod speakers;
 pub mod worker;

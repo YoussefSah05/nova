@@ -2,6 +2,7 @@
 //! cuts their voice references once; [`dub`] then synthesises, fits and mixes one
 //! target language over them.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -13,6 +14,7 @@ use thiserror::Error;
 use crate::fit::{self, Fit};
 use crate::mix::{self, Placement};
 use crate::plan::{self, Line};
+use crate::script;
 use crate::speakers::{self, Reference, Turn};
 use crate::worker::{Worker, WorkerError};
 
@@ -33,6 +35,9 @@ const OWN_DELIVERY_MIN_SEC: f64 = 3.0;
 /// Below this a line keeps the speaker's reference: too short to carry much delivery,
 /// and outside the range the emotion bench measured (round-trip error rose on it).
 const DELIVERY_MIN_SEC: f64 = 1.5;
+/// A dubbed take this long or longer can voice the speaker's short lines (see
+/// [`Delivery::Dubbed`]).
+const ANCHOR_MIN_SEC: f64 = 2.0;
 /// A take may run to this multiple of the line's room before the guard stops it.
 const RUNAWAY_FACTOR: f64 = 1.5;
 const RUNAWAY_FLOOR_SEC: f64 = 2.5;
@@ -45,6 +50,13 @@ const SEPARATE_DEADLINE: Duration = Duration::from_secs(3 * 3600);
 const EMBED_DEADLINE: Duration = Duration::from_secs(1800);
 const SYNTH_DEADLINE: Duration = Duration::from_secs(300);
 const FFMPEG_DEADLINE: Duration = Duration::from_secs(1800);
+/// The translation LLM that shortens lines too long for their room: Aya Expanse
+/// 8B, the strongest open translation model under 14B for French and Arabic in the
+/// comparisons found (2026-11), 4-bit MLX (about 5 GB).
+pub const FIT_MODEL: &str = "mlx-community/aya-expanse-8b-4bit";
+/// Target languages the fitting step knows.
+pub const FIT_LANGS: &[&str] = &["fr", "ar"];
+const FIT_DEADLINE: Duration = Duration::from_secs(3600);
 
 #[derive(Debug, Error)]
 pub enum DubError {
@@ -73,16 +85,51 @@ impl Route {
         }
     }
 
-    /// The VOD route per target language, from the E0 picks (balanced tier).
+    /// The dub route per target language. French and Arabic are OmniVoice: it led
+    /// speaker similarity for both in the IWSLT 2026 cross-lingual voice cloning
+    /// task (English actor → French/Arabic), is told the language (no English
+    /// accent on short lines) and each take's length (the actor's pace), and peaks
+    /// at 3.4 GB. English keeps the E0 pick.
     pub fn vod(lang: &str) -> Option<Self> {
         match lang {
-            "en" | "fr" => Some(Self::new(
-                "qwen3",
-                "mlx-community/Qwen3-TTS-12Hz-1.7B-Base-bf16",
-            )),
-            "ar" => Some(Self::new("voxcpm2", "mlx-community/VoxCPM2-bf16")),
+            "fr" | "ar" => Some(Self::omnivoice()),
+            "en" => Some(Self::qwen3()),
             _ => None,
         }
+    }
+
+    /// OmniVoice (k2-fsa, 0.6B, MLX bf16).
+    pub fn omnivoice() -> Self {
+        Self::new("omnivoice", "mlx-community/OmniVoice-bfloat16")
+    }
+
+    /// Fish S2 Pro, 8-bit: the owner's first blind pick for French; 2.4–4× slower
+    /// than real time.
+    pub fn fish() -> Self {
+        Self::new("fish", "mlx-community/fish-audio-s2-pro-8bit")
+    }
+
+    /// VoxCPM2: the earlier Arabic route.
+    pub fn voxcpm2() -> Self {
+        Self::new("voxcpm2", "mlx-community/VoxCPM2-bf16")
+    }
+
+    /// Whether the model is told each take's length, so a retake cannot change it.
+    pub fn sets_length(&self) -> bool {
+        self.family == "omnivoice"
+    }
+
+    /// Whether the model guesses the language from the text and the voice sample
+    /// rather than being told. Such a model speaks a short line with the accent of
+    /// an English sample ("Deux minutes" heard back as "Do me nude"), so its short
+    /// lines are voiced from the speaker's own dubbed take instead.
+    pub fn infers_language(&self) -> bool {
+        self.family == "fish"
+    }
+
+    /// Qwen3-TTS 1.7B: about real time, the E0 balanced pick for en/fr.
+    pub fn qwen3() -> Self {
+        Self::new("qwen3", "mlx-community/Qwen3-TTS-12Hz-1.7B-Base-bf16")
     }
 
     /// The measured Arabic fallback.
@@ -349,6 +396,11 @@ pub enum Delivery {
     Own,
     /// The speaker's reference followed by the line's own audio.
     Combined,
+    /// The speaker's longest take already dubbed in the target language, for a
+    /// short line with a model that infers the language. Measured on 60 short
+    /// French lines with Fish S2 Pro: round-trip WER 0.32 → 0.10, the voice no
+    /// further from the actor.
+    Dubbed,
 }
 
 /// The clips (and their transcript) to clone `line` from: its own delivery when it
@@ -426,6 +478,8 @@ pub struct LineReport {
     pub room_sec: f64,
     pub speaker: usize,
     pub delivery: Option<Delivery>,
+    /// Why the line keeps the actor's audio, when it does.
+    pub kept: Option<script::Keep>,
     pub source: String,
     pub text: Option<String>,
     pub takes: Vec<TakeReport>,
@@ -458,6 +512,8 @@ pub struct TrackReport {
     pub lines: usize,
     pub dubbed: usize,
     pub untranslated: usize,
+    /// Left in the actor's voice on purpose (see [`script::Keep`]).
+    pub kept: usize,
     /// Left undubbed: diarization heard no speech (see [`MIN_SPEECH_SHARE`]).
     pub no_speech: usize,
     pub failed: usize,
@@ -471,6 +527,58 @@ pub struct TrackReport {
     pub accel_peak_mb: f64,
     pub wall_sec: f64,
     pub detail: Vec<LineReport>,
+}
+
+/// Fit each translation to its line's room before synthesis: lines whose text is
+/// too long to be said in the time the actor takes are rewritten shorter by the
+/// worker's translation LLM, given the scene so far, and a rewrite is kept only if
+/// it still means what the actor said. Lines the script keeps in the actor's voice
+/// pass through unchanged. Returns the fitted translations and the worker's
+/// per-line account (for the report).
+pub async fn fit_translations(
+    worker: &mut Worker,
+    lines: &[Line],
+    translations: &[Option<String>],
+    lang: &str,
+) -> Result<(Vec<Option<String>>, Value), DubError> {
+    let mut requests = Vec::new();
+    for line in lines {
+        let text = translations
+            .get(line.index)
+            .and_then(|t| t.as_deref())
+            .map(str::trim)
+            .filter(|t| !t.is_empty());
+        if let Some(script::Line::Dub(text)) = text.map(|t| script::decide(&line.text, t)) {
+            requests.push(json!({
+                "index": line.index,
+                "source": line.text,
+                "text": text,
+                "room": line.room_sec(),
+            }));
+        }
+    }
+    let answer = worker
+        .request(
+            "fit_text",
+            json!({ "lang": lang, "model": FIT_MODEL, "lines": requests }),
+            FIT_DEADLINE,
+        )
+        .await?;
+    let fitted = answer
+        .get("lines")
+        .and_then(Value::as_array)
+        .ok_or_else(|| DubError::Answer("fit_text: lines missing".into()))?;
+    let mut out = translations.to_vec();
+    for item in fitted {
+        let index = item.get("index").and_then(Value::as_u64);
+        let text = item.get("text").and_then(Value::as_str);
+        if let (Some(index), Some(text)) = (index, text) {
+            if let Some(slot) = out.get_mut(index as usize) {
+                *slot = Some(text.to_string());
+            }
+        }
+    }
+    Ok((out, Value::Array(fitted.clone())))
 }
 
 /// Dub `lines` into `lang` with `route`, `translations[i]` being line i's text
@@ -491,8 +599,14 @@ pub async fn dub(
     let mut details = Vec::with_capacity(lines.len());
     let mut placed: Vec<(usize, Vec<f32>)> = Vec::new();
     let mut accel_peak_mb = 0f64;
+    // The speaker's longest dubbed take so far: (take, its text, its length).
+    let mut anchors: HashMap<usize, (PathBuf, String, f64)> = HashMap::new();
+    // Longer lines first, so a speaker's short lines can be voiced from a take
+    // already in the target language.
+    let mut order: Vec<&Line> = lines.iter().collect();
+    order.sort_by_key(|line| line.slot_sec() < DELIVERY_MIN_SEC);
 
-    for line in lines {
+    for line in order {
         if line.index % 20 == 0 {
             tracing::info!(lang, line = line.index, of = lines.len(), "dubbing lines");
         }
@@ -504,6 +618,7 @@ pub async fn dub(
             room_sec: line.room_sec(),
             speaker,
             delivery: None,
+            kept: None,
             source: line.text.clone(),
             text: None,
             takes: Vec::new(),
@@ -530,11 +645,28 @@ pub async fn dub(
             details.push(detail);
             continue;
         };
-        detail.text = Some(text.to_string());
-        let (delivery, clips, ref_text) =
+        let text = match script::decide(&line.text, text) {
+            script::Line::Dub(text) => text,
+            script::Line::Keep(reason) => {
+                detail.kept = Some(reason);
+                details.push(detail);
+                continue;
+            }
+        };
+        detail.text = Some(text.clone());
+        let (mut delivery, clips, mut ref_text) =
             delivery_clips(line, lines, reference, prepared.line_delivery);
+        let anchor = anchors
+            .get(&speaker)
+            .filter(|_| delivery == Delivery::Speaker && route.infers_language());
+        if let Some((_, text, _)) = anchor {
+            delivery = Delivery::Dubbed;
+            ref_text = text.clone();
+        }
         detail.delivery = Some(delivery);
-        let ref_path = if delivery == Delivery::Speaker {
+        let ref_path = if let Some((take, _, _)) = anchor {
+            take.clone()
+        } else if delivery == Delivery::Speaker {
             speaker_ref.clone()
         } else {
             let path = takes_dir.join(format!("line-{:04}-ref.wav", line.index));
@@ -560,6 +692,8 @@ pub async fn dub(
                         "ref_text": ref_text,
                         "out": out,
                         "max_sec": max_sec,
+                        "target_sec": line.slot_sec(),
+                        "room_sec": line.room_sec(),
                         "seed": seed,
                     }),
                     SYNTH_DEADLINE,
@@ -593,7 +727,7 @@ pub async fn dub(
             });
             takes.push(speech);
             let fits = fit::judge(speech_sec, line.slot_sec(), line.room_sec()).is_some();
-            if fits && !hit_limit && speech_sec > 0.0 {
+            if (fits || route.sets_length()) && !hit_limit && speech_sec > 0.0 {
                 break;
             }
         }
@@ -611,6 +745,11 @@ pub async fn dub(
         };
         let mut speech = std::mem::take(&mut takes[best]);
         let speech_sec = speech.len() as f64 / MIX_RATE as f64;
+        let longest = anchors.get(&speaker).map_or(0.0, |a| a.2);
+        if speech_sec >= ANCHOR_MIN_SEC && speech_sec > longest && !detail.takes[best].hit_limit {
+            let take = takes_dir.join(format!("line-{:04}-take{best}.wav", line.index));
+            anchors.insert(speaker, (take, text.clone(), speech_sec));
+        }
         let fit = match fit::judge(speech_sec, line.slot_sec(), line.room_sec()) {
             Some(fit) => fit,
             None => fit::stretch(speech_sec, line.room_sec()),
@@ -631,6 +770,20 @@ pub async fn dub(
         placed.push((details.len(), speech));
         details.push(detail);
     }
+
+    // Back to film order for the report and the mix.
+    let mut by_line: Vec<usize> = (0..details.len()).collect();
+    by_line.sort_by_key(|&p| details[p].index);
+    let mut position = vec![0; details.len()];
+    for (new, &old) in by_line.iter().enumerate() {
+        position[old] = new;
+    }
+    let mut slots: Vec<Option<LineReport>> = details.into_iter().map(Some).collect();
+    let mut details: Vec<LineReport> = by_line.iter().filter_map(|&p| slots[p].take()).collect();
+    for (d, _) in &mut placed {
+        *d = position[*d];
+    }
+    placed.sort_by_key(|(d, _)| *d);
 
     // Lines too short to measure take the median gain of the measured ones.
     let mut measured: Vec<f64> = placed
@@ -714,8 +867,9 @@ fn track_report(
         dubbed: detail.iter().filter(|d| d.fit.is_some()).count(),
         untranslated: detail
             .iter()
-            .filter(|d| d.text.is_none() && d.error.is_none())
+            .filter(|d| d.text.is_none() && d.error.is_none() && d.kept.is_none())
             .count(),
+        kept: detail.iter().filter(|d| d.kept.is_some()).count(),
         no_speech: detail
             .iter()
             .filter(|d| d.error.as_deref() == Some(NO_SPEECH))
@@ -745,10 +899,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn routes_follow_the_e0_picks() {
-        assert_eq!(Route::vod("fr").unwrap().family, "qwen3");
-        assert!(Route::vod("fr").unwrap().model.contains("1.7B"));
-        assert_eq!(Route::vod("ar").unwrap().family, "voxcpm2");
+    fn routes_follow_the_cloning_picks() {
+        assert_eq!(Route::vod("fr").unwrap(), Route::omnivoice());
+        assert_eq!(Route::vod("ar").unwrap(), Route::omnivoice());
+        assert_eq!(Route::vod("en").unwrap(), Route::qwen3());
+        // Fish guesses the language; OmniVoice and Qwen3 are told it.
+        assert!(Route::fish().infers_language());
+        assert!(!Route::omnivoice().infers_language());
+        assert!(!Route::qwen3().infers_language());
+        assert!(Route::omnivoice().sets_length() && !Route::fish().sets_length());
         assert!(Route::vod("de").is_none());
     }
 
