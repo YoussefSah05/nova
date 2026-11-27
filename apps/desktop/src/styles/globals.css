@@ -370,6 +370,27 @@ html[data-fullscreen] {
   overflow: hidden;
 }
 
+/* On-air dot: a slow breath, never on reduced motion. */
+@keyframes nova-live-breathe {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.nova-live-dot {
+  animation: nova-live-breathe 2.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nova-live-dot {
+    animation: none;
+  }
+}
+
 /* Preview strip: the selected slide's line fills over the rotation interval. */
 @keyframes nova-strip-fill {
   from {

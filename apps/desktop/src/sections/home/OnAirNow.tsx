@@ -96,24 +96,24 @@ const OnAirTile = memo(function OnAirTile({ channel }: { channel: OnAirChannel }
           posterUrl: channel.logoUrl,
         })
       }
-      className="group flex flex-col overflow-hidden rounded-xl bg-card text-left shadow-[inset_0_0_0_1px_rgba(255,255,255,.06)] transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className="group flex flex-col overflow-hidden rounded-[var(--radius-card)] bg-[var(--color-ink-2)] text-left shadow-[var(--shadow-edge)] transition-[transform,background-color] duration-300 ease-[var(--ease-enter)] hover:-translate-y-1 hover:bg-[var(--color-ink-3)] focus:outline-none motion-reduce:transform-none focus-visible:ring-2 focus-visible:ring-ring"
     >
       <span className="relative block h-[104px]">
         <ChannelTile logoUrl={channel.logoUrl} title={channel.title} />
-        <span className="absolute left-2.5 top-2.5 flex items-center gap-1.5 rounded-[5px] bg-black/45 px-1.5 py-0.5 text-xs font-medium text-white/90">
-          <span className="h-1.5 w-1.5 rounded-full bg-primary" aria-hidden />
+        <span className="absolute left-2.5 top-2.5 flex h-5 items-center gap-1.5 rounded-[6px] bg-live px-1.5 text-[10px] font-bold tracking-[0.06em] text-white shadow-[0_2px_8px_rgba(255,69,58,0.35)]">
+          <span className="nova-live-dot h-1.5 w-1.5 rounded-full bg-white" aria-hidden />
           LIVE
         </span>
       </span>
       <span className="flex flex-col gap-1.5 px-3.5 pb-3.5 pt-3">
-        <span className="truncate text-sm font-medium">{now?.title ?? channel.title}</span>
-        <span className="truncate text-xs text-white/60">
+        <span className="truncate text-[14px] font-semibold">{now?.title ?? channel.title}</span>
+        <span className="truncate text-[12px] text-text-tertiary">
           {now ? [channel.title, left].filter(Boolean).join(" · ") : "No guide for this channel"}
         </span>
         <span className="h-[3px] overflow-hidden rounded-full bg-white/[0.12]">
           {now && (
             <span
-              className="block h-full bg-primary"
+              className="block h-full rounded-full bg-live"
               style={{ width: `${programmeProgress(now)}%` }}
             />
           )}

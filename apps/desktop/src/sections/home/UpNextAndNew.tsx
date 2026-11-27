@@ -33,10 +33,10 @@ export function UpNextAndNew({ upNext }: { upNext: ContinueWatchingItem[] }) {
       {upNext.length > 0 && (
         <section aria-labelledby="home-up-next" className="flex flex-col gap-[18px]">
           <div className="flex items-baseline gap-3.5">
-            <h2 id="home-up-next" className="font-display text-[28px] font-medium">
+            <h2 id="home-up-next" className="nova-row-title">
               Up next
             </h2>
-            <span className="text-sm text-white/60">Your shows</span>
+            <span className="text-[13px] text-text-tertiary">Your shows</span>
           </div>
           {upNext.map((e) => (
             <EpisodeCard key={`${e.mediaKind}-${e.mediaId}`} item={e} />
@@ -57,7 +57,7 @@ const EpisodeCard = memo(function EpisodeCard({ item }: { item: ContinueWatching
       data-nav-item
       type="button"
       onClick={() => playMedia(continueMedia(item))}
-      className="flex items-center gap-4 rounded-[14px] bg-[#111113] p-2.5 text-left shadow-[inset_0_0_0_1px_rgba(255,255,255,.06)] transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className="flex items-center gap-4 rounded-[var(--radius-card)] bg-[var(--color-ink-2)] p-2.5 text-left shadow-[var(--shadow-edge)] transition-[transform,background-color] duration-300 ease-[var(--ease-enter)] hover:-translate-y-1 hover:bg-[var(--color-ink-3)] focus:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transform-none"
     >
       <span className="relative h-[117px] w-[208px] shrink-0 overflow-hidden rounded-[10px] bg-white/[0.06]">
         <Artwork
@@ -91,7 +91,7 @@ function NewInLibrary({ items }: { items: BrowseItem[] }) {
   return (
     <section aria-labelledby="home-new" className="flex flex-col gap-[18px]">
       <div className="flex items-baseline gap-3.5">
-        <h2 id="home-new" className="font-display text-[28px] font-medium">
+        <h2 id="home-new" className="nova-row-title">
           New in your library
         </h2>
         <span className="text-sm text-white/60">Recently added films</span>

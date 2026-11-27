@@ -72,7 +72,7 @@ const RankedCard = memo(function RankedCard({ item, rank }: { item: BrowseItem; 
     >
       <span
         aria-hidden
-        className="-mr-[18px] font-display text-[140px] font-medium leading-[0.78] text-transparent [-webkit-text-stroke:1.5px_rgba(255,255,255,0.28)]"
+        className="-mr-[22px] font-display text-[156px] font-bold leading-[0.78] tracking-[-0.06em] text-transparent [-webkit-text-stroke:2px_rgba(245,242,236,0.32)] transition-[-webkit-text-stroke-color] duration-300 group-hover:[-webkit-text-stroke-color:var(--color-primary)] group-focus-visible:[-webkit-text-stroke-color:var(--color-primary)]"
       >
         {rank}
       </span>

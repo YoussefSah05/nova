@@ -1,5 +1,5 @@
-//! One Home module: a display-type heading, an optional note and action, and
-//! its content. Modules below the fold skip layout and paint until they come
+//! One Home row: a row-tier title (no rule beneath — rows separate by space
+//! and scale), an optional note and action, and its content. Modules below the fold skip layout and paint until they come
 //! near the viewport (`content-visibility: auto`), so a long Home scrolls as
 //! cheaply as a short one.
 
@@ -27,11 +27,11 @@ export function HomeModule({
       aria-labelledby={id}
       className={cn("nova-cv flex flex-col gap-[18px] px-[var(--page-gutter)]", className)}
     >
-      <div className="flex flex-wrap items-baseline gap-x-3.5 gap-y-2 border-b border-border pb-4">
-        <h2 id={id} className="font-display text-[28px] font-medium">
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <h2 id={id} className="nova-row-title">
           {title}
         </h2>
-        {note && <span className="text-sm text-white/60">{note}</span>}
+        {note && <span className="text-[13px] text-text-tertiary">{note}</span>}
         <div className="flex-1" />
         {action}
       </div>
