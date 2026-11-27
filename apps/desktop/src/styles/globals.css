@@ -1,82 +1,127 @@
 @import "tailwindcss";
 
 @theme {
-  /* Typography */
-  --font-sans: "Inter Variable", ui-sans-serif, system-ui, -apple-system, sans-serif;
-  --font-display: "Bricolage Grotesque Variable", "Inter Variable", ui-sans-serif, sans-serif;
+  /* Typography: SF Pro for interface text (native, optically sized on macOS),
+     Bricolage Grotesque for display titles. Inter is the non-Apple fallback. */
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter Variable", ui-sans-serif,
+    system-ui, sans-serif;
+  --font-display: "Bricolage Grotesque Variable", -apple-system, "SF Pro Display", sans-serif;
   --font-arabic: "IBM Plex Sans Arabic", "Cairo", sans-serif;
   --font-cjk: "Noto Sans CJK", sans-serif;
   --font-mono: ui-monospace, "SF Mono", "Fira Code", monospace;
 
-  /* Type scale */
+  /* Type scale — macOS-proportioned, sized for a media app. Tailwind utilities
+     keep their names (text-xs … text-3xl) and gain the role names below. */
+  --text-caption: 11px;
+  --text-caption--line-height: 14px;
   --text-xs: 12px;
+  --text-xs--line-height: 16px;
+  --text-footnote: 12px;
+  --text-footnote--line-height: 16px;
+  --text-body: 13px;
+  --text-body--line-height: 18px;
   --text-sm: 14px;
+  --text-sm--line-height: 20px;
+  --text-callout: 15px;
+  --text-callout--line-height: 20px;
   --text-base: 16px;
+  --text-headline: 17px;
+  --text-headline--line-height: 22px;
   --text-lg: 18px;
+  --text-title3: 20px;
+  --text-title3--line-height: 25px;
   --text-xl: 22px;
+  --text-title2: 24px;
+  --text-title2--line-height: 30px;
   --text-2xl: 28px;
+  --text-title1: 32px;
+  --text-title1--line-height: 38px;
   --text-3xl: 36px;
+  --text-display: 48px;
+  --text-display--line-height: 52px;
+  --text-hero: clamp(56px, 6vw, 88px);
+  --text-hero--line-height: 0.95;
 
-  /* Surface colors (dark-first) */
-  --color-surface: #0a0a0c;
-  --color-surface-raised: #151516;
-  --color-surface-overlay: #202020;
+  /* Ink — the surface ladder. */
+  --color-ink-0: #050507;
+  --color-ink-1: #0b0b0f;
+  --color-ink-2: #121217;
+  --color-ink-3: #1a1a21;
+  --color-ink-4: #24242d;
+  --color-surface: #050507;
+  --color-surface-raised: #121217;
+  --color-surface-overlay: #1a1a21;
 
-  /* Brand accent — cinematic amber-gold (distinctive, premium on dark glass).
-     The shadcn `--color-accent` below is a separate token (a muted hover
-     surface); the brand colour is `--color-primary` / `--color-ring` / `--brand`. */
-  --color-brand: #e0a33e;
-  --color-brand-hover: #eab861;
-  --color-accent-hover: #eab861;
-  /* Gradient endpoints for brand (pill) buttons. The accent-theme picker
-     overrides --color-brand-hi/-lo/-primary/-ring/-glow at runtime on :root. */
-  --color-brand-hi: #e9b65f;
-  --color-brand-lo: #dd9f37;
+  /* Brand amber scale. --color-brand-hi/-lo and --color-primary/-ring are
+     overridden at runtime by the accent-theme picker. */
+  --color-amber-300: #f6c46e;
+  --color-amber-400: #f0b04f;
+  --color-amber-500: #e89f35;
+  --color-amber-600: #c9831f;
+  --color-amber-700: #9c6414;
+  --color-brand: #e89f35;
+  --color-brand-hover: #f0b04f;
+  --color-accent-hover: #f0b04f;
+  --color-brand-hi: #f0b04f;
+  --color-brand-lo: #e89f35;
 
-  /* Text */
-  --color-text-primary: #f4f1ea;
-  --color-text-secondary: rgba(244, 241, 234, 0.68);
-  --color-text-muted: rgba(244, 241, 234, 0.48);
+  /* Apple semantic colours (dark variants). AI work has its own hue so it
+     never reads as the brand. */
+  --color-live: #ff453a;
+  --color-success: #30d158;
+  --color-warning: #ffd60a;
+  --color-info: #0a84ff;
+  --color-intelligence: #bf5af2;
+
+  /* Text — warm ivory at four strengths. */
+  --color-text-primary: #f5f2ec;
+  --color-text-secondary: rgba(245, 242, 236, 0.72);
+  --color-text-tertiary: rgba(245, 242, 236, 0.52);
+  --color-text-muted: rgba(245, 242, 236, 0.52);
+  --color-text-disabled: rgba(245, 242, 236, 0.32);
 
   /* Borders */
-  --color-border-strong: rgba(244, 241, 234, 0.18);
+  --color-border-subtle: rgba(245, 242, 236, 0.08);
+  --color-border-strong: rgba(245, 242, 236, 0.18);
 
-  /* shadcn/ui token scale (dark-only). Generates bg-background, text-foreground,
-     bg-card, bg-primary, border-border, border-input, ring-ring, etc. */
-  --color-background: #0a0a0c;
-  --color-foreground: #f4f1ea;
-  --color-card: #151516;
-  --color-card-foreground: #f4f1ea;
-  --color-popover: #202020;
-  --color-popover-foreground: #f4f1ea;
-  --color-primary: #e0a33e;
-  --color-primary-foreground: #16120a;
-  --color-secondary: rgba(255, 255, 255, 0.08);
-  --color-secondary-foreground: rgba(255, 255, 255, 0.92);
-  --color-muted: rgba(255, 255, 255, 0.06);
-  --color-muted-foreground: rgba(244, 241, 234, 0.58);
-  --color-accent: rgba(255, 255, 255, 0.1);
+  /* shadcn/ui token scale (dark-only). */
+  --color-background: #050507;
+  --color-foreground: #f5f2ec;
+  --color-card: #121217;
+  --color-card-foreground: #f5f2ec;
+  --color-popover: #1a1a21;
+  --color-popover-foreground: #f5f2ec;
+  --color-primary: #e89f35;
+  --color-primary-foreground: #1a1206;
+  --color-secondary: rgba(245, 242, 236, 0.1);
+  --color-secondary-foreground: #f5f2ec;
+  --color-muted: rgba(245, 242, 236, 0.06);
+  --color-muted-foreground: rgba(245, 242, 236, 0.56);
+  --color-accent: rgba(245, 242, 236, 0.1);
   --color-accent-foreground: #ffffff;
-  --color-destructive: #ef4444;
+  --color-destructive: #ff453a;
   --color-destructive-foreground: #ffffff;
-  --color-border: rgba(255, 255, 255, 0.1);
-  --color-input: rgba(255, 255, 255, 0.14);
-  --color-ring: #e0a33e;
+  --color-border: rgba(245, 242, 236, 0.12);
+  --color-input: rgba(245, 242, 236, 0.14);
+  --color-ring: #e89f35;
 
   /* Radii */
   --radius-sm: 6px;
   --radius-md: 8px;
+  --radius-control: 10px;
   --radius-lg: 12px;
+  --radius-card: 14px;
   --radius-xl: 16px;
+  --radius-sheet: 22px;
 
-  /* Elevation — layered shadows for the cinematic depth system. */
-  --shadow-elev-1: 0 1px 2px rgba(0, 0, 0, 0.4);
-  --shadow-elev-2: 0 8px 24px rgba(0, 0, 0, 0.45);
-  --shadow-elev-3: 0 20px 50px rgba(0, 0, 0, 0.6);
-  /* Brand glow for focus / hover accents on dark glass. */
-  --shadow-brand-glow: 0 0 0 1px rgba(224, 163, 62, 0.35), 0 6px 24px rgba(224, 163, 62, 0.18);
+  /* Elevation */
+  --shadow-elev-1: 0 1px 2px rgba(0, 0, 0, 0.45);
+  --shadow-elev-2: 0 10px 30px rgba(0, 0, 0, 0.5);
+  --shadow-elev-3: 0 24px 60px rgba(0, 0, 0, 0.62);
+  --shadow-edge: inset 0 0 0 1px rgba(245, 242, 236, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --shadow-brand-glow: 0 0 0 1px rgba(232, 159, 53, 0.35), 0 8px 28px rgba(232, 159, 53, 0.22);
 
-  /* Motion — see docs/archive/ARCHITECTURE-v2-brief.md §17 */
+  /* Motion */
   --ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-exit: cubic-bezier(0.7, 0, 0.84, 0);
   --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
@@ -89,6 +134,14 @@
   color-scheme: dark;
   --page-gutter: clamp(24px, 5vw, 64px);
   --page-top: 112px;
+  /* Window geometry pushed from macOS (see src-tauri macos_integration):
+     traffic-light reserve, safe area and the camera housing in fullscreen. */
+  --traffic-inset: 88px;
+  --safe-top: 0px;
+  --notch-left: 0px;
+  --notch-right: 0px;
+  /* Artwork-derived light for the current page (lib/ambient). */
+  --ambient: var(--color-primary);
 }
 
 *,
@@ -151,7 +204,26 @@ video {
 /* Display typeface for hero / section headings (not body/UI text). */
 .font-display {
   font-family: var(--font-display);
+  letter-spacing: -0.025em;
+  font-optical-sizing: auto;
+}
+
+/* Role type styles (sizes come from the theme scale). */
+.nova-hero-title {
+  font-family: var(--font-display);
+  font-size: var(--text-hero);
+  line-height: 0.95;
   letter-spacing: -0.035em;
+  font-weight: 600;
+  text-wrap: balance;
+}
+
+.nova-row-title {
+  font-family: var(--font-display);
+  font-size: var(--text-title2);
+  line-height: var(--text-title2--line-height);
+  letter-spacing: -0.02em;
+  font-weight: 600;
 }
 
 /* Reusable glass surface (generalizes the translation-card recipe): used by
@@ -164,6 +236,51 @@ video {
   box-shadow:
     var(--shadow-elev-2),
     inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+/* Liquid glass control: the material from Liquid Glass (dashersw/liquid-glass-js,
+   MIT) expressed in CSS — saturated blur, a specular top edge, a light rim that
+   fades down the sides and a soft inner lift. The WebGL refraction variant
+   (components/nova/LiquidGlass) samples hero artwork directly and is used only
+   over still images. */
+.nova-glass-control {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.06) 55%),
+    rgba(28, 28, 34, 0.34);
+  backdrop-filter: blur(22px) saturate(180%);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.32),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.05),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.12),
+    0 6px 20px rgba(0, 0, 0, 0.28);
+}
+
+.nova-glass-control:hover {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.09) 55%),
+    rgba(36, 36, 44, 0.4);
+}
+
+.nova-glass-control::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  background: linear-gradient(
+    160deg,
+    rgba(255, 255, 255, 0.55),
+    rgba(255, 255, 255, 0) 38%,
+    rgba(255, 255, 255, 0) 70%,
+    rgba(255, 255, 255, 0.22)
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
 }
 
 /* One material and alignment system across the receiver, library and control room. */
@@ -191,10 +308,10 @@ video {
 }
 
 .nova-eyebrow {
-  font-size: var(--text-xs);
-  font-weight: 500;
+  font-size: var(--text-footnote);
+  font-weight: 600;
   line-height: 1.5;
-  letter-spacing: 0.16em;
+  letter-spacing: 0.12em;
   text-transform: uppercase;
   color: var(--color-primary);
 }
@@ -423,6 +540,11 @@ video {
 }
 
 @media (prefers-reduced-transparency: reduce) {
+  .nova-glass-control {
+    background: var(--color-ink-4);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
   .nova-glass {
     background: var(--color-popover);
     backdrop-filter: none;

@@ -1,5 +1,6 @@
 //! Small presentational primitives shared by the settings sections.
 
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { Switch } from "@/components/ui/switch";
 import { SimpleSelect } from "@/components/ui/select";
@@ -120,20 +121,19 @@ export function SettingsButton({
   disabled?: boolean;
 }) {
   return (
-    <button
-      type="button"
+    <Button
+      size="sm"
+      variant={variant === "primary" ? "primary" : variant === "danger" ? "tinted" : "outline"}
       aria-label={ariaLabel}
       onClick={onClick}
       disabled={disabled}
       className={cn(
-        "rounded-lg px-3 py-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50",
-        variant === "primary" && "bg-primary text-primary-foreground hover:brightness-110",
-        variant === "danger" && "bg-rose-500/15 text-rose-300 hover:bg-rose-500/25",
-        variant === "default" && "bg-white/10 text-white/85 hover:bg-white/20"
+        variant === "danger" &&
+          "bg-[color-mix(in_srgb,var(--color-live)_16%,transparent)] text-[#ff8a80] hover:bg-[color-mix(in_srgb,var(--color-live)_26%,transparent)]"
       )}
     >
       {children}
-    </button>
+    </Button>
   );
 }
 
