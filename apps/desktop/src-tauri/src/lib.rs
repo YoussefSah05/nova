@@ -29,6 +29,8 @@ pub mod playback_coordinator;
 pub mod resource_policy;
 pub mod state;
 pub mod thumbnail_session;
+#[cfg(all(target_os = "macos", debug_assertions))]
+mod ui_snapshot;
 
 use std::sync::Arc;
 
@@ -157,6 +159,11 @@ pub fn run() {
             });
             // Sleep pauses native playback; wake reconnects a live channel.
             lifecycle::observe_power(app.handle());
+            // Debug builds: scripted interface snapshots for visual QA.
+            #[cfg(all(target_os = "macos", debug_assertions))]
+            if let Some(window) = app.get_webview_window("main") {
+                ui_snapshot::spawn_from_env(window);
+            }
             Ok(())
         })
         // A page starting to load (a reload, or the first load) has no player:
