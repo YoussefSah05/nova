@@ -90,5 +90,20 @@ Fixed from that inspection:
 Open from the same inspection: the brand reads "Nova" on launch and "nova." in the shell; the
 launch, empty-Home and picker screens reuse one large-N/rings composition with an empty right
 half; language preferences are free-text ISO codes; the Home showcase fills the 1024×600 first
-view; the film page has no poster frame without artwork. Player, captions, remote and casting
-still need real media; reduced motion and transparency still need a system-preference pass.
+view. Player, captions, remote and casting still need real media; reduced motion and transparency
+still need a system-preference pass.
+
+## Film page follow-up — 2026-11-27
+
+The film hero now keeps portrait poster art in its own frame and reserves the wide backdrop for
+actual backdrop art. With neither asset, the title-colour backdrop and framed poster fallback
+still give the page a deliberate composition. The poster, hero-size title, playback controls and
+source panel form three columns when there is room; the source panel moves below the details on
+narrower windows. The existing source choice and playback paths are unchanged.
+
+Rendered in the native validation build with the synthetic M3U fixture and no artwork. The film
+page was inspected at 1440×900 and 1100×700; the fallback frame, source panel and controls are
+visible without horizontal clipping. An attempted 1024×600 harness resize produced a
+1728×1084 snapshot, so the exact minimum-window layout remains unverified. Real artwork and
+playback on a provider remain unverified. `just build-frontend`, the focused AppShell and source
+panel tests, typecheck, lint and `git diff --check` passed.

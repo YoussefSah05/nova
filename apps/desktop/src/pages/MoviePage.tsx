@@ -99,7 +99,8 @@ export function MoviePage({ item }: { item: BrowseItem }) {
         detail={detail}
         facts={facts}
         logoUrl={art?.logoUrl ?? null}
-        backdropUrl={art?.backdropUrl ?? movie?.backdropUrl ?? item.posterUrl}
+        backdropUrl={art?.backdropUrl ?? movie?.backdropUrl}
+        posterUrl={movie?.posterUrl ?? item.posterUrl}
         audioPicker={
           <AudioTrackPicker
             choice={audioChoice}
@@ -195,6 +196,7 @@ function MovieHero({
   facts,
   logoUrl,
   backdropUrl,
+  posterUrl,
   audioPicker,
   audioBanner,
   launchAudioTrack,
@@ -210,6 +212,7 @@ function MovieHero({
   facts: TitleFactsView | undefined;
   logoUrl: string | null;
   backdropUrl: string | null | undefined;
+  posterUrl: string | null | undefined;
   audioPicker: React.ReactNode;
   launchAudioTrack: PlaybackLaunchOptions["audioTrack"];
   captionTarget: CaptionPrepareTarget | null;
@@ -255,13 +258,25 @@ function MovieHero({
         <div className="absolute inset-x-0 bottom-0 h-[50%] bg-gradient-to-t from-[#0a0a0c] to-transparent" />
       </div>
 
-      <div className="relative z-10 flex items-start justify-between gap-12 px-[var(--page-gutter)] pb-16 pt-[180px]">
+      <div className="relative z-10 grid w-full grid-cols-1 items-start gap-x-8 gap-y-8 px-[var(--page-gutter)] pb-16 pt-[calc(var(--page-top)+32px)] sm:grid-cols-[180px_minmax(0,1fr)] xl:grid-cols-[180px_minmax(0,1fr)_360px]">
+        <div
+          aria-hidden
+          className="aspect-[2/3] w-[180px] max-w-full overflow-hidden rounded-[14px] border border-border-strong bg-card shadow-[var(--shadow-elev-3)]"
+        >
+          <Artwork
+            src={posterUrl}
+            alt=""
+            decoding="async"
+            className="h-full w-full object-cover"
+            fallback={<PosterFallback title={item.title} />}
+          />
+        </div>
         <div className="flex min-w-0 max-w-[640px] flex-col gap-[18px]">
           <TitleLogo
             title={item.title}
             logoUrl={logoUrl}
             as="h1"
-            className="font-display text-[36px] font-medium leading-tight tracking-[-0.015em]"
+            className="nova-hero-title"
             logoClassName="max-h-36 max-w-[min(32rem,95%)]"
           />
           <p className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-sm text-white/80">
@@ -370,7 +385,11 @@ function MovieHero({
             }
           />
         </div>
-        {versions}
+        {versions && (
+          <div className="col-span-full min-w-0 sm:col-span-1 sm:col-start-2 sm:max-w-[640px] xl:col-start-3 xl:max-w-none">
+            {versions}
+          </div>
+        )}
       </div>
     </header>
   );
