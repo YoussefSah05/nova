@@ -11,7 +11,7 @@
 //! per-scroll-frame (it would fight the browse virtualization / content-visibility).
 
 import { type ReactNode } from "react";
-import { motion, AnimatePresence, useReducedMotion, type Variants } from "motion/react";
+import { m as motion, AnimatePresence, useReducedMotion, type Variants } from "motion/react";
 
 export { motion, AnimatePresence, useReducedMotion };
 

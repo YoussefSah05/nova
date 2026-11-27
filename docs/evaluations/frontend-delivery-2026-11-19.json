@@ -1,0 +1,112 @@
+{
+  "measurementDate": "2026-11-19",
+  "kind": "production JavaScript delivery, not runtime latency",
+  "node": "v22.22.3",
+  "before": {
+    "scope": "Same redesigned worktree before deferred delivery changes",
+    "startupBytes": 1516457,
+    "startupGzipBytes": 472698
+  },
+  "after": {
+    "startup": {
+      "bytes": 415816,
+      "gzipBytes": 133545,
+      "files": [
+        "assets/index-DxbJ6LAw.js"
+      ],
+      "names": [
+        "index"
+      ]
+    },
+    "home": {
+      "bytes": 650802,
+      "gzipBytes": 214578,
+      "files": [
+        "assets/index-DxbJ6LAw.js",
+        "assets/ProfileSession-BivoMDA6.js",
+        "assets/HomeSection-Bw7kIR-A.js",
+        "assets/NoPlaylist-CfIuttYy.js",
+        "assets/ChannelTile-lsMMNLM6.js",
+        "assets/libraryActions-DN7Eipi2.js",
+        "assets/index-BHCMi66e.js",
+        "assets/tv-Dg1fYw7-.js",
+        "assets/WhyChip-D589VPZl.js",
+        "assets/homeFeed-BQKaTOfq.js",
+        "assets/episodeMedia-CW2eDc5r.js",
+        "assets/ambient-xCZexRH-.js",
+        "assets/TitleLogo-BY8ny1vf.js",
+        "assets/pause-CgYXkwSo.js",
+        "assets/chevron-right-YCp-w4dp.js"
+      ],
+      "names": [
+        "index",
+        "ProfileSession",
+        "HomeSection",
+        "NoPlaylist",
+        "ChannelTile",
+        "libraryActions",
+        "index",
+        "tv",
+        "WhyChip",
+        "homeFeed",
+        "episodeMedia",
+        "ambient",
+        "TitleLogo",
+        "pause",
+        "chevron-right"
+      ]
+    },
+    "player": {
+      "bytes": 803595,
+      "gzipBytes": 262578,
+      "files": [
+        "assets/index-DxbJ6LAw.js",
+        "assets/ProfileSession-BivoMDA6.js",
+        "assets/PlayerModal-BxvXMHQ0.js",
+        "assets/index-CYgU_a9k.js",
+        "assets/chevron-right-YCp-w4dp.js",
+        "assets/playerFormat-BKqICn05.js",
+        "assets/episodeMedia-CW2eDc5r.js",
+        "assets/index-BHCMi66e.js",
+        "assets/homeFeed-BQKaTOfq.js",
+        "assets/cpu-BvzbZzpC.js",
+        "assets/ChannelTile-lsMMNLM6.js",
+        "assets/pause-CgYXkwSo.js",
+        "assets/tv-Dg1fYw7-.js",
+        "assets/GuideGrid-C2Z76PO-.js",
+        "assets/index-BEwIDwAV.js",
+        "assets/captions-D6knckMR.js"
+      ],
+      "names": [
+        "index",
+        "ProfileSession",
+        "PlayerModal",
+        "index",
+        "chevron-right",
+        "playerFormat",
+        "episodeMedia",
+        "index",
+        "homeFeed",
+        "cpu",
+        "ChannelTile",
+        "pause",
+        "tv",
+        "GuideGrid",
+        "index",
+        "captions"
+      ]
+    },
+    "totalJsBytes": 1076130,
+    "largestChunk": {
+      "file": "assets/index-DxbJ6LAw.js",
+      "bytes": 415816
+    }
+  },
+  "startupReductionPercent": 72.58,
+  "startupGzipReductionPercent": 71.75,
+  "budgetFailures": [],
+  "limitations": [
+    "Byte measurements do not establish launch time, FPS, memory, energy use or playback latency.",
+    "Visual, real-provider and physical-TV qualification remain open."
+  ]
+}

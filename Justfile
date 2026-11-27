@@ -53,6 +53,14 @@ dev:
 build:
     pnpm build
 
+# Compile the production frontend and enforce import/size budgets without bundling native SDKs
+build-frontend:
+    pnpm -C apps/desktop build
+
+# Verify the production bundle budget checker
+test-frontend-budget:
+    pnpm test:frontend-budget
+
 # Run all tests (Rust + TypeScript)
 test:
     cargo test --workspace --locked

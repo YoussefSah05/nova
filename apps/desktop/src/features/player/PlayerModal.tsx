@@ -13,7 +13,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { openNativePlayback, closeNativePlayback } from "./nativePlayback";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import Hls, { type ErrorData } from "hls.js";
+import type Hls from "hls.js";
+import type { ErrorData } from "hls.js";
 import {
   Captions,
   Sparkles,
@@ -847,62 +848,77 @@ export function PlayerModal({
     setLoadingProgress((p) => Math.max(p, useHls ? 50 : 62));
 
     let nativeFallbackTimer: number | null = null;
+    let cancelled = false;
+    let ownedHls: Hls | null = null;
 
     // Native HLS is fastest in macOS WebKit. Use hls.js only when native HLS
     // is not available so non-WebKit webviews still work.
-    if (useHls && !canUseNativeHls && Hls.isSupported()) {
-      const hls = new Hls(HLS_CONFIG);
-      hls.on(Hls.Events.MANIFEST_LOADING, () => {
-        setLoadingPhase("manifest");
-        setLoadingProgress((p) => Math.max(p, 54));
-      });
-      hls.on(Hls.Events.MANIFEST_PARSED, () => {
-        setLoadingPhase("buffering");
-        setLoadingProgress((p) => Math.max(p, 68));
-      });
-      hls.on(Hls.Events.LEVEL_LOADED, () => {
-        setLoadingProgress((p) => Math.max(p, 74));
-      });
-      hls.on(Hls.Events.FRAG_LOADING, () => {
-        setLoadingPhase("buffering");
-        setLoadingProgress((p) => Math.max(p, 80));
-      });
-      hls.on(Hls.Events.FRAG_BUFFERED, () => {
-        setLoadingProgress((p) => Math.max(p, 90));
-      });
-      hls.on(Hls.Events.ERROR, (_event, data: ErrorData) => {
-        // Log every error (even non-fatal) so diagnosis isn't blind.
-        // hls.js drops ~10-20 NON_FATAL events per buffer hiccup; that's fine,
-        // the console filter handles volume. Without this we have no signal
-        // when "everything fails."
-        const reason = formatHlsError(data);
-        if (data.fatal) {
-          console.error("[hls.js fatal]", reason, data);
-        } else {
-          console.warn("[hls.js]", reason);
-        }
-        if (!data.fatal) return;
-        switch (data.type) {
-          case Hls.ErrorTypes.NETWORK_ERROR:
-            hls.startLoad();
+    if (useHls && !canUseNativeHls) {
+      void import("hls.js")
+        .then(({ default: Hls }) => {
+          if (cancelled) return;
+          if (!Hls.isSupported()) {
+            video.src = proxiedSrc;
             return;
-          case Hls.ErrorTypes.MEDIA_ERROR:
-            if (requestPlaybackFallback(reason)) return;
-            hls.recoverMediaError();
-            return;
-          default:
-            hls.destroy();
-            setError(reason);
-        }
-      });
-      hls.loadSource(proxiedSrc);
-      hls.attachMedia(video);
-      hlsRef.current = hls;
+          }
+          const hls = new Hls(HLS_CONFIG);
+          hls.on(Hls.Events.MANIFEST_LOADING, () => {
+            setLoadingPhase("manifest");
+            setLoadingProgress((p) => Math.max(p, 54));
+          });
+          hls.on(Hls.Events.MANIFEST_PARSED, () => {
+            setLoadingPhase("buffering");
+            setLoadingProgress((p) => Math.max(p, 68));
+          });
+          hls.on(Hls.Events.LEVEL_LOADED, () => {
+            setLoadingProgress((p) => Math.max(p, 74));
+          });
+          hls.on(Hls.Events.FRAG_LOADING, () => {
+            setLoadingPhase("buffering");
+            setLoadingProgress((p) => Math.max(p, 80));
+          });
+          hls.on(Hls.Events.FRAG_BUFFERED, () => {
+            setLoadingProgress((p) => Math.max(p, 90));
+          });
+          hls.on(Hls.Events.ERROR, (_event, data: ErrorData) => {
+            // Log every error (even non-fatal) so diagnosis isn't blind.
+            // hls.js drops ~10-20 NON_FATAL events per buffer hiccup; that's fine,
+            // the console filter handles volume. Without this we have no signal
+            // when "everything fails."
+            const reason = formatHlsError(data);
+            if (data.fatal) {
+              console.error("[hls.js fatal]", reason, data);
+            } else {
+              console.warn("[hls.js]", reason);
+            }
+            if (!data.fatal) return;
+            switch (data.type) {
+              case Hls.ErrorTypes.NETWORK_ERROR:
+                hls.startLoad();
+                return;
+              case Hls.ErrorTypes.MEDIA_ERROR:
+                if (requestPlaybackFallback(reason)) return;
+                hls.recoverMediaError();
+                return;
+              default:
+                hls.destroy();
+                setError(reason);
+            }
+          });
+          hls.loadSource(proxiedSrc);
+          hls.attachMedia(video);
+          ownedHls = hls;
+          hlsRef.current = hls;
+        })
+        .catch(() => {
+          if (!cancelled)
+            setError("The stream player couldn’t open. Close the player and try again.");
+        });
     } else {
       // Native HLS is the fastest path in macOS WebKit. hls.js remains the
       // fallback for webviews that cannot play HLS directly.
       video.src = proxiedSrc;
-      if (useHls && canUseNativeHls && Hls.isSupported()) {
+      if (useHls && canUseNativeHls) {
         nativeFallbackTimer = window.setTimeout(() => {
           const current = videoRef.current;
           if (!current || current.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) return;
@@ -914,11 +930,10 @@ export function PlayerModal({
     }
 
     return () => {
+      cancelled = true;
       if (nativeFallbackTimer !== null) window.clearTimeout(nativeFallbackTimer);
-      if (hlsRef.current) {
-        hlsRef.current.destroy();
-        hlsRef.current = null;
-      }
+      ownedHls?.destroy();
+      if (hlsRef.current === ownedHls) hlsRef.current = null;
       video.removeAttribute("src");
       video.load();
     };

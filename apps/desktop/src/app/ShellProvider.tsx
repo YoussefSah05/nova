@@ -1,13 +1,19 @@
 //! Overlay state (`shell.ts`) plus the Settings and Add-playlist modals.
 //! The command palette is rendered by the shell, which knows navigation.
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
 
-import { AddSourceModal } from "@/features/source/AddSourceModal";
-import { SettingsModal } from "@/features/settings/SettingsModal";
+import { FeatureBoundary, FeatureOverlay } from "@/components/FeatureBoundary";
 import { usePlaying } from "./playback";
 import { useSession } from "./session";
 import { ShellContext, type Shell } from "./shell";
+
+const AddSourceModal = lazy(() =>
+  import("@/features/source/AddSourceModal").then((module) => ({ default: module.AddSourceModal }))
+);
+const SettingsModal = lazy(() =>
+  import("@/features/settings/SettingsModal").then((module) => ({ default: module.SettingsModal }))
+);
 
 export function ShellProvider({ children }: { children: ReactNode }) {
   const session = useSession();
@@ -49,28 +55,42 @@ export function ShellProvider({ children }: { children: ReactNode }) {
     <ShellContext.Provider value={value}>
       {children}
       {addSourceOpen && (
-        <AddSourceModal
-          profileId={session.profile.id}
-          onDone={() => {
-            setAddSourceOpen(false);
-            void session.sourceAdded();
-          }}
-          onCancel={() => setAddSourceOpen(false)}
-        />
+        <FeatureBoundary label="playlist setup" overlay onCancel={() => setAddSourceOpen(false)}>
+          <Suspense
+            fallback={
+              <FeatureOverlay label="playlist setup" onCancel={() => setAddSourceOpen(false)} />
+            }
+          >
+            <AddSourceModal
+              profileId={session.profile.id}
+              onDone={() => {
+                setAddSourceOpen(false);
+                void session.sourceAdded();
+              }}
+              onCancel={() => setAddSourceOpen(false)}
+            />
+          </Suspense>
+        </FeatureBoundary>
       )}
       {settingsOpen && (
-        <SettingsModal
-          key={session.profile.id}
-          profile={session.profile}
-          onClose={() => setSettingsOpen(false)}
-          onSwitchProfile={session.switchProfile}
-          onProfileUpdated={session.setProfile}
-          onSourcesChanged={session.reloadSources}
-          onAddSource={() => {
-            setSettingsOpen(false);
-            setAddSourceOpen(true);
-          }}
-        />
+        <FeatureBoundary label="settings" overlay onCancel={() => setSettingsOpen(false)}>
+          <Suspense
+            fallback={<FeatureOverlay label="settings" onCancel={() => setSettingsOpen(false)} />}
+          >
+            <SettingsModal
+              key={session.profile.id}
+              profile={session.profile}
+              onClose={() => setSettingsOpen(false)}
+              onSwitchProfile={session.switchProfile}
+              onProfileUpdated={session.setProfile}
+              onSourcesChanged={session.reloadSources}
+              onAddSource={() => {
+                setSettingsOpen(false);
+                setAddSourceOpen(true);
+              }}
+            />
+          </Suspense>
+        </FeatureBoundary>
       )}
     </ShellContext.Provider>
   );

@@ -473,10 +473,13 @@ describe("AppShell", () => {
     const screenEl = (await screen.findByRole("region", { name: /movies/i })).closest(
       ".nova-screen"
     )!;
-    const cards = Array.from(screenEl.querySelectorAll<HTMLElement>("[data-nav-item]")).filter(
-      (el) => el.getAttribute("aria-label") === "Review Movie"
-    );
-    expect(cards.length).toBeGreaterThanOrEqual(2);
+    const cards = await waitFor(() => {
+      const loaded = Array.from(screenEl.querySelectorAll<HTMLElement>("[data-nav-item]")).filter(
+        (el) => el.getAttribute("aria-label") === "Review Movie"
+      );
+      expect(loaded.length).toBeGreaterThanOrEqual(2);
+      return loaded;
+    });
     // No layout in the test DOM: place two of the cards one rail apart.
     const place = (el: HTMLElement, top: number) =>
       (el.getBoundingClientRect = () =>

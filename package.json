@@ -8,6 +8,7 @@
     "doctor": "node scripts/stack.mjs doctor",
     "verify-environment": "node scripts/stack.mjs verify-environment",
     "test:environment": "node --test scripts/stack.test.mjs",
+    "test:frontend-budget": "node --test scripts/frontend-budget.test.mjs",
     "test:catalog-eval": "node --test tools/catalog-eval/evaluate.test.mjs",
     "eval:catalog": "node tools/catalog-eval/evaluate.mjs",
     "eval:catalog:reference": "node tools/catalog-eval/evaluate.mjs --manifest tools/catalog-eval/qwen35-4b.manifest.json --prompt-version v2",

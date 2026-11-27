@@ -16,6 +16,21 @@ This page records the budgets, the tools, and what measurement has taught us.
 
 ## Tools
 
+### Production frontend delivery
+
+`just build-frontend` builds the UI and checks its Vite manifest: startup ≤450 KB JS /145 KB
+gzip, profile + Home ≤800 KB JS, every chunk ≤500 KB. It counts complete static import closures,
+deduplicates shared chunks and rejects eager player/settings/search/setup code. Dynamic imports
+are counted only for the journey that needs them. `just test-frontend-budget` tests the checker.
+CI runs the production build and budgets.
+
+The 2026-11-19 measurement reduced startup JS from 1,516,457 to 415,816 bytes (72.58%) through
+deferred delivery, the smaller Motion feature set and eliminating the inactive web decoder from
+native builds. Home's static closure is 650,802 bytes. These are code-delivery results, not a
+claim about runtime FPS, launch time, memory or power. See the
+[report](../implementation/design-performance-stack-2026-11.md) and
+[raw measurements](../evaluations/frontend-delivery-2026-11-19.json).
+
 ### Frame-rate overlay
 
 Press **⌘⌥F** in the app. It shows the live frame rate and the measured display rate, and records

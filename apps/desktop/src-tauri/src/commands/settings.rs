@@ -3,6 +3,7 @@
 
 use std::path::Path;
 use std::sync::Arc;
+use tokio::sync::Semaphore;
 
 use nova_artwork::ArtworkCache;
 use nova_core::Profile;
@@ -126,7 +127,8 @@ pub async fn get_transcription_cache_stats(
 ) -> Result<CacheStats, ApiError> {
     let pool = require_profile_pool(&profile_id, &state).await?;
     let transcripts = TranscriptRepository::new(&pool).count().await?;
-    let bytes = dir_size(&transcripts_dir(&app)?);
+    let dir = transcripts_dir(&app)?;
+    let bytes = cache_io(move || dir_size(&dir)).await?;
     Ok(CacheStats { transcripts, bytes })
 }
 
@@ -137,10 +139,12 @@ pub async fn clear_transcription_cache(
 ) -> Result<(), ApiError> {
     let pool = require_profile_pool(&profile_id, &state).await?;
     let paths = TranscriptRepository::new(&pool).clear_all().await?;
-    for p in paths {
-        let _ = std::fs::remove_file(p);
-    }
-    Ok(())
+    cache_io(move || {
+        for path in paths {
+            let _ = std::fs::remove_file(path);
+        }
+    })
+    .await
 }
 
 // ── Artwork cache ─────────────────────────────────────────────────────────────
@@ -192,26 +196,61 @@ pub struct AppInfo {
 #[tauri::command]
 pub async fn get_app_info(app: AppHandle) -> Result<AppInfo, ApiError> {
     let data = app_data_dir(&app)?;
+    let transcripts = transcripts_dir(&app)?;
+    let models = whisper_models_dir(&app)?;
+    let (transcripts_bytes, models_bytes) =
+        cache_io(move || (dir_size(&transcripts), dir_size(&models))).await?;
     Ok(AppInfo {
         version: app.package_info().version.to_string(),
         data_dir: data.to_string_lossy().into_owned(),
-        transcripts_bytes: dir_size(&transcripts_dir(&app)?),
-        models_bytes: dir_size(&whisper_models_dir(&app)?),
+        transcripts_bytes,
+        models_bytes,
     })
+}
+
+// A cache can contain thousands of small files. Keep filesystem walks/deletes
+// off Tokio's runtime and bound concurrent maintenance, including cancelled IPCs.
+static CACHE_IO: Semaphore = Semaphore::const_new(1);
+
+async fn cache_io<T: Send + 'static>(
+    operation: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, ApiError> {
+    let permit = CACHE_IO
+        .acquire()
+        .await
+        .map_err(|_| ApiError::Internal("Cache maintenance is unavailable.".into()))?;
+    tokio::task::spawn_blocking(move || {
+        // spawn_blocking cannot be aborted after starting. The worker owns the
+        // permit so dropping its waiter never admits a second concurrent walk.
+        let _permit = permit;
+        operation()
+    })
+    .await
+    .map_err(|_| ApiError::Internal("Cache maintenance couldn’t complete.".into()))
 }
 
 /// Recursive on-disk size of `dir` in bytes (0 if it doesn't exist).
 fn dir_size(dir: &Path) -> u64 {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return 0;
-    };
-    let mut total = 0;
-    for entry in entries.flatten() {
-        let Ok(meta) = entry.metadata() else { continue };
-        if meta.is_dir() {
-            total += dir_size(&entry.path());
-        } else {
-            total += meta.len();
+    let mut pending = vec![dir.to_path_buf()];
+    let mut total = 0_u64;
+    while let Some(directory) = pending.pop() {
+        let Ok(entries) = std::fs::read_dir(directory) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
+            if kind.is_symlink() {
+                continue;
+            }
+            if kind.is_dir() {
+                pending.push(entry.path());
+            } else if kind.is_file() {
+                if let Ok(meta) = entry.metadata() {
+                    total = total.saturating_add(meta.len());
+                }
+            }
         }
     }
     total
@@ -227,5 +266,69 @@ mod auto_refresh_tests {
         for hours in [-1, 1, 48, 10_000] {
             assert!(!super::valid_auto_refresh(hours));
         }
+    }
+}
+
+#[cfg(test)]
+mod cache_maintenance_tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[tokio::test]
+    async fn accounts_nested_files_and_missing_directories() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("cache");
+        std::fs::create_dir_all(root.join("nested/deeper")).unwrap();
+        std::fs::write(root.join("top"), b"abc").unwrap();
+        std::fs::write(root.join("nested/deeper/item"), b"12345").unwrap();
+        let absent = temp.path().join("missing");
+        let sizes = cache_io(move || (dir_size(&root), dir_size(&absent)))
+            .await
+            .unwrap();
+        assert_eq!(sizes, (8, 0));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn skips_directory_and_file_symlinks_including_cycles() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("cache");
+        std::fs::create_dir(&root).unwrap();
+        let outside = temp.path().join("outside");
+        std::fs::create_dir(&outside).unwrap();
+        std::fs::write(root.join("real"), b"abc").unwrap();
+        std::fs::write(outside.join("private"), b"not in the cache").unwrap();
+        std::os::unix::fs::symlink(&outside, root.join("external-directory")).unwrap();
+        std::os::unix::fs::symlink(outside.join("private"), root.join("external-file")).unwrap();
+        std::os::unix::fs::symlink(&root, root.join("cycle")).unwrap();
+        assert_eq!(cache_io(move || dir_size(&root)).await.unwrap(), 3);
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn cancelled_waiter_does_not_free_the_running_workers_slot() {
+        let (started_tx, started_rx) = tokio::sync::oneshot::channel();
+        let (finish_tx, finish_rx) = std::sync::mpsc::channel();
+        let first = tokio::spawn(cache_io(move || {
+            let _ = started_tx.send(());
+            finish_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        }));
+        tokio::time::timeout(Duration::from_secs(5), started_rx)
+            .await
+            .unwrap()
+            .unwrap();
+        // This single-threaded runtime continues driving futures while the
+        // worker is blocked, and cancellation cannot create an extra worker.
+        first.abort();
+        let _ = first.await;
+        let (second_tx, mut second_rx) = tokio::sync::oneshot::channel();
+        let second = tokio::spawn(cache_io(move || second_tx.send(7).unwrap()));
+        assert!(
+            tokio::time::timeout(Duration::from_millis(20), &mut second_rx)
+                .await
+                .is_err()
+        );
+        finish_tx.send(()).unwrap();
+        assert_eq!(second_rx.await.unwrap(), 7);
+        second.await.unwrap().unwrap();
     }
 }

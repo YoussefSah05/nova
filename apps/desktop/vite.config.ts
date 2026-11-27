@@ -10,6 +10,7 @@ export default defineConfig({
       "@": path.resolve(__dirname, "./src"),
     },
   },
+  build: { manifest: true },
   // Tauri dev server settings
   clearScreen: false,
   server: {

@@ -93,7 +93,7 @@ it("refreshes an active history view after the delayed final progress write", as
   );
   await screen.findByText("Old progress");
   await user.click(screen.getByRole("button", { name: "Play" }));
-  await user.click(screen.getByRole("button", { name: "Close player" }));
+  await user.click(await screen.findByRole("button", { name: "Close player" }));
   await waitFor(() => expect(mocks.read).toHaveBeenCalledTimes(2));
   expect(screen.getByText("Old progress")).toBeInTheDocument();
   await act(async () => {

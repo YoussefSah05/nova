@@ -1,17 +1,22 @@
 //! The player overlay and the ways to start it (`playback.ts`). Closing the
 //! player refreshes what watching changes: Continue Watching and resume points.
 
-import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useQueryClient } from "@tanstack/react-query";
 
 import type { MoviePlaybackTarget, LiveChannelSummary, LivePlaybackTarget } from "@/types";
-import { PlayerModal, type PlayMedia } from "@/features/player/PlayerModal";
+import type { PlayMedia } from "@/features/player/playerTypes";
+import { FeatureBoundary, FeatureOverlay } from "@/components/FeatureBoundary";
 import { browseKeys, type BrowseItem } from "@/features/browse/queries";
 import { canonicalMovieQuery, invalidateDetailProgress } from "@/features/browse/detail/data";
 import { errorMessage, useSession } from "./session";
 import { PlaybackContext, PlayingContext, type Playback } from "./playback";
 import type { PlaybackLaunchOptions } from "@/features/player/playbackLaunch";
+
+const loadPlayer = () =>
+  import("@/features/player/PlayerModal").then((module) => ({ default: module.PlayerModal }));
+const PlayerModal = lazy(loadPlayer);
 
 export function PlaybackProvider({ children }: { children: ReactNode }) {
   const qc = useQueryClient();
@@ -84,6 +89,8 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
 
   const playItem = useCallback(
     async (item: BrowseItem, options?: PlaybackLaunchOptions) => {
+      // Resolve Rust's playback target and load UI code in parallel, only on play intent.
+      void loadPlayer().catch(() => undefined);
       if (item.kind === "movie" && item.entityId) {
         await resolveMovie(item, null, options);
         return;
@@ -176,16 +183,19 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
     <PlaybackContext.Provider value={value}>
       <PlayingContext.Provider value={request !== null}>{children}</PlayingContext.Provider>
       {request && (
-        <PlayerModal
-          key={request.id}
-          profileId={profile.id}
-          media={request.media}
-          launchOptions={request.options}
-          onClose={close}
-          onProgressSaved={refreshProgress}
-          sourceId={activeSourceId}
-          onPlayMedia={continueMedia}
-        />
+        <FeatureBoundary key={request.id} label="the player" overlay onCancel={close}>
+          <Suspense fallback={<FeatureOverlay label="the player" onCancel={close} />}>
+            <PlayerModal
+              profileId={profile.id}
+              media={request.media}
+              launchOptions={request.options}
+              onClose={close}
+              onProgressSaved={refreshProgress}
+              sourceId={activeSourceId}
+              onPlayMedia={continueMedia}
+            />
+          </Suspense>
+        </FeatureBoundary>
       )}
     </PlaybackContext.Provider>
   );

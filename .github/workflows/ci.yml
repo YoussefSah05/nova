@@ -94,3 +94,8 @@ jobs:
 
       - name: Vitest
         run: pnpm test
+
+      - name: Production frontend and import budgets
+        run: |
+          pnpm test:frontend-budget
+          pnpm -C apps/desktop build

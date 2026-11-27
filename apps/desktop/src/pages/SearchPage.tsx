@@ -26,10 +26,13 @@ import {
   useSemanticSearchAvailable,
 } from "@/features/search/data";
 import { cn } from "@/lib/utils";
+import { useScreenActive } from "@/lib/screenActive";
 import { CapabilityNotice } from "@/ui/CapabilityNotice";
 import type { Facet } from "@/ui/facets";
 import { facetId, interpret } from "@/ui/interpret";
 import { InterpretationChips } from "@/ui/InterpretationChips";
+import { SectionHeader } from "@/ui/SectionHeader";
+import { Button } from "@/components/ui/button";
 import { useActivate } from "@/app/useActivate";
 import { useLibraryActions } from "@/app/libraryActions";
 import { usePlayback } from "@/app/playback";
@@ -55,7 +58,15 @@ export function SearchPage({ initialQuery }: { initialQuery: string }) {
   const [dismissed, setDismissed] = useState<ReadonlySet<string>>(new Set());
   const query = useDebounced(input.trim(), DEBOUNCE_MS);
   const inputRef = useRef<HTMLInputElement>(null);
-  useEffect(() => inputRef.current?.focus(), []);
+  const screenActive = useScreenActive();
+  const focusedOnce = useRef(false);
+  useEffect(() => {
+    // A deferred screen can finish loading after the user has navigated away.
+    // Focus its input on first activation; later restoration belongs to Screen.
+    if (!screenActive || focusedOnce.current) return;
+    inputRef.current?.focus();
+    focusedOnce.current = true;
+  }, [screenActive]);
   // A new search forgets what was undone in the last one.
   useEffect(() => setDismissed(new Set()), [query]);
 
@@ -88,7 +99,12 @@ export function SearchPage({ initialQuery }: { initialQuery: string }) {
     active && settled && failed.length === 0 && groups.every((group) => !group.data?.length);
 
   return (
-    <div className="flex flex-col gap-8 px-[88px] pb-24 pt-[108px]">
+    <div className="flex flex-col gap-8 px-[var(--page-gutter)] pb-24 pt-[var(--page-top)]">
+      <SectionHeader
+        eyebrow="Across your playlist"
+        title="Find your next watch"
+        summary="A title, a mood, a moment. Start anywhere."
+      />
       <div className="flex flex-col gap-4">
         <label className="flex items-center gap-4 border-b border-white/[0.12] pb-3 focus-within:border-white/35">
           <SearchIcon className="h-7 w-7 shrink-0 text-white/50" strokeWidth={1.5} aria-hidden />
@@ -99,7 +115,7 @@ export function SearchPage({ initialQuery }: { initialQuery: string }) {
             onChange={(e) => setInput(e.target.value)}
             placeholder="Films, shows, channels, or a line you remember"
             aria-label="Search the library"
-            className="min-w-0 flex-1 bg-transparent font-display text-[36px] font-medium tracking-[-0.015em] text-white outline-none placeholder:text-white/30"
+            className="min-w-0 flex-1 bg-transparent font-display text-[22px] font-medium tracking-tight text-foreground outline-none placeholder:text-muted-foreground md:text-[28px]"
           />
         </label>
         <InterpretationChips facets={understood.facets} onDismiss={dismiss} />
@@ -154,11 +170,57 @@ export function SearchPage({ initialQuery }: { initialQuery: string }) {
           channels.
         </p>
       ) : !active ? (
-        <p className="text-base text-white/55">
-          Try “90s crime films”, “sci-fi shows”, a channel, or words someone said.
-        </p>
+        <section aria-label="Search ideas" className="grid gap-6 md:grid-cols-3">
+          {[
+            {
+              label: "Set the mood",
+              query: "90s crime films",
+              detail: "Explore films by genre and decade.",
+            },
+            {
+              label: "Find a new world",
+              query: "sci-fi shows",
+              detail: "Discover a series in your playlist.",
+            },
+            {
+              label: "Remember a line",
+              query: "I'll be back",
+              detail: "Search dialogue in transcribed titles.",
+            },
+          ].map((idea) => (
+            <button
+              key={idea.label}
+              type="button"
+              onClick={() => {
+                setInput(idea.query);
+                inputRef.current?.focus();
+              }}
+              className="group flex flex-col items-start gap-3 border-l border-border py-4 pl-5 text-left transition-colors hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <span className="nova-eyebrow">{idea.label}</span>
+              <span className="font-display text-xl text-foreground transition-colors group-hover:text-primary">
+                “{idea.query}”
+              </span>
+              <span className="text-sm leading-relaxed text-text-secondary">{idea.detail}</span>
+            </button>
+          ))}
+        </section>
       ) : nothing ? (
-        <p className="text-base text-white/60">Nothing in this playlist matches “{query}”.</p>
+        <div className="flex flex-col items-start gap-4 border-l-2 border-primary py-4 pl-6">
+          <h2 className="font-display text-xl">No matches this time</h2>
+          <p className="text-sm text-text-secondary">
+            Nothing in this playlist matches “{query}”. Try fewer words or another title.
+          </p>
+          <Button
+            variant="secondary"
+            onClick={() => {
+              setInput("");
+              inputRef.current?.focus();
+            }}
+          >
+            Clear search
+          </Button>
+        </div>
       ) : (
         <div className="flex flex-col gap-12">
           {shows(plan, "movies") && (
@@ -335,7 +397,7 @@ const Moments = memo(function Moments({
                   </span>
                 </span>
                 <PlayIcon
-                  className="h-5 w-5 shrink-0 text-white/40 transition-colors group-hover:text-white"
+                  className="h-5 w-5 shrink-0 text-muted-foreground transition-colors group-hover:text-white"
                   strokeWidth={1.5}
                   aria-hidden
                 />

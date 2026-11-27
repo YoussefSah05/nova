@@ -5,21 +5,22 @@
 //! so switching sections and going back are instant and land exactly where
 //! they were. Sections are mounted the first time they are visited.
 
+import { FeatureBoundary, FeatureOpening, FeatureOverlay } from "@/components/FeatureBoundary";
 import { FrameRateOverlay } from "@/components/FrameRateOverlay";
-import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  lazy,
+  Suspense,
+  memo,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { AlertCircleIcon, XIcon } from "lucide-react";
 
 import type { Profile } from "@/types";
 import { BrowseBoundary } from "@/features/browse/BrowseBoundary";
-import { CommandPalette } from "@/features/browse/CommandPalette";
-import { HomeSection } from "@/sections/home/HomeSection";
-import { LibrarySection } from "@/sections/library/LibrarySection";
-import { MoviesSection } from "@/sections/movies/MoviesSection";
-import { SeriesSection } from "@/sections/series/SeriesSection";
-import { LiveSection } from "@/sections/live/LiveSection";
-import { SeriesPage } from "@/pages/SeriesPage";
-import { SearchPage } from "@/pages/SearchPage";
-import { TitlePage } from "@/pages/TitlePage";
 import { SECTIONS, SECTION_LABELS, type Entry, type SectionId } from "./navigation/nav";
 import { NavProvider } from "./navigation/NavProvider";
 import { useNav } from "./navigation/useNav";
@@ -32,6 +33,34 @@ import { useShell } from "./shell";
 import { TopBar } from "./TopBar";
 import { useActivate } from "./useActivate";
 import { useSpatialNavigation } from "@/lib/spatialNav";
+
+const HomeSection = lazy(() =>
+  import("@/sections/home/HomeSection").then((module) => ({ default: module.HomeSection }))
+);
+const LibrarySection = lazy(() =>
+  import("@/sections/library/LibrarySection").then((module) => ({ default: module.LibrarySection }))
+);
+const MoviesSection = lazy(() =>
+  import("@/sections/movies/MoviesSection").then((module) => ({ default: module.MoviesSection }))
+);
+const SeriesSection = lazy(() =>
+  import("@/sections/series/SeriesSection").then((module) => ({ default: module.SeriesSection }))
+);
+const LiveSection = lazy(() =>
+  import("@/sections/live/LiveSection").then((module) => ({ default: module.LiveSection }))
+);
+const SeriesPage = lazy(() =>
+  import("@/pages/SeriesPage").then((module) => ({ default: module.SeriesPage }))
+);
+const SearchPage = lazy(() =>
+  import("@/pages/SearchPage").then((module) => ({ default: module.SearchPage }))
+);
+const TitlePage = lazy(() =>
+  import("@/pages/TitlePage").then((module) => ({ default: module.TitlePage }))
+);
+const CommandPalette = lazy(() =>
+  import("@/features/browse/CommandPalette").then((module) => ({ default: module.CommandPalette }))
+);
 
 export function AppShell({
   profile,
@@ -135,7 +164,11 @@ const ScreenBody = memo(function ScreenBody({
 }) {
   return (
     <BrowseBoundary resetKey={entry.key}>
-      <ScreenContent section={section} entry={entry} />
+      <FeatureBoundary label={screenLabel(section, entry)}>
+        <Suspense fallback={<FeatureOpening label={screenLabel(section, entry)} />}>
+          <ScreenContent section={section} entry={entry} />
+        </Suspense>
+      </FeatureBoundary>
     </BrowseBoundary>
   );
 });
@@ -199,21 +232,29 @@ function Palette() {
   const nav = useNav();
   const activate = useActivate();
   return (
-    <CommandPalette
-      open={shell.paletteOpen}
-      onOpenChange={shell.setPaletteOpen}
-      profileId={session.profile.id}
-      sourceId={session.activeSourceId}
-      onActivate={activate}
-      onGoToTab={nav.switchTo}
-      onOpenSettings={shell.openSettings}
-      onAddPlaylist={shell.openAddSource}
-      onSwitchProfile={session.switchProfile}
-      onRefresh={() => void session.refresh()}
-      onSearchAll={(query) => {
-        shell.setPaletteOpen(false);
-        nav.push({ kind: "search", query });
-      }}
-    />
+    shell.paletteOpen && (
+      <FeatureBoundary label="search" overlay onCancel={() => shell.setPaletteOpen(false)}>
+        <Suspense
+          fallback={<FeatureOverlay label="search" onCancel={() => shell.setPaletteOpen(false)} />}
+        >
+          <CommandPalette
+            open={shell.paletteOpen}
+            onOpenChange={shell.setPaletteOpen}
+            profileId={session.profile.id}
+            sourceId={session.activeSourceId}
+            onActivate={activate}
+            onGoToTab={nav.switchTo}
+            onOpenSettings={shell.openSettings}
+            onAddPlaylist={shell.openAddSource}
+            onSwitchProfile={session.switchProfile}
+            onRefresh={() => void session.refresh()}
+            onSearchAll={(query) => {
+              shell.setPaletteOpen(false);
+              nav.push({ kind: "search", query });
+            }}
+          />
+        </Suspense>
+      </FeatureBoundary>
+    )
   );
 }

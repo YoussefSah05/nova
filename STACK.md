@@ -70,13 +70,25 @@ of the native Rust/React application. No Docker wrapper is needed for macOS E2E.
 
 ## Changes and remaining work
 
+### Design and performance delivery
+
+The selected product stack remains Tauri 2 + React 19/TypeScript, Tailwind 4, Radix and Motion,
+with Rust/Tokio, SQLx/SQLite, native libmpv, FFmpeg/VideoToolbox and governed local inference.
+No framework rewrite or package-version upgrade was needed for the measured delivery gap.
+Unused Vidstack was removed. Motion uses its lightweight `m`/`domAnimation` path; optional UI
+and the web HLS decoder load only when needed. Cache maintenance uses bounded blocking I/O.
+
+`just build-frontend` builds and verifies production import/byte budgets; `just test-frontend-budget`
+tests the checker. CI runs both. See [ADR 0015](docs/adr/0015-design-performance-delivery.md)
+and the [measurement record](docs/implementation/design-performance-stack-2026-11.md).
+
 Update manifest and relevant native lock/config files together in dedicated PRs.
 Catalog fingerprint format v1 uses the existing locked sha2 0.10.9 dependency;
 the core crate now declares that workspace dependency without upgrading any package.
 The test-only `nova-iptv-fixture` workspace tool uses existing Axum/Tokio packages;
 its parser clients are dev-dependencies, never dependencies of the desktop app.
 The snapshot-store prototype uses existing ring 0.17.14, zeroize 1.8.2,
-tempfile 3.27.0 and libc 0.2.186 packages. The macOS profile-key adapter uses
+tempfile 3.27.0 and libc 0.2.191 packages. The macOS profile-key adapter uses
 security-framework 3.7.0 (OSX_10_15 feature) and core-foundation 0.10.1. Its native
 probe currently fails with MissingEntitlement; signed-app integration is pending.
 The snapshot storage API still requires an explicitly supplied profile key.

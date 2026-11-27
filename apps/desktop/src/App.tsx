@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import type { Profile } from "@/types";
 import { ProfilePicker } from "@/features/profile/ProfilePicker";
-import { AppShell } from "@/app/AppShell";
-import { GuideProvider } from "@/features/browse/GuideViews";
+import { FeatureBoundary, FeatureOpening } from "@/components/FeatureBoundary";
+
+const ProfileSession = lazy(() => import("@/app/ProfileSession"));
 
 type View = { screen: "picker" } | { screen: "home"; profile: Profile };
 
@@ -11,9 +12,22 @@ export default function App() {
 
   if (view.screen === "home") {
     return (
-      <GuideProvider profileId={view.profile.id}>
-        <AppShell profile={view.profile} onSwitchProfile={() => setView({ screen: "picker" })} />
-      </GuideProvider>
+      <FeatureBoundary
+        key={view.profile.id}
+        label="your library"
+        onCancel={() => setView({ screen: "picker" })}
+      >
+        <Suspense
+          fallback={
+            <FeatureOpening label="your library" onCancel={() => setView({ screen: "picker" })} />
+          }
+        >
+          <ProfileSession
+            profile={view.profile}
+            onSwitchProfile={() => setView({ screen: "picker" })}
+          />
+        </Suspense>
+      </FeatureBoundary>
     );
   }
 
