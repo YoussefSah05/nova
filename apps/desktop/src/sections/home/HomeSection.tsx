@@ -1,80 +1,50 @@
-//! Home, "Tonight": an editorial front page of mixed modules rather than a
-//! stack of identical rails — what to resume, what is on air, what to watch
-//! next, what is new, what is trending, and more like what you just watched.
-//! Every module reads the browse caches, which the session warms at start.
+//! Focal Atlas: one title at the centre, with three real paths through the library.
 
-import { useMemo } from "react";
-import { RECENTLY_ADDED_RAIL, useContinueWatching, useRail } from "@/features/browse/queries";
 import { useSession } from "@/app/session";
+import {
+  FAVORITES_RAIL,
+  RECENTLY_ADDED_RAIL,
+  useContinueWatching,
+  useRail,
+} from "@/features/browse/queries";
 import { NoPlaylist } from "@/sections/shared/NoPlaylist";
-import { BecauseYouWatched, TrendingRanked } from "./Discovery";
-import { homeFeed } from "./homeFeed";
-import { OnAirNow } from "./OnAirNow";
-import { HomeShowcase } from "./HomeShowcase";
-import { showcaseSlides } from "./showcase";
-import { UpNextAndNew } from "./UpNextAndNew";
-import { ContinueRow } from "./ContinueRow";
-import { Button } from "@/components/ui/button";
+import { FocalAtlas } from "./FocalAtlas";
 
 export function HomeSection() {
-  const { sources, sourcesLoaded, activeSourceId } = useSession();
+  const { sources, sourcesLoaded, activeSourceId, profile } = useSession();
   if (sourcesLoaded && sources.length === 0) return <NoPlaylist />;
   if (activeSourceId === null) return null;
-  return <HomeFeedView sourceId={activeSourceId} />;
+  return (
+    <HomeFocusView
+      key={`${profile.id}:${activeSourceId}`}
+      profileId={profile.id}
+      sourceId={activeSourceId}
+    />
+  );
 }
 
-function HomeFeedView({ sourceId }: { sourceId: number }) {
-  const { profile } = useSession();
-  const movieQuery = useContinueWatching(profile.id, sourceId, "movies");
-  const seriesQuery = useContinueWatching(profile.id, sourceId, "series");
-  const liveQuery = useContinueWatching(profile.id, sourceId, "live");
-  const movies = movieQuery.data;
-  const series = seriesQuery.data;
-  const live = liveQuery.data;
-  const feed = homeFeed(movies, series, live);
-  const recentQuery = useRail("movies", profile.id, sourceId, RECENTLY_ADDED_RAIL, true);
-  const recentSeriesQuery = useRail("series", profile.id, sourceId, RECENTLY_ADDED_RAIL, true);
-  const recent = recentQuery.data;
-  const recentSeries = recentSeriesQuery.data;
-  const queries = [movieQuery, seriesQuery, liveQuery, recentQuery, recentSeriesQuery];
-  const loading = queries.every((query) => query.isPending);
-  const failed = queries.filter((query) => query.isError);
-  const slides = useMemo(
-    () => showcaseSlides(feed.hero, recent ?? [], recentSeries ?? []),
-    [feed.hero, recent, recentSeries]
-  );
+function HomeFocusView({ profileId, sourceId }: { profileId: string; sourceId: number }) {
+  const movies = useContinueWatching(profileId, sourceId, "movies");
+  const series = useContinueWatching(profileId, sourceId, "series");
+  const live = useContinueWatching(profileId, sourceId, "live");
+  const recentMovies = useRail("movies", profileId, sourceId, RECENTLY_ADDED_RAIL, true);
+  const recentSeries = useRail("series", profileId, sourceId, RECENTLY_ADDED_RAIL, true);
+  const favoriteLive = useRail("live", profileId, sourceId, FAVORITES_RAIL, true);
+  const queries = [movies, series, live, recentMovies, recentSeries, favoriteLive];
 
   return (
-    <div className="flex flex-col gap-16 pb-24">
-      {loading ? (
-        <div
-          role="status"
-          aria-label="Loading your programme"
-          className="nova-shimmer mx-[var(--page-gutter)] mt-28 h-[440px] rounded-xl bg-card"
-        />
-      ) : (
-        <HomeShowcase key={`${profile.id}:${sourceId}`} slides={slides} />
-      )}
-      <ContinueRow items={feed.alsoInProgress} />
-      {failed.length > 0 && (
-        <div
-          role="alert"
-          className="mx-[var(--page-gutter)] flex flex-wrap items-center justify-between gap-4 rounded-xl border border-border bg-card p-5 text-sm text-text-secondary"
-        >
-          <p>Some of your programme couldn’t be loaded.</p>
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => failed.forEach((query) => void query.refetch())}
-          >
-            Try again
-          </Button>
-        </div>
-      )}
-      <OnAirNow recent={feed.recentChannels} />
-      <UpNextAndNew upNext={feed.upNext} />
-      <TrendingRanked />
-      <BecauseYouWatched seed={feed.seedMovie} />
-    </div>
+    <FocalAtlas
+      profileId={profileId}
+      sourceId={sourceId}
+      watching={[...(movies.data ?? []), ...(series.data ?? [])]}
+      recentChannels={live.data ?? []}
+      recentTitles={[...(recentMovies.data ?? []), ...(recentSeries.data ?? [])]}
+      favoriteChannels={favoriteLive.data ?? []}
+      loading={queries.every((query) => query.isPending)}
+      failed={queries.some((query) => query.isError)}
+      retry={() =>
+        queries.filter((query) => query.isError).forEach((query) => void query.refetch())
+      }
+    />
   );
 }

@@ -466,6 +466,22 @@ describe("AppShell", () => {
     mocks.listen.mockResolvedValue(() => {});
   });
 
+  it("moves Home focus to a real title and opens its details", async () => {
+    const nextMovie = { ...reviewMovie, entityId: "mov-8", title: "Next Movie" };
+    setupInvoke(() => [], [reviewMovie, nextMovie]);
+    renderShell();
+
+    expect(
+      await screen.findByRole("region", { name: "Focused on Review Movie" })
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Focus Next Movie" }));
+    expect(
+      await screen.findByRole("region", { name: "Focused on Next Movie" })
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Details" }));
+    expect(await screen.findByRole("heading", { name: "Next Movie" })).toBeInTheDocument();
+  });
+
   it("moves between cards of the visible screen with the arrow keys", async () => {
     setupInvoke(() => [], [reviewMovie]);
     renderShell();

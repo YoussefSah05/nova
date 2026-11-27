@@ -69,6 +69,7 @@ function patchDiscovery(
 export interface LibraryActions {
   toggleFavorite: (item: BrowseItem, next: boolean) => Promise<void>;
   toggleWatchlist: (item: BrowseItem, next: boolean) => Promise<void>;
+  toggleWatchlistResult: (item: BrowseItem, next: boolean) => Promise<boolean>;
   toggleSeriesFavorite: (series: SeriesSummary, next: boolean) => Promise<void>;
   toggleSeriesWatchlist: (series: SeriesSummary, next: boolean) => Promise<void>;
 }
@@ -80,7 +81,7 @@ export function useLibraryActions(): LibraryActions {
 
   const toggle = useCallback(
     async (item: BrowseItem, flag: Flag, next: boolean) => {
-      if (activeSourceId === null) return;
+      if (activeSourceId === null) return false;
       const rollback = patchItemEverywhere(qc, profile.id, activeSourceId, item.key, {
         [flag]: next,
       });
@@ -94,11 +95,13 @@ export function useLibraryActions(): LibraryActions {
         if (flag === "isFavorite") {
           void qc.invalidateQueries({ queryKey: browseKeys.continueWatching(profile.id) });
         }
+        return true;
       } catch (e: unknown) {
         rollback();
         rollbackDiscovery();
         patchItem(item.key, { [flag]: !next });
         setError(errorMessage(e));
+        return false;
       }
     },
     [qc, profile.id, activeSourceId, patchItem, setError]
@@ -106,10 +109,19 @@ export function useLibraryActions(): LibraryActions {
 
   return useMemo(
     () => ({
-      toggleFavorite: (item, next) => toggle(item, "isFavorite", next),
-      toggleWatchlist: (item, next) => toggle(item, "isInWatchlist", next),
-      toggleSeriesFavorite: (series, next) => toggle(seriesToItem(series), "isFavorite", next),
-      toggleSeriesWatchlist: (series, next) => toggle(seriesToItem(series), "isInWatchlist", next),
+      toggleFavorite: async (item, next) => {
+        await toggle(item, "isFavorite", next);
+      },
+      toggleWatchlist: async (item, next) => {
+        await toggle(item, "isInWatchlist", next);
+      },
+      toggleWatchlistResult: (item, next) => toggle(item, "isInWatchlist", next),
+      toggleSeriesFavorite: async (series, next) => {
+        await toggle(seriesToItem(series), "isFavorite", next);
+      },
+      toggleSeriesWatchlist: async (series, next) => {
+        await toggle(seriesToItem(series), "isInWatchlist", next);
+      },
     }),
     [toggle]
   );

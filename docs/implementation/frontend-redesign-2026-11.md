@@ -93,6 +93,22 @@ half; language preferences are free-text ISO codes; the Home showcase fills the 
 view. Player, captions, remote and casting still need real media; reduced motion and transparency
 still need a system-preference pass.
 
+## Focal Atlas Home — 2026-11-27
+
+Home now uses a movable title focus and three selectable paths in place of the rotating
+showcase and stacked modules. It starts with the latest unfinished title, otherwise a
+recent title with artwork, otherwise a recent or favourite channel. Related titles,
+recent additions, watched channels and guide programmes come from existing provider
+queries. Playback, details and My List use the existing application actions. Mouse tilt,
+Flip transitions and the deferred R3F depth layer respect the shared effects gate;
+no-artwork and effects-off states keep the same layout.
+
+The focused choice tests, TypeScript, ESLint and frontend bundle budget pass. A native
+snapshot with the synthetic provider showed the title, actions and choice paths; a detail
+action opened the title page. The synthetic fixture has no artwork and no playable media.
+The current window manager did not honor 1024×600 snapshot resize requests, so that layout
+remains unverified; provider playback and artwork-led depth also remain unverified.
+
 ## Film page follow-up — 2026-11-27
 
 The film hero now keeps portrait poster art in its own frame and reserves the wide backdrop for

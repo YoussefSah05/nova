@@ -108,7 +108,12 @@ Circles are for avatars and icon buttons.
 | Error | Keep context, explain what failed, provide retry when possible; preserve working partial results |
 | Visualization | Only measured catalog, playback or storage data; text equivalent; no decorative charts |
 
-Feature compositions: Home pairs a real artwork showcase with live/resume/discovery modules.
+Feature compositions: Home is the Focal Atlas, one movable title focus with Keep watching,
+On air and Explore paths. The selected title uses real artwork or the shader fallback;
+nearby choices come from progress, favourites, recently added and related-title queries.
+The stage keeps playback, detail and My List actions in reach. The optional depth layer
+uses one deferred R3F scene behind artwork, with TiltSurface on choices and GSAP Flip
+for path changes; all effects obey `useEffectsAllowed()`.
 Films use a letterboxed spotlight and curated shelves. Shows foreground progress and the week.
 Library uses saved/history modes. Search has a prominent input, removable interpretation chips,
 working example queries and grouped results. Title pages pair a poster with facts, playback
@@ -146,7 +151,7 @@ quality, audio, cast and transcript retain their real state and session guards.
 **Progress and pacing.**
 - Motion represents navigation, touch, state or real progress.
 - Progress visuals (AI preparation, import) follow real events.
-- Showcase rotation pauses on hover, focus, overlays, a hidden document and reduced motion.
+- Home focus changes only after a user choice; it never rotates on a timer.
 
 ## Engineering and QA
 

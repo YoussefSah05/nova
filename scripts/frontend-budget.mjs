@@ -31,8 +31,8 @@ function namedEntry(manifest, name) {
     return found[0][0];
 }
 
-/** ADR 0016: WebGL scenes (three.js and friends) load lazily in their own
- * chunks under `src/components/nova/`, with a ceiling of their own. */
+/** ADR 0016: WebGL scenes and their shared renderer load lazily, with a
+ * separate ceiling. The renderer is shared by multiple deferred scenes. */
 export const CREATIVE_CHUNK_BYTES = 1_300_000;
 
 export function isCreativeChunk(chunk) {
@@ -126,7 +126,14 @@ export async function measureBundles(
     const home = namedEntry(manifest, "HomeSection");
     const player = namedEntry(manifest, "PlayerModal");
     const creative = Object.values(manifest).filter(isCreativeChunk);
-    const creativeFiles = new Set(creative.map((chunk) => chunk.file));
+    const creativeFiles = new Set([
+        ...creative.map((chunk) => chunk.file),
+        ...Object.values(manifest)
+            .map((chunk) => chunk.file)
+            .filter((file) =>
+                /^assets\/react-three-fiber[^/]*\.js$/.test(file),
+            ),
+    ]);
     const jsFiles = [
         ...new Set(
             Object.values(manifest)
