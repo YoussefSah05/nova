@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { NovaLogo, NovaMark } from "@/components/NovaLogo";
+import { LiquidMark } from "@/components/nova/LiquidMark";
+import { SplitTitle } from "@/components/nova/SplitTitle";
 import { PlusIcon, SlidersHorizontal, Check } from "lucide-react";
 import type { Profile, ProfileOverview } from "@/types";
 import { Button } from "@/components/ui/button";
 import { Reveal, Stagger, StaggerItem } from "@/lib/motion";
-import { cn } from "@/lib/utils";
 import { ProfileCard } from "./ProfileCard";
 import { CreateProfileModal } from "./CreateProfileModal";
 import { IntelligenceStatus } from "./IntelligenceStatus";
@@ -38,6 +38,7 @@ export function ProfilePicker({ onSelect }: ProfilePickerProps) {
 
   const [attempt, setAttempt] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
+  const [lit, setLit] = useState<Profile | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -131,18 +132,17 @@ export function ProfilePicker({ onSelect }: ProfilePickerProps) {
 
   return (
     <div className="relative isolate flex h-screen flex-col overflow-hidden">
-      <LaunchBackdrop />
+      <LaunchBackdrop color={lit?.avatarColor} />
 
       <header
         data-tauri-drag-region="deep"
-        className="relative z-10 flex h-[72px] shrink-0 items-center gap-3 pl-[88px] pr-6"
+        className="relative z-10 flex h-[72px] shrink-0 items-center gap-3 pl-[var(--traffic-inset)] pr-6"
       >
-        <NovaLogo height={30} />
         <div className="flex-1" />
         {profiles && profiles.length > 0 && (
           <Button
             size="sm"
-            variant={managing ? "default" : "ghost"}
+            variant={managing ? "primary" : "glass"}
             disabled={openingId !== null}
             onClick={() => {
               setNotice(null);
@@ -159,29 +159,26 @@ export function ProfilePicker({ onSelect }: ProfilePickerProps) {
         )}
       </header>
 
-      <main className="flex min-h-0 flex-1 flex-col justify-center gap-10 overflow-y-auto px-[var(--page-gutter)] py-8">
+      <main className="flex min-h-0 flex-1 flex-col items-center justify-center gap-12 overflow-y-auto px-[var(--page-gutter)] pb-8">
         {empty ? (
-          <Reveal className="flex max-w-xl flex-col items-start gap-4">
-            <NovaMark size={96} className="-ml-2 mb-2" />
-            <p className="nova-eyebrow mb-2">Your private screening room</p>
-            <h1 className="font-display text-3xl font-medium tracking-tight text-white">
-              Welcome to Nova
-            </h1>
-            <p className="text-base text-white/60">
+          <Reveal className="flex max-w-xl flex-col items-center gap-5 text-center">
+            <LiquidMark size={112} once={4} label="Nova" className="mb-2" />
+            <SplitTitle text="Welcome to Nova" className="nova-hero-title text-[length:var(--text-display)]" />
+            <p className="max-w-md text-[15px] leading-relaxed text-text-secondary">
               {loadFailed
                 ? "Your profiles couldn’t be read. You can still create a new one."
                 : "Create a profile to bring your playlists, progress and on-device intelligence together."}
             </p>
             {loadFailed ? (
-              <div className="flex gap-3">
-                <Button onClick={retryLoad}>Try again</Button>
+              <div className="mt-2 flex gap-3">
+                <Button size="lg" onClick={retryLoad}>Try again</Button>
                 <Button variant="secondary" onClick={() => setShowCreate(true)}>
                   <PlusIcon className="h-4 w-4" strokeWidth={1.5} />
                   Create a new profile
                 </Button>
               </div>
             ) : (
-              <Button onClick={() => setShowCreate(true)}>
+              <Button size="lg" className="mt-2" onClick={() => setShowCreate(true)}>
                 <PlusIcon className="h-4 w-4" strokeWidth={1.5} />
                 Create your profile
               </Button>
@@ -189,13 +186,14 @@ export function ProfilePicker({ onSelect }: ProfilePickerProps) {
           </Reveal>
         ) : (
           <>
-            <Reveal className="flex flex-col gap-2">
-              <p className="nova-eyebrow mb-2">Your private screening room</p>
-              <h1 className="font-display text-3xl font-medium tracking-tight text-white">
-                {greeting()}
-              </h1>
-              <p className="text-base text-white/60">
-                {managing ? "Choose a profile to edit or remove." : "Who’s watching tonight?"}
+            <Reveal className="flex flex-col items-center gap-4 text-center">
+              <LiquidMark size={96} once={4} label="Nova" />
+              <SplitTitle
+                text={managing ? "Manage profiles" : "Who’s watching?"}
+                className="nova-hero-title text-[length:var(--text-display)]"
+              />
+              <p className="text-[15px] text-text-secondary">
+                {managing ? "Choose a profile to edit or remove." : `${greeting()}. Pick up where you left off.`}
               </p>
               {notice && (
                 <p role="alert" className="text-sm text-rose-300">
@@ -205,16 +203,13 @@ export function ProfilePicker({ onSelect }: ProfilePickerProps) {
             </Reveal>
 
             {profiles === null ? (
-              <div className="flex gap-4" aria-label="Loading profiles" role="status">
+              <div className="flex gap-10" aria-label="Loading profiles" role="status">
                 {[0, 1].map((i) => (
-                  <div
-                    key={i}
-                    className="nova-glass nova-shimmer h-[236px] w-[232px] rounded-2xl"
-                  />
+                  <div key={i} className="nova-shimmer h-[168px] w-[168px] rounded-[32px] bg-white/[0.06]" />
                 ))}
               </div>
             ) : (
-              <Stagger className="-mx-12 -mb-20 -mt-12 flex gap-4 overflow-x-auto px-12 pb-20 pt-12">
+              <Stagger className="-mx-12 -mb-16 -mt-12 flex max-w-full gap-10 overflow-x-auto px-12 pb-16 pt-12">
                 {profiles.map((p) => (
                   <StaggerItem key={p.id} className="shrink-0">
                     <ProfileCard
@@ -227,6 +222,7 @@ export function ProfilePicker({ onSelect }: ProfilePickerProps) {
                       onEdit={setEditing}
                       onDelete={handleDelete}
                       isDeleting={deletingId === p.id}
+                      onLight={setLit}
                     />
                   </StaggerItem>
                 ))}
@@ -236,15 +232,12 @@ export function ProfilePicker({ onSelect }: ProfilePickerProps) {
                       type="button"
                       onClick={() => setShowCreate(true)}
                       disabled={openingId !== null}
-                      className={cn(
-                        "group flex h-full min-h-[236px] w-[160px] flex-col items-start justify-end gap-3 rounded-2xl border border-white/10 bg-white/[0.02] p-5 text-left",
-                        "transition-colors hover:border-white/20 hover:bg-white/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40"
-                      )}
+                      className="group flex w-[184px] flex-col items-center gap-4 rounded-[28px] text-center focus-visible:outline-none disabled:opacity-40"
                     >
-                      <span className="flex h-12 w-12 items-center justify-center rounded-[14px] bg-white/[0.06] text-white/60 transition-colors group-hover:text-white">
-                        <PlusIcon className="h-5 w-5" strokeWidth={1.5} aria-hidden />
+                      <span className="nova-glass-control relative flex h-[168px] w-[168px] items-center justify-center rounded-[32px] text-white/70 transition-[transform,color] duration-300 ease-[var(--ease-enter)] group-hover:-translate-y-1.5 group-hover:text-white group-focus-visible:-translate-y-1.5 group-focus-visible:ring-2 group-focus-visible:ring-white/90 group-focus-visible:ring-offset-4 group-focus-visible:ring-offset-[var(--color-ink-0)] motion-reduce:transform-none">
+                        <PlusIcon className="h-10 w-10" strokeWidth={1.25} aria-hidden />
                       </span>
-                      <span className="text-sm text-white/60 transition-colors group-hover:text-white/90">
+                      <span className="text-[17px] font-semibold text-text-secondary transition-colors group-hover:text-foreground">
                         Add profile
                       </span>
                     </button>
@@ -256,7 +249,7 @@ export function ProfilePicker({ onSelect }: ProfilePickerProps) {
         )}
       </main>
 
-      <footer className="relative shrink-0 px-[var(--page-gutter)] pb-10">
+      <footer className="relative flex shrink-0 justify-center px-[var(--page-gutter)] pb-10">
         <IntelligenceStatus />
       </footer>
 

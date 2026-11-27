@@ -4,13 +4,22 @@
 //! when effects are off. The full title stays in the accessibility tree.
 
 import { useLayoutEffect, useRef, type ElementType } from "react";
-import { gsap } from "gsap";
-import { SplitText } from "gsap/SplitText";
 
 import { useEffectsAllowed } from "@/lib/effects";
 import { cn } from "@/lib/utils";
 
-gsap.registerPlugin(SplitText);
+/// GSAP loads on first use, outside the startup bundle.
+let gsapReady: Promise<{
+  gsap: typeof import("gsap").gsap;
+  SplitText: typeof import("gsap/SplitText").SplitText;
+}> | null = null;
+function loadGsap() {
+  gsapReady ??= Promise.all([import("gsap"), import("gsap/SplitText")]).then(([core, split]) => {
+    core.gsap.registerPlugin(split.SplitText);
+    return { gsap: core.gsap, SplitText: split.SplitText };
+  });
+  return gsapReady;
+}
 
 export function SplitTitle({
   text,
@@ -29,21 +38,36 @@ export function SplitTitle({
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el || !allowed) return;
-    let split: SplitText | null = null;
-    const ctx = gsap.context(() => {
-      split = new SplitText(el, { type: "words", mask: "words", wordsClass: "nova-split-word" });
-      gsap.from(split.words, {
-        yPercent: 110,
-        opacity: 0,
-        duration: 0.9,
-        ease: "expo.out",
-        stagger: 0.06,
-        delay,
+    let cancelled = false;
+    let undo: (() => void) | null = null;
+    // Hidden until the words are split, so the title never flashes in full
+    // and then jumps; shown at once if GSAP fails to load.
+    el.style.visibility = "hidden";
+    loadGsap()
+      .then(({ gsap, SplitText }) => {
+        if (cancelled) return;
+        const ctx = gsap.context(() => {
+          const split = new SplitText(el, { type: "words", mask: "words" });
+          el.style.visibility = "";
+          gsap.from(split.words, {
+            yPercent: 110,
+            opacity: 0,
+            duration: 0.9,
+            ease: "expo.out",
+            stagger: 0.06,
+            delay,
+          });
+          return () => split.revert();
+        }, el);
+        undo = () => ctx.revert();
+      })
+      .catch(() => {
+        el.style.visibility = "";
       });
-    }, el);
     return () => {
-      ctx.revert();
-      split?.revert();
+      cancelled = true;
+      el.style.visibility = "";
+      undo?.();
     };
   }, [text, allowed, delay]);
 

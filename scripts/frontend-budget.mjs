@@ -31,8 +31,29 @@ function namedEntry(manifest, name) {
     return found[0][0];
 }
 
+/** ADR 0016: WebGL scenes (three.js and friends) load lazily in their own
+ * chunks under `src/components/nova/`, with a ceiling of their own. */
+export const CREATIVE_CHUNK_BYTES = 1_300_000;
+
+export function isCreativeChunk(chunk) {
+    return (
+        Boolean(chunk.isDynamicEntry) &&
+        typeof chunk.src === "string" &&
+        chunk.src.startsWith("src/components/nova/") &&
+        /Scene\.tsx$/.test(chunk.src)
+    );
+}
+
 export function checkBudgets(report) {
     const failures = [];
+    if ((report.largestCreative?.bytes ?? 0) > CREATIVE_CHUNK_BYTES)
+        failures.push("A WebGL scene chunk exceeds 1.3 MB.");
+    for (const name of report.creativeNames ?? []) {
+        if (report.startup.names.includes(name))
+            failures.push(`${name} is eagerly loaded at startup.`);
+        if (report.home.names.includes(name))
+            failures.push(`${name} is eagerly loaded by Home.`);
+    }
     if (report.startup.bytes > 450_000)
         failures.push("Startup JavaScript exceeds 450 KB.");
     if (report.startup.gzipBytes > 145_000)
@@ -104,6 +125,8 @@ export async function measureBundles(
     const session = namedEntry(manifest, "ProfileSession");
     const home = namedEntry(manifest, "HomeSection");
     const player = namedEntry(manifest, "PlayerModal");
+    const creative = Object.values(manifest).filter(isCreativeChunk);
+    const creativeFiles = new Set(creative.map((chunk) => chunk.file));
     const jsFiles = [
         ...new Set(
             Object.values(manifest)
@@ -122,10 +145,21 @@ export async function measureBundles(
         home: await measure([...initial, session, home]),
         player: await measure([...initial, session, player]),
         totalJsBytes: chunks.reduce((sum, chunk) => sum + chunk.bytes, 0),
-        largestChunk: chunks.reduce(
-            (largest, chunk) => (chunk.bytes > largest.bytes ? chunk : largest),
-            { file: "", bytes: 0 },
-        ),
+        largestChunk: chunks
+            .filter((chunk) => !creativeFiles.has(chunk.file))
+            .reduce(
+                (largest, chunk) =>
+                    chunk.bytes > largest.bytes ? chunk : largest,
+                { file: "", bytes: 0 },
+            ),
+        largestCreative: chunks
+            .filter((chunk) => creativeFiles.has(chunk.file))
+            .reduce(
+                (largest, chunk) =>
+                    chunk.bytes > largest.bytes ? chunk : largest,
+                { file: "", bytes: 0 },
+            ),
+        creativeNames: creative.map((chunk) => chunk.name).filter(Boolean),
     };
 }
 

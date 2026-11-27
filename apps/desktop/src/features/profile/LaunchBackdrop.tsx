@@ -1,13 +1,17 @@
-//! Static launch backdrop for the profile picker: one warm light from the top
-//! left and a floor vignette, matching the boot mark. No animation — the picker
-//! is the first frame of the app and should settle, not drift.
+//! The launch light: a slow Shader Gradient field (static when effects are off)
+//! in Nova's amber, shifting toward the colour of the profile under the
+//! pointer or keyboard focus.
 
-export function LaunchBackdrop() {
+import { ShaderBackdrop } from "@/components/nova/ShaderBackdrop";
+
+const AMBER = "#e89f35";
+
+export function LaunchBackdrop({ color }: { color?: string | null }) {
+  const lead = color ?? AMBER;
   return (
     <div aria-hidden className="pointer-events-none fixed inset-0 -z-10">
-      <div className="nova-launch-art" />
-      <div className="absolute inset-0 bg-[radial-gradient(70%_60%_at_18%_0%,color-mix(in_srgb,var(--color-brand)_14%,transparent),transparent_70%)]" />
-      <div className="absolute inset-0 bg-[radial-gradient(90%_70%_at_50%_120%,rgba(0,0,0,0.6),transparent_70%)]" />
+      <ShaderBackdrop colors={[lead, "#2a1606", "#050507"]} speed={0.1} />
+      <div className="absolute inset-x-0 top-0 h-40 bg-gradient-to-b from-[#050507]/70 to-transparent" />
     </div>
   );
 }

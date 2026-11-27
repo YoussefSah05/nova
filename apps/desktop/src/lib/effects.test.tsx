@@ -7,6 +7,7 @@ import { ScreenActiveContext } from "@/lib/screenActive";
 import { setLowPower, useEffectsAllowed } from "./effects";
 
 function mockMedia(matching: string[]) {
+  vi.stubGlobal("WebGL2RenderingContext", class {});
   vi.stubGlobal(
     "matchMedia",
     (query: string) =>
@@ -54,6 +55,14 @@ describe("useEffectsAllowed", () => {
     mockMedia(["(prefers-reduced-motion: reduce)"]);
     expect(renderHook(useEffectsAllowed, { wrapper: wrapper({}) }).result.current).toBe(false);
     mockMedia(["(prefers-reduced-transparency: reduce)"]);
+    expect(renderHook(useEffectsAllowed, { wrapper: wrapper({}) }).result.current).toBe(false);
+  });
+
+  it("stays off where WebGL2 is unavailable", () => {
+    vi.stubGlobal(
+      "matchMedia",
+      () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) as unknown as MediaQueryList
+    );
     expect(renderHook(useEffectsAllowed, { wrapper: wrapper({}) }).result.current).toBe(false);
   });
 

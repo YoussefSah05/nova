@@ -3,7 +3,8 @@
 //!
 //! They never run while the player is open (the native video plane sits under
 //! the web view and must keep the GPU), on a hidden screen, when the system
-//! asks for reduced motion or transparency, or in Low Power Mode. Every
+//! asks for reduced motion or transparency, in Low Power Mode, or where WebGL2
+//! is unavailable. Every
 //! creative component checks this hook and renders its static fallback when it
 //! is false.
 
@@ -58,6 +59,11 @@ export function useLowPower(): boolean {
   return useSyncExternalStore(subscribeLowPower, () => lowPower, () => false);
 }
 
+/// Whether this engine can draw WebGL2 at all (not, for example, jsdom).
+export function hasWebGL2(): boolean {
+  return typeof window !== "undefined" && "WebGL2RenderingContext" in window;
+}
+
 /// The single gate for decorative effects.
 export function useEffectsAllowed(): boolean {
   const playing = usePlaying();
@@ -65,5 +71,5 @@ export function useEffectsAllowed(): boolean {
   const motion = usePrefersReducedMotion();
   const transparency = usePrefersReducedTransparency();
   const power = useLowPower();
-  return !playing && active && !motion && !transparency && !power;
+  return hasWebGL2() && !playing && active && !motion && !transparency && !power;
 }

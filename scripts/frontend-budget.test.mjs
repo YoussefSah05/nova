@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkBudgets, staticClosure } from "./frontend-budget.mjs";
+import { checkBudgets, isCreativeChunk, staticClosure } from "./frontend-budget.mjs";
 
 test("static closure counts shared dependencies once, excludes optional imports and handles cycles", () => {
     const manifest = {
@@ -47,5 +47,28 @@ test("budgets reject both oversized code and small but eagerly loaded optional f
             startup: { ...healthy.startup, names: ["PlayerModal"] },
         }).join(),
         /eagerly loaded at startup/,
+    );
+});
+
+test("WebGL scene chunks have their own ceiling and must stay lazy", () => {
+    assert.equal(
+        isCreativeChunk({ isDynamicEntry: true, src: "src/components/nova/ShaderBackdropScene.tsx" }),
+        true,
+    );
+    assert.equal(isCreativeChunk({ isDynamicEntry: true, src: "src/features/player/PlayerModal.tsx" }), false);
+    const base = {
+        startup: { bytes: 400_000, gzipBytes: 130_000, names: [] },
+        home: { bytes: 700_000, names: [] },
+        largestChunk: { bytes: 400_000 },
+        largestCreative: { bytes: 1_200_000 },
+        creativeNames: ["ShaderBackdropScene"],
+    };
+    assert.deepEqual(checkBudgets(base), []);
+    assert.deepEqual(checkBudgets({ ...base, largestCreative: { bytes: 1_400_000 } }), [
+        "A WebGL scene chunk exceeds 1.3 MB.",
+    ]);
+    assert.deepEqual(
+        checkBudgets({ ...base, startup: { ...base.startup, names: ["ShaderBackdropScene"] } }),
+        ["ShaderBackdropScene is eagerly loaded at startup."],
     );
 });

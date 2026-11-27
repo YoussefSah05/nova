@@ -53,9 +53,12 @@ function compile(gl: WebGL2RenderingContext, source: string, type: number) {
 export function LiquidMark({
   size,
   once,
+  label,
   className,
 }: {
   size: number;
+  /// Accessible name when the mark stands for the brand (otherwise decorative).
+  label?: string;
   /// Stop after this many seconds (the launch sweep); omit to keep flowing.
   once?: number;
   className?: string;
@@ -105,7 +108,7 @@ export function LiquidMark({
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, image.width, image.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, image.data);
       gl.uniform1i(u("u_image_texture"), 0);
 
-      const side = Math.round(size * 2 * devicePixelRatio);
+      const side = Math.round(size * devicePixelRatio);
       canvas.width = side;
       canvas.height = side;
       gl.viewport(0, 0, side, side);
@@ -147,14 +150,14 @@ export function LiquidMark({
     <span
       className={cn("relative inline-grid place-items-center", className)}
       style={{ width: size, height: size }}
-      aria-hidden
+      {...(label ? { role: "img", "aria-label": label } : { "aria-hidden": true })}
     >
       {!ready && <NovaMark size={size} />}
       {allowed && (
         <canvas
           ref={canvasRef}
           className={cn(
-            "absolute inset-[-50%] h-[200%] w-[200%] transition-opacity duration-700",
+            "absolute inset-0 h-full w-full transition-opacity duration-700",
             ready ? "opacity-100" : "opacity-0"
           )}
         />
