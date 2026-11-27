@@ -16,6 +16,7 @@ import { FavoriteButton } from "@/features/browse/FavoriteButton";
 import { WatchlistButton } from "@/features/browse/WatchlistButton";
 import { PosterCard } from "@/features/browse/PosterCard";
 import { PosterFallback } from "@/features/browse/PosterFallback";
+import { fallbackGradient } from "@/features/browse/fallbackArt";
 import { TitleLogo } from "@/features/browse/TitleLogo";
 import { CastStrip } from "@/features/browse/detail/CastStrip";
 import { TrailerButton } from "@/features/browse/detail/TrailerButton";
@@ -232,7 +233,7 @@ function MovieHero({
   const overview = movie?.overview ?? facts?.plot ?? null;
 
   return (
-    <header className="relative min-h-[min(86vh,860px)] w-full overflow-hidden">
+    <header className={cn("relative w-full overflow-hidden", src && "min-h-[min(86vh,860px)]")}>
       <div aria-hidden className="absolute inset-0">
         {src ? (
           <img
@@ -244,7 +245,10 @@ function MovieHero({
             className="h-full w-full object-cover object-top"
           />
         ) : (
-          <div className="h-full w-full bg-gradient-to-br from-primary/15 via-[#111113] to-[#0a0a0c]" />
+          <div
+            className="h-full w-full opacity-60"
+            style={{ background: fallbackGradient(item.title) }}
+          />
         )}
         <AmbientGlow color={ambient} className="h-[80%] mix-blend-screen" />
         <div className="absolute inset-0 bg-gradient-to-r from-[#0a0a0c]/[0.92] via-[#0a0a0c]/55 to-[#0a0a0c]/10" />

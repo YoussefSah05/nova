@@ -231,7 +231,7 @@ export function AddSourceModal({ profileId, onDone, onCancel }: AddSourceModalPr
           <div>
             <p className="nova-eyebrow mb-2">Bring your own channels</p>
             <Dialog.Title className="font-display text-2xl font-medium">
-              {phase === "form" ? "Add Playlist" : title}
+              {phase === "form" ? "Add a playlist" : title}
             </Dialog.Title>
             <Dialog.Description className="mt-2 text-sm leading-relaxed text-text-secondary">
               {phase === "form"

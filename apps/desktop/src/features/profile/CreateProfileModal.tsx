@@ -2,17 +2,7 @@ import { useId, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-
-const PALETTE = [
-  { value: "#b7792b", name: "Amber" },
-  { value: "#956347", name: "Copper" },
-  { value: "#676e51", name: "Olive" },
-  { value: "#376f73", name: "Teal" },
-  { value: "#4e648b", name: "Slate blue" },
-  { value: "#7f5c82", name: "Plum" },
-  { value: "#9e5361", name: "Rose" },
-  { value: "#746e66", name: "Stone" },
-];
+import { AVATAR_PALETTE, avatarChoices } from "./avatarPalette";
 
 interface CreateProfileModalProps {
   onConfirm: (name: string, avatarColor: string) => Promise<void>;
@@ -33,16 +23,13 @@ export function CreateProfileModal({
   submitLabel = "Create",
 }: CreateProfileModalProps) {
   const [name, setName] = useState(initialName ?? "");
-  const [color, setColor] = useState(initialColor ?? PALETTE[0].value);
+  const [color, setColor] = useState(initialColor ?? AVATAR_PALETTE[0].value);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const nameId = useId();
   const errorId = useId();
   const [previousFocus] = useState(() => document.activeElement);
-  const colors =
-    initialColor && !PALETTE.some((item) => item.value === initialColor)
-      ? [{ value: initialColor, name: "Current colour" }, ...PALETTE]
-      : PALETTE;
+  const colors = avatarChoices(initialColor);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();

@@ -58,3 +58,37 @@ at 1440×900 and the native minimum 1024×600; also inspect compact browser layo
 motion/transparency. Use a permitted real provider/device for end-to-end playback checks.
 
 The tracked token index and this record point to the design contract.
+
+## Rendered inspection — 2026-11-27
+
+Debug builds now include a snapshot harness (`apps/desktop/src-tauri/src/ui_snapshot.rs`):
+with `NOVA_UI_SNAPSHOT_DIR` set, each `*.js` request dropped there runs in the main webview
+and the webview's own rendering is saved as a PNG. It uses WebKit's snapshot API, so it needs
+no screen-recording permission, and it turns off WebKit's occlusion detection so a covered
+window still paints. The native video layer is not part of these images.
+
+Inspected with the synthetic provider (`just fixture-provider`) in an isolated validation data
+root, at 1440×900 and the 1024×600 minimum: launch, profile picker, create profile, empty
+Home, add playlist, Home, Films, Shows, Live guide and wall, Library, film page, command
+palette, profile menu and all seven settings sections. The fixture has no artwork, so these
+captures exercise the no-artwork paths; artwork-led compositions still need a real library.
+
+Fixed from that inspection:
+
+| Surface | Defect | Fix |
+| --- | --- | --- |
+| Live | Guide wrapper lacked `min-w-0`, so it overflowed the gutter and pushed the channel preview off-screen | Contained the wrapper; preview now visible; channel names get 216px |
+| Live | "guide data for 0" | "no programme guide yet" / "N with a guide" |
+| Shows, Live wall | Single-page grids showed "Page 1 · 1 titles on this page · 1 source entries" and pager | Pager only when paged; range copy without the provider-entry count |
+| Shows | Fallback card printed the title twice | Colour-only fallback where the card overlays the title |
+| Film page, Home | No-artwork heroes were a near-black void (86vh on films) | Title colour field; film header sizes to its content; showcase prefers titles with artwork |
+| Profile picker | "Watched 2m ago" from the last time the profile was opened | "Opened 2m ago" |
+| Settings | Avatar palette differed from profile creation, so no colour showed as selected | One shared named palette, check mark on the selection |
+| Settings | Four primary download buttons | Captions stays primary; dependent models are secondary |
+| Add playlist | Title case "Add Playlist" | "Add a playlist" |
+
+Open from the same inspection: the brand reads "Nova" on launch and "nova." in the shell; the
+launch, empty-Home and picker screens reuse one large-N/rings composition with an empty right
+half; language preferences are free-text ISO codes; the Home showcase fills the 1024×600 first
+view; the film page has no poster frame without artwork. Player, captions, remote and casting
+still need real media; reduced motion and transparency still need a system-preference pass.

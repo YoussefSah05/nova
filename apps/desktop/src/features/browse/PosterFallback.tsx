@@ -6,13 +6,7 @@
 
 import { memo } from "react";
 import { cn } from "@/lib/utils";
-
-/// Stable 0–359 hue from a string (small FNV-ish rolling hash).
-function hashHue(s: string): number {
-  let h = 0;
-  for (let i = 0; i < s.length; i += 1) h = (Math.imul(h, 31) + s.charCodeAt(i)) | 0;
-  return Math.abs(h) % 360;
-}
+import { fallbackGradient } from "./fallbackArt";
 
 /// Up to two letters for the live banner; Unicode-aware so non-Latin brands work.
 function initials(title: string): string {
@@ -29,21 +23,23 @@ function initials(title: string): string {
 export const PosterFallback = memo(function PosterFallback({
   title,
   live = false,
+  bare = false,
   className,
 }: {
   title: string;
   live?: boolean;
+  /// Colour only: for cards that already print the title over the artwork.
+  bare?: boolean;
   className?: string;
 }) {
-  const hue = hashHue(title);
-  const background = `linear-gradient(135deg, hsl(${hue} 42% 24%), hsl(${(hue + 38) % 360} 38% 12%))`;
+  const background = fallbackGradient(title);
   return (
     <div
       className={cn("flex h-full w-full items-center justify-center p-3 text-center", className)}
       style={{ background }}
       aria-hidden
     >
-      {live ? (
+      {bare ? null : live ? (
         <span className="text-lg font-bold tracking-wide text-white/90">{initials(title)}</span>
       ) : (
         <span className="line-clamp-3 text-xs font-medium text-white/85">{title}</span>

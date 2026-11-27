@@ -520,7 +520,7 @@ describe("AppShell", () => {
 
     // Sections live in the top bar; each section's header carries its count.
     await userEvent.click(await screen.findByRole("button", { name: "Live" }));
-    expect(await screen.findByText("250 channels · guide data for 180")).toBeInTheDocument();
+    expect(await screen.findByText("250 channels · 180 with a guide")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Movies" }));
     expect(await screen.findByText("12 films")).toBeInTheDocument();
     expect(screen.getByLabelText("Playlist")).toBeInTheDocument();

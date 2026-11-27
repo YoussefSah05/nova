@@ -50,7 +50,7 @@ export function ProfileCard({
   const hint = opening
     ? "Opening…"
     : profile.lastUsedAt
-      ? `Watched ${formatRelative(profile.lastUsedAt)}`
+      ? `Opened ${formatRelative(profile.lastUsedAt)}`
       : "New profile";
 
   return (

@@ -106,7 +106,11 @@ export function LiveSection() {
   if (sourcesLoaded && sources.length === 0) return <NoPlaylist />;
 
   const summary = overview
-    ? `${overview.channels.toLocaleString()} ${overview.channels === 1 ? "channel" : "channels"} · guide data for ${overview.withGuide.toLocaleString()}`
+    ? `${overview.channels.toLocaleString()} ${overview.channels === 1 ? "channel" : "channels"} · ${
+        overview.withGuide === 0
+          ? "no programme guide yet"
+          : `${overview.withGuide.toLocaleString()} with a guide`
+      }`
     : null;
   const sliceLabel =
     slice.kind === "all"

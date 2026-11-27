@@ -143,7 +143,7 @@ export function ModelsSection() {
               </span>
             ) : (
               <SettingsButton
-                variant="primary"
+                variant="default"
                 disabled={!!action.pending}
                 onClick={() => action.run("download_caption_timing_models")}
               >
@@ -182,7 +182,7 @@ export function ModelsSection() {
               </span>
             ) : (
               <SettingsButton
-                variant="primary"
+                variant="default"
                 disabled={!!action.pending}
                 onClick={() => action.run("download_translation_models")}
               >
@@ -221,7 +221,7 @@ export function ModelsSection() {
               </span>
             ) : (
               <SettingsButton
-                variant="primary"
+                variant="default"
                 disabled={!!action.pending}
                 onClick={() => action.run("download_enrich_models")}
               >

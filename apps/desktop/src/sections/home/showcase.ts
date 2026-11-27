@@ -5,12 +5,23 @@ export type ShowcaseSlide =
   | { key: string; kind: "resume"; title: string; item: ContinueWatchingItem }
   | { key: string; kind: "title"; title: string; item: BrowseItem };
 
-/** A bounded, alternating selection from the library, with resume first. */
+function hasArtwork(item: BrowseItem): boolean {
+  return Boolean(item.posterUrl || item.movie?.backdropUrl || item.series?.backdropUrl);
+}
+
+/**
+ * A bounded, alternating selection from the library, with resume first. Titles
+ * with artwork lead the showcase; untitled-art entries only fill it when the
+ * library has no artwork at all.
+ */
 export function showcaseSlides(
   resume: ContinueWatchingItem | null,
-  movies: BrowseItem[],
-  series: BrowseItem[]
+  allMovies: BrowseItem[],
+  allSeries: BrowseItem[]
 ): ShowcaseSlide[] {
+  const anyArt = allMovies.some(hasArtwork) || allSeries.some(hasArtwork);
+  const movies = anyArt ? allMovies.filter(hasArtwork) : allMovies;
+  const series = anyArt ? allSeries.filter(hasArtwork) : allSeries;
   const slides: ShowcaseSlide[] = resume
     ? [
         {

@@ -63,7 +63,7 @@ export function LiveGuide({ scope, emptyLabel }: { scope: GuideScope; emptyLabel
 
   if (query.isLoading) {
     return (
-      <div className="flex min-h-0 flex-1 gap-4">
+      <div className="flex min-h-0 min-w-0 flex-1 gap-4">
         <div className="nova-shimmer flex-1 rounded-2xl bg-white/[0.03]" />
         <div className="nova-shimmer hidden w-[300px] rounded-xl min-[1400px]:block bg-white/[0.03]" />
       </div>
@@ -88,7 +88,7 @@ export function LiveGuide({ scope, emptyLabel }: { scope: GuideScope; emptyLabel
     );
   }
   return (
-    <div className="flex min-h-0 flex-1 gap-4">
+    <div className="flex min-h-0 min-w-0 flex-1 gap-4">
       <section
         aria-label="Programme guide"
         className="min-w-0 flex-1 overflow-hidden rounded-xl border border-border bg-background"

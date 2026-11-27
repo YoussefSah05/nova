@@ -52,7 +52,7 @@ export const ShowCard = memo(function ShowCard({
           alt=""
           decoding="async"
           className="absolute inset-0 h-full w-full object-cover"
-          fallback={<PosterFallback title={item.title} />}
+          fallback={<PosterFallback title={item.title} bare />}
         />
         <span
           aria-hidden

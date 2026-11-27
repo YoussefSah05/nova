@@ -13,13 +13,7 @@ import { VirtualRows } from "./VirtualRows";
 import { GridContextMenu } from "./CardMenu";
 import { PosterCard, type PosterCardHandlers } from "./PosterCard";
 import { ShowCard } from "./ShowCard";
-import {
-  GRID_PAGE_SIZE,
-  useBrowseCount,
-  useBrowseGrid,
-  type BrowseFilters,
-  type BrowseTab,
-} from "./queries";
+import { GRID_PAGE_SIZE, useBrowseGrid, type BrowseFilters, type BrowseTab } from "./queries";
 import { landscapeRowHeight } from "./gridLayout";
 
 interface BrowseGridProps extends PosterCardHandlers {
@@ -102,7 +96,6 @@ function BrowseGridBody({
     filters,
     offset
   );
-  const { data: total } = useBrowseCount(tab, profileId, sourceId, filters);
   const items = useMemo(() => data?.items ?? [], [data]);
   function navigate(next: number) {
     setPage({ identity, offset: next });
@@ -155,35 +148,43 @@ function BrowseGridBody({
     );
   }
 
+  const paged = offset > 0 || data?.nextOffset != null;
+  const first = offset + 1;
+  const last = offset + items.length;
+
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-3" aria-label="Library pages">
-        <p className="text-xs text-muted-foreground" role="status">
-          Page {Math.floor(offset / GRID_PAGE_SIZE) + 1} · {items.length.toLocaleString()} titles on
-          this page
-          {total !== undefined && ` · ${total.toLocaleString()} source entries`}
-        </p>
-        <div className="flex gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={offset === 0}
-            onClick={() => navigate(Math.max(0, offset - GRID_PAGE_SIZE))}
-          >
-            Previous page
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={data?.nextOffset == null}
-            onClick={() => {
-              if (data?.nextOffset != null) navigate(data.nextOffset);
-            }}
-          >
-            Next page
-          </Button>
+      {paged && (
+        <div
+          className="flex flex-wrap items-center justify-between gap-3"
+          aria-label="Library pages"
+        >
+          <p className="text-xs tabular-nums text-muted-foreground" role="status">
+            Page {Math.floor(offset / GRID_PAGE_SIZE) + 1} · {first.toLocaleString()}–
+            {last.toLocaleString()}
+          </p>
+          <div className="flex gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={offset === 0}
+              onClick={() => navigate(Math.max(0, offset - GRID_PAGE_SIZE))}
+            >
+              Previous page
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={data?.nextOffset == null}
+              onClick={() => {
+                if (data?.nextOffset != null) navigate(data.nextOffset);
+              }}
+            >
+              Next page
+            </Button>
+          </div>
         </div>
-      </div>
+      )}
       <GridContextMenu items={items} {...handlers}>
         <VirtualRows
           items={rows}

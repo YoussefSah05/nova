@@ -16,6 +16,7 @@ import { continueEpisodeLabel } from "@/features/browse/continueWatching";
 import { canonicalMovieQuery } from "@/features/browse/detail/data";
 import { movieToItem, type BrowseItem } from "@/features/browse/queries";
 import { TitleLogo } from "@/features/browse/TitleLogo";
+import { fallbackGradient } from "@/features/browse/fallbackArt";
 import { useMinute } from "@/features/browse/guide";
 import { useTitleArt, useTitleArtFor } from "@/features/browse/titleArt";
 import { useActivate } from "@/app/useActivate";
@@ -49,7 +50,7 @@ export function ResumeHero({
 
 /// Backdrop, ambient tint and scrims. The image fades in once decoded, over
 /// a fixed box, so nothing below it moves.
-function HeroBackdrop({ src }: { src: string | null | undefined }) {
+function HeroBackdrop({ src, title }: { src: string | null | undefined; title: string }) {
   const [usable, onError] = useArtworkSrc(src);
   const ambient = useAmbientColor(usable);
   const [loaded, setLoaded] = useState(false);
@@ -69,7 +70,7 @@ function HeroBackdrop({ src }: { src: string | null | undefined }) {
           )}
         />
       ) : (
-        <div className="h-full w-full bg-gradient-to-br from-primary/15 via-[#111113] to-[#0a0a0c]" />
+        <div className="h-full w-full opacity-60" style={{ background: fallbackGradient(title) }} />
       )}
       <AmbientGlow color={ambient} className="h-[80%] mix-blend-screen" />
       <div className="absolute inset-0 bg-gradient-to-r from-[#0a0a0c]/[0.88] via-[#0a0a0c]/40 to-transparent" />
@@ -106,7 +107,7 @@ function ResumeFrame({
 
   return (
     <section aria-label="Continue watching" className={FRAME}>
-      <HeroBackdrop src={art?.backdropUrl ?? item.posterUrl} />
+      <HeroBackdrop src={art?.backdropUrl ?? item.posterUrl} title={item.title} />
       <div className="absolute bottom-[88px] left-6 right-6 flex max-w-[620px] flex-col gap-4 md:left-[var(--page-gutter)] xl:max-w-[min(620px,calc(100%-560px))]">
         <p className="text-sm uppercase tracking-[0.14em] text-white/70">{line}</p>
         <TitleLogo
@@ -212,7 +213,7 @@ function SpotlightFrame({ item }: { item: BrowseItem }) {
 
   return (
     <section aria-label="Spotlight" className={FRAME}>
-      <HeroBackdrop src={art?.backdropUrl ?? backdrop ?? item.posterUrl} />
+      <HeroBackdrop src={art?.backdropUrl ?? backdrop ?? item.posterUrl} title={item.title} />
       <div className="absolute bottom-[88px] left-6 right-6 flex max-w-[620px] flex-col gap-4 md:left-[var(--page-gutter)]">
         <p className="text-sm uppercase tracking-[0.14em] text-white/70">
           {line} · New in your library

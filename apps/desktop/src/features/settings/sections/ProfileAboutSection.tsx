@@ -8,8 +8,8 @@ import type { Profile } from "@/types";
 import { SettingRow, SettingsCard, SettingsButton, TextInput, SettingsError } from "../SettingsUI";
 import { formatBytes } from "../format";
 import { useConfirm } from "@/lib/confirm";
-
-const AVATAR_COLORS = ["#6366f1", "#ec4899", "#f59e0b", "#10b981", "#3b82f6", "#ef4444"];
+import { Check } from "lucide-react";
+import { avatarChoices } from "@/features/profile/avatarPalette";
 
 interface AppInfo {
   version: string;
@@ -90,16 +90,24 @@ export function ProfileAboutSection({
         </SettingRow>
         <SettingRow title="Avatar colour">
           <div className="flex items-center gap-2">
-            {AVATAR_COLORS.map((c) => (
+            {avatarChoices(profile.avatarColor).map(({ value, name: label }) => (
               <button
-                key={c}
+                key={value}
                 type="button"
-                aria-label={`Colour ${c}`}
-                aria-pressed={color === c}
-                onClick={() => setColor(c)}
-                className="h-7 w-7 rounded-full border-2 transition-transform hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                style={{ backgroundColor: c, borderColor: color === c ? "#fff" : "transparent" }}
-              />
+                aria-label={label}
+                aria-pressed={color === value}
+                title={label}
+                onClick={() => setColor(value)}
+                className="grid h-7 w-7 place-items-center rounded-full border-2 transition-transform hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                style={{
+                  backgroundColor: value,
+                  borderColor: color === value ? "#fff" : "transparent",
+                }}
+              >
+                {color === value && (
+                  <Check className="h-3.5 w-3.5 text-white" strokeWidth={2.5} aria-hidden />
+                )}
+              </button>
             ))}
           </div>
         </SettingRow>

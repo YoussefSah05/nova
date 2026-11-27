@@ -13,7 +13,7 @@ import { formatGuideTime } from "@/features/browse/guide";
 import { cn } from "@/lib/utils";
 import { cellsFor, ticks, TIMELINE_WIDTH, xFor, type GuideWindow } from "./timeline";
 
-const NAME_W = 184;
+const NAME_W = 216;
 const ROW_H = 64;
 const HEADER_H = 40;
 
