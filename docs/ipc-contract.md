@@ -768,3 +768,21 @@ The frontend viewing-settings type composes the generated core `ProfileSettings`
 (with the credential field excluded) and generated `ProfileSettingsView` credential
 status fields. The read command continues to remove the actual credential before
 serialization, and general saves continue to preserve it.
+
+## macOS window environment and menu bar (Nova 2, 2026-11-27)
+
+Source: `apps/desktop/src-tauri/src/macos_integration.rs`; frontend bridges in
+`src/lib/windowEnvironment.ts` and `src/lib/menuCommands.ts`.
+
+| Name | Kind | Payload | Meaning |
+| --- | --- | --- | --- |
+| `window_environment` | command | → `WindowEnvironment { geometry, lowPower }` | Current geometry and Low Power Mode, for the first paint |
+| `window:geometry` | event | `WindowGeometry { safeTop, notchLeft, notchRight, fullscreen }` | Sent when the window resizes, changes screen or enters or leaves fullscreen and the values change |
+| `system:low-power` | event | `boolean` | Low Power Mode turned on or off (checked every 5 s) |
+| `menu:command` | event | `string` id | A Nova menu item was chosen: `nav:home` … `nav:library`, `nav:back`, `search`, `settings`, `add-playlist` |
+
+`safeTop` and `notchLeft`/`notchRight` are non-zero only when a fullscreen window actually reaches
+into the camera band. By default macOS keeps fullscreen content below it, so they are usually zero.
+The frontend writes them to `--safe-top`, `--notch-left` and `--notch-right`. Menu commands respect
+the same guards as their keyboard shortcuts: they're ignored while the player or a blocking overlay
+is open.

@@ -133,7 +133,7 @@
 :root {
   color-scheme: dark;
   --page-gutter: clamp(24px, 5vw, 64px);
-  --page-top: 112px;
+  --page-top: calc(112px + var(--safe-top));
   /* Window geometry pushed from macOS (see src-tauri macos_integration):
      traffic-light reserve, safe area and the camera housing in fullscreen. */
   --traffic-inset: 88px;
@@ -317,9 +317,15 @@ video {
 }
 
 .nova-topbar {
+  top: var(--safe-top);
   padding-right: 24px;
-  padding-left: 88px;
+  padding-left: var(--traffic-inset);
   gap: 20px;
+}
+
+/* Traffic lights are hidden in fullscreen: the bar starts at the gutter. */
+html[data-fullscreen] {
+  --traffic-inset: 28px;
 }
 
 .nova-section-link[aria-current="page"] {
@@ -508,7 +514,7 @@ video {
 
 @media (max-width: 639px) {
   :root {
-    --page-top: 144px;
+    --page-top: calc(144px + var(--safe-top));
   }
   .nova-topbar {
     height: 112px;

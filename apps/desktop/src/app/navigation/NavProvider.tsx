@@ -16,6 +16,7 @@ import {
   type SectionId,
 } from "./nav";
 import { NavActionsContext, NavContext, type NavActions, type NavApi } from "./useNav";
+import { onMenuCommand } from "@/lib/menuCommands";
 
 type ViewTransitionDocument = Document & {
   startViewTransition?: (update: () => void) => unknown;
@@ -109,6 +110,21 @@ export function NavProvider({
       window.removeEventListener("mouseup", onMouse);
     };
   }, [back, switchTo]);
+
+  // View › Home … Library and View › Back from the menu bar.
+  useEffect(
+    () =>
+      onMenuCommand((command) => {
+        if (blockedRef.current()) return;
+        if (command === "nav:back") {
+          if (canGoBack(stateRef.current)) back();
+          return;
+        }
+        const section = SECTIONS.find((s) => command === `nav:${s}`);
+        if (section) switchTo(section);
+      }),
+    [back, switchTo]
+  );
 
   const actions = useMemo<NavActions>(
     () => ({ push, back, switchTo, resetAll, patchItem }),

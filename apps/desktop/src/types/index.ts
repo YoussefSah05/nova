@@ -2,6 +2,8 @@ export type { AudioLanguages } from "./generated/AudioLanguages";
 export type { AudioTrackInfo } from "./generated/AudioTrackInfo";
 export type { AiTitleJob } from "./generated/AiTitleJob";
 export type { AiTitleJobAccepted } from "./generated/AiTitleJobAccepted";
+export type { WindowEnvironment } from "./generated/WindowEnvironment";
+export type { WindowGeometry } from "./generated/WindowGeometry";
 
 // ── Profiles ──────────────────────────────────────────────────────────────────
 

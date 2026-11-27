@@ -17,6 +17,7 @@ pub mod live_captions;
 pub mod log_redaction;
 #[cfg(target_os = "macos")]
 pub mod mac_model_library;
+pub mod macos_integration;
 pub mod memory_pressure;
 pub mod model_install;
 pub mod model_registry;
@@ -159,6 +160,14 @@ pub fn run() {
             });
             // Sleep pauses native playback; wake reconnects a live channel.
             lifecycle::observe_power(app.handle());
+            // Notch/safe-area geometry, Low Power Mode and the menu bar.
+            if let Some(window) = app.get_webview_window("main") {
+                macos_integration::install(&window);
+            }
+            app.set_menu(macos_integration::build_menu(app.handle())?)?;
+            app.on_menu_event(|app, event| {
+                let _ = app.emit("menu:command", event.id().as_ref());
+            });
             // Debug builds: scripted interface snapshots for visual QA.
             #[cfg(all(target_os = "macos", debug_assertions))]
             if let Some(window) = app.get_webview_window("main") {
@@ -276,6 +285,7 @@ pub fn run() {
             commands::models::list_internal_models,
             commands::models::list_model_controls,
             commands::models::set_model_enabled,
+            macos_integration::window_environment,
             commands::display::get_high_refresh_rate,
             commands::display::set_high_refresh_rate,
             commands::models::unload_model,

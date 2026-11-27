@@ -4,6 +4,7 @@
 import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { FeatureBoundary, FeatureOverlay } from "@/components/FeatureBoundary";
+import { onMenuCommand } from "@/lib/menuCommands";
 import { usePlaying } from "./playback";
 import { useSession } from "./session";
 import { ShellContext, type Shell } from "./shell";
@@ -39,6 +40,18 @@ export function ShellProvider({ children }: { children: ReactNode }) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [playing, settingsOpen, addSourceOpen]);
+
+  // The menu bar (File › Add Playlist, View › Search, Nova › Settings).
+  useEffect(
+    () =>
+      onMenuCommand((command) => {
+        if (playing) return;
+        if (command === "search" && !settingsOpen && !addSourceOpen) setPaletteOpen((o) => !o);
+        else if (command === "settings") setSettingsOpen(true);
+        else if (command === "add-playlist" && session.profile) setAddSourceOpen(true);
+      }),
+    [playing, settingsOpen, addSourceOpen, session.profile]
+  );
 
   const value = useMemo<Shell>(
     () => ({
