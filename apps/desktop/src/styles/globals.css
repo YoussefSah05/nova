@@ -328,10 +328,9 @@ html[data-fullscreen] {
   --traffic-inset: 28px;
 }
 
-.nova-section-link[aria-current="page"] {
-  background: color-mix(in srgb, var(--color-primary) 10%, transparent);
-  color: var(--color-foreground);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-primary) 22%, transparent);
+/* Section icons show only where labels are hidden (compact widths). */
+.nova-section-icon {
+  display: none;
 }
 
 .nova-search-trigger {
@@ -366,19 +365,33 @@ html[data-fullscreen] {
 
 .nova-home-frame {
   position: relative;
-  height: min(76vh, 720px);
-  min-height: 520px;
+  height: min(88vh, 860px);
+  min-height: 560px;
   overflow: hidden;
-  border-bottom: 1px solid var(--color-border);
 }
 
-.nova-home-frame::after {
-  content: "";
-  position: absolute;
-  inset: 96px 24px 24px;
-  border: 1px solid rgba(244, 241, 234, 0.1);
-  border-radius: 4px;
-  pointer-events: none;
+/* Preview strip: the selected slide's line fills over the rotation interval. */
+@keyframes nova-strip-fill {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.nova-strip-fill {
+  transform-origin: left;
+  animation-name: nova-strip-fill;
+  animation-timing-function: linear;
+  animation-fill-mode: both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nova-strip-fill {
+    animation: none;
+    transform: none;
+  }
 }
 
 .nova-profile-card {
@@ -465,14 +478,14 @@ html[data-fullscreen] {
   .nova-section-label {
     display: none;
   }
+  .nova-section-icon {
+    display: block;
+  }
   .nova-source-select {
     width: 128px;
   }
   .nova-home-frame {
     min-height: 540px;
-  }
-  .nova-home-frame::after {
-    inset: 88px 12px 12px;
   }
   .nova-page-heading {
     align-items: flex-start;
@@ -529,9 +542,6 @@ html[data-fullscreen] {
   }
   .nova-home-frame {
     min-height: 580px;
-  }
-  .nova-home-frame::after {
-    top: 128px;
   }
   .nova-guide-categories {
     width: 112px;

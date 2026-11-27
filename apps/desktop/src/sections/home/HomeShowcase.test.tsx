@@ -107,7 +107,7 @@ describe("Home showcase", () => {
     ).toHaveLength(5);
   });
   it("rotates, pauses on hover and focus, and leaves manual selection paused", () => {
-    render(<HomeShowcase slides={slides} alsoInProgress={[]} />);
+    render(<HomeShowcase slides={slides} />);
     advance();
     expect(screen.getByRole("button", { name: "Show Series 3" })).toHaveAttribute(
       "aria-pressed",
@@ -138,7 +138,7 @@ describe("Home showcase", () => {
   it("does no rotation behind overlays, inactive screens or offscreen", () => {
     const view = render(
       <ScreenActiveContext.Provider value={false}>
-        <HomeShowcase slides={slides} alsoInProgress={[]} />
+        <HomeShowcase slides={slides} />
       </ScreenActiveContext.Provider>
     );
     advance();
@@ -149,7 +149,7 @@ describe("Home showcase", () => {
     state.overlay = true;
     view.rerender(
       <ScreenActiveContext.Provider value={true}>
-        <HomeShowcase slides={slides} alsoInProgress={[]} />
+        <HomeShowcase slides={slides} />
       </ScreenActiveContext.Provider>
     );
     advance();
@@ -174,7 +174,7 @@ describe("Home showcase", () => {
   });
   it("respects reduced motion while retaining manual navigation", () => {
     state.reduced = true;
-    render(<HomeShowcase slides={slides} alsoInProgress={[]} />);
+    render(<HomeShowcase slides={slides} />);
     advance();
     expect(screen.queryByRole("button", { name: /showcase rotation/ })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Next showcase title" }));
@@ -184,7 +184,7 @@ describe("Home showcase", () => {
     );
   });
   it("suspends the timer while the document is hidden", () => {
-    render(<HomeShowcase slides={slides} alsoInProgress={[]} />);
+    render(<HomeShowcase slides={slides} />);
     const hidden = Object.getOwnPropertyDescriptor(document, "hidden");
     Object.defineProperty(document, "hidden", { configurable: true, value: true });
     fireEvent(document, new Event("visibilitychange"));

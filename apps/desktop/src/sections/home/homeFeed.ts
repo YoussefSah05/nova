@@ -9,7 +9,7 @@ import { continueEpisodeLabel } from "@/features/browse/continueWatching";
 export interface HomeFeed {
   /// The most recently watched movie or episode: the hero.
   hero: ContinueWatchingItem | null;
-  /// Other movies and episodes in progress, newest first.
+  /// Other movies and episodes in progress, newest first: the Continue row.
   alsoInProgress: ContinueWatchingItem[];
   /// Episodes to continue or start next.
   upNext: ContinueWatchingItem[];
@@ -18,6 +18,9 @@ export interface HomeFeed {
   /// A movie watched recently, to seed "Because you watched".
   seedMovie: ContinueWatchingItem | null;
 }
+
+/// How many titles the Continue row holds.
+export const CONTINUE_ROW_SIZE = 12;
 
 const byNewest = (a: ContinueWatchingItem, b: ContinueWatchingItem) => b.watchedAt - a.watchedAt;
 
@@ -29,14 +32,14 @@ export function homeFeed(
   const watching = [...movies, ...series].sort(byNewest);
   const hero = watching[0] ?? null;
   // Each item shows once: the hero, then episodes under Up next, then the
-  // rest beside the hero.
+  // rest in the Continue row under the hero.
   const upNext = [...series]
     .sort(byNewest)
     .filter((e) => e !== hero)
     .slice(0, 2);
   return {
     hero,
-    alsoInProgress: watching.filter((i) => i !== hero && !upNext.includes(i)).slice(0, 3),
+    alsoInProgress: watching.filter((i) => i !== hero && !upNext.includes(i)).slice(0, CONTINUE_ROW_SIZE),
     upNext,
     recentChannels: [...live].sort(byNewest),
     seedMovie: [...movies].sort(byNewest).find((m) => m.entityId) ?? null,

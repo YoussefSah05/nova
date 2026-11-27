@@ -13,6 +13,7 @@ import { OnAirNow } from "./OnAirNow";
 import { HomeShowcase } from "./HomeShowcase";
 import { showcaseSlides } from "./showcase";
 import { UpNextAndNew } from "./UpNextAndNew";
+import { ContinueRow } from "./ContinueRow";
 import { Button } from "@/components/ui/button";
 
 export function HomeSection() {
@@ -44,7 +45,7 @@ function HomeFeedView({ sourceId }: { sourceId: number }) {
   );
 
   return (
-    <div className="flex flex-col gap-14 pb-20">
+    <div className="flex flex-col gap-16 pb-24">
       {loading ? (
         <div
           role="status"
@@ -52,12 +53,9 @@ function HomeFeedView({ sourceId }: { sourceId: number }) {
           className="nova-shimmer mx-[var(--page-gutter)] mt-28 h-[440px] rounded-xl bg-card"
         />
       ) : (
-        <HomeShowcase
-          key={`${profile.id}:${sourceId}`}
-          slides={slides}
-          alsoInProgress={feed.alsoInProgress}
-        />
+        <HomeShowcase key={`${profile.id}:${sourceId}`} slides={slides} />
       )}
+      <ContinueRow items={feed.alsoInProgress} />
       {failed.length > 0 && (
         <div
           role="alert"

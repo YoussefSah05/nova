@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Pause, Play } from "lucide-react";
-import type { ContinueWatchingItem } from "@/types";
+import { Artwork } from "@/components/Artwork";
 import { Button } from "@/components/ui/button";
+import { PosterFallback } from "@/features/browse/PosterFallback";
+import { tmdbSized } from "@/lib/artwork";
 import { useShell } from "@/app/shell";
 import { useScreenActive } from "@/lib/screenActive";
 import { useReducedMotion } from "@/lib/motion";
@@ -13,10 +15,8 @@ export const SHOWCASE_INTERVAL = 9000;
 
 export function HomeShowcase({
   slides,
-  alsoInProgress,
 }: {
   slides: ShowcaseSlide[];
-  alsoInProgress: ContinueWatchingItem[];
 }) {
   const active = useScreenActive();
   const { overlayOpen } = useShell();
@@ -43,6 +43,13 @@ export function HomeShowcase({
     !paused &&
     !hovered &&
     !focused;
+
+  // Each time rotation (re)starts, the timer starts a full interval: the
+  // strip's fill restarts with it.
+  const [run, setRun] = useState(0);
+  useEffect(() => {
+    if (rotating) setRun((n) => n + 1);
+  }, [rotating, index]);
 
   useEffect(() => {
     const changed = () => setDocumentVisible(!document.hidden);
@@ -96,43 +103,30 @@ export function HomeShowcase({
         <ResumeHero
           item={slide?.kind === "resume" ? slide.item : null}
           spotlight={slide?.kind === "title" ? slide.item : null}
-          alsoInProgress={alsoInProgress}
         />
       </div>
       {slides.length > 1 && (
         <div
-          className="absolute bottom-6 left-6 right-6 flex items-center justify-between gap-4 md:left-[var(--page-gutter)] md:right-14"
+          className="absolute inset-x-0 bottom-0 z-10 flex items-end justify-between gap-6 px-[var(--page-gutter)] pb-8"
           aria-label="Showcase controls"
         >
-          <div className="flex items-center gap-1">
+          <div className="flex min-w-0 items-end gap-2.5 overflow-x-auto pb-1 [scrollbar-width:none]">
             {slides.map((item, i) => (
-              <button
+              <StripThumb
                 key={item.key}
-                type="button"
-                aria-label={`Show ${item.title}`}
-                aria-pressed={index === i}
-                onClick={() => select(i)}
-                className="flex h-8 w-8 items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <span
-                  className={cn(
-                    "h-1 w-6 rounded-full transition-[opacity,transform] duration-200",
-                    index === i
-                      ? "scale-x-100 bg-primary opacity-100"
-                      : "scale-x-50 bg-white opacity-40"
-                  )}
-                />
-              </button>
+                slide={item}
+                selected={index === i}
+                running={rotating && index === i}
+                run={run}
+                onSelect={() => select(i)}
+              />
             ))}
-            <span className="ml-3 text-xs tabular-nums text-white/60">
-              {index + 1} / {slides.length}
-            </span>
           </div>
-          <div className="flex gap-1">
+          <div className="flex shrink-0 gap-2">
             {!reduce && (
               <Button
-                variant="ghost"
-                size="iconSm"
+                variant="glass"
+                size="icon"
                 aria-label={paused ? "Start showcase rotation" : "Pause showcase rotation"}
                 onClick={() => setPaused((value) => !value)}
               >
@@ -140,16 +134,16 @@ export function HomeShowcase({
               </Button>
             )}
             <Button
-              variant="ghost"
-              size="iconSm"
+              variant="glass"
+              size="icon"
               aria-label="Previous showcase title"
               onClick={() => select(index - 1)}
             >
               <ChevronLeft />
             </Button>
             <Button
-              variant="ghost"
-              size="iconSm"
+              variant="glass"
+              size="icon"
               aria-label="Next showcase title"
               onClick={() => select(index + 1)}
             >
@@ -159,5 +153,69 @@ export function HomeShowcase({
         </div>
       )}
     </div>
+  );
+}
+
+/// One slide in the preview strip: its artwork, its name, and — on the slide
+/// showing — an amber line that fills over the rotation interval and stops
+/// whenever rotation stops.
+function StripThumb({
+  slide,
+  selected,
+  running,
+  run,
+  onSelect,
+}: {
+  slide: ShowcaseSlide;
+  selected: boolean;
+  running: boolean;
+  run: number;
+  onSelect: () => void;
+}) {
+  const src =
+    slide.kind === "resume"
+      ? slide.item.posterUrl
+      : (slide.item.movie?.backdropUrl ?? slide.item.series?.backdropUrl ?? slide.item.posterUrl);
+  return (
+    <button
+      type="button"
+      aria-label={`Show ${slide.title}`}
+      aria-pressed={selected}
+      onClick={onSelect}
+      className={cn(
+        "group/thumb relative flex w-[148px] shrink-0 flex-col gap-2 rounded-[12px] text-left transition-[opacity,transform] duration-300 ease-[var(--ease-enter)] focus-visible:outline-none",
+        selected ? "opacity-100" : "opacity-55 hover:opacity-90 focus-visible:opacity-100"
+      )}
+    >
+      <span
+        className={cn(
+          "relative block aspect-video w-full overflow-hidden rounded-[10px] bg-white/[0.06] shadow-[inset_0_0_0_1px_rgba(255,255,255,0.1),0_8px_20px_rgba(0,0,0,0.45)] transition-transform duration-300 group-hover/thumb:-translate-y-0.5 motion-reduce:transform-none",
+          "group-focus-visible/thumb:ring-2 group-focus-visible/thumb:ring-ring group-focus-visible/thumb:ring-offset-2 group-focus-visible/thumb:ring-offset-black",
+          selected && "shadow-[inset_0_0_0_1.5px_rgba(255,255,255,0.7),0_10px_24px_rgba(0,0,0,0.5)]"
+        )}
+      >
+        <Artwork
+          src={tmdbSized(src, "w300")}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          className="h-full w-full object-cover"
+          fallback={<PosterFallback title={slide.title} bare />}
+        />
+      </span>
+      <span className="truncate text-[12px] font-semibold text-white/90">{slide.title}</span>
+      <span aria-hidden className="h-[3px] w-full overflow-hidden rounded-full bg-white/[0.16]">
+        {selected && (
+          <span
+            key={`${slide.key}-${run}`}
+            className="nova-strip-fill block h-full rounded-full bg-primary"
+            style={{
+              animationDuration: `${SHOWCASE_INTERVAL}ms`,
+              animationPlayState: running ? "running" : "paused",
+            }}
+          />
+        )}
+      </span>
+    </button>
   );
 }
