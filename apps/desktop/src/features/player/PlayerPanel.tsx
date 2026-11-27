@@ -175,12 +175,13 @@ export function PlayerPanel({
         aria-label={label}
         aria-haspopup="dialog"
         aria-expanded={open}
+        data-active={open || active}
         aria-keyshortcuts={shortcut}
         title={shortcut ? `${label} (${shortcut})` : label}
         onClick={() => (open ? close(false) : onOpenChange(true))}
         className={cn(
-          "flex h-9 w-9 items-center justify-center rounded-full text-white/85",
-          "transition-all hover:bg-white/15 hover:text-white hover:scale-105 active:scale-95",
+          "nova-player-control flex h-10 w-10 items-center justify-center rounded-xl text-white/85",
+          "transition-[color,background-color,transform] hover:bg-white/15 hover:text-white active:scale-95 motion-reduce:transform-none",
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
           (open || active) && "bg-white/15 text-white"
         )}
@@ -195,7 +196,7 @@ export function PlayerPanel({
           data-player-panel=""
           onKeyDown={onPanelKey}
           className={cn(
-            "nova-glass nova-rise-enter absolute bottom-12 right-0 z-30 flex w-80 flex-col rounded-xl",
+            "nova-glass nova-rise-enter absolute bottom-14 right-0 z-30 flex w-80 max-w-[calc(100vw-32px)] flex-col rounded-xl",
             "max-h-[min(70vh,460px)] text-sm text-white"
           )}
         >
@@ -248,7 +249,9 @@ export function PlayerPanel({
                         {row.value}
                       </span>
                     )}
-                    {row.page && <ChevronRight className="h-4 w-4 shrink-0 text-white/45" />}
+                    {row.page && (
+                      <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+                    )}
                   </button>
                 ))}
           </div>
@@ -301,14 +304,14 @@ export function PanelOptions({
             className={cn(
               "flex w-full items-center gap-3 px-3 py-2 text-left transition-colors",
               "hover:bg-white/10 focus-visible:bg-white/10 focus-visible:outline-none disabled:opacity-40",
-              opt.checked && "text-white"
+              opt.checked && "bg-primary/10 text-primary"
             )}
           >
             <span
               aria-hidden
               className={cn(
                 "h-1.5 w-1.5 shrink-0 rounded-full",
-                opt.checked ? "bg-[var(--color-accent)]" : "bg-transparent"
+                opt.checked ? "bg-primary" : "bg-transparent"
               )}
             />
             <span className="flex min-w-0 flex-1 flex-col">

@@ -9,6 +9,7 @@
 
 import { memo, useRef } from "react";
 import { NovaMark } from "@/components/NovaLogo";
+import { avatarInk } from "@/features/profile/launch";
 import {
   ChevronLeftIcon,
   LogOutIcon,
@@ -16,6 +17,11 @@ import {
   RotateCwIcon,
   SearchIcon,
   SettingsIcon,
+  House,
+  Library,
+  Film,
+  Clapperboard,
+  Radio,
 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
@@ -34,6 +40,14 @@ import { useShell } from "./shell";
 
 export const TOP_BAR_HEIGHT = 72;
 
+const SECTION_ICONS = {
+  home: House,
+  library: Library,
+  movies: Film,
+  series: Clapperboard,
+  live: Radio,
+};
+
 export const TopBar = memo(function TopBar({ glass }: { glass: boolean }) {
   const nav = useNav();
   const session = useSession();
@@ -45,13 +59,13 @@ export const TopBar = memo(function TopBar({ glass }: { glass: boolean }) {
   return (
     <header
       data-tauri-drag-region="deep"
-      className="fixed inset-x-0 top-0 z-40 flex h-[72px] items-center gap-3 pl-[88px] pr-6 xl:gap-6"
+      className="nova-topbar fixed inset-x-0 top-0 z-40 flex h-[72px] items-center"
     >
       <div
         aria-hidden
         className={cn(
           "pointer-events-none absolute inset-0 border-b border-white/[0.08] bg-gradient-to-b from-[#0c0c10]/[0.98] to-[#0c0c10]/[0.94] shadow-[0_4px_16px_rgba(0,0,0,0.18)] transition-opacity duration-200",
-          glass ? "opacity-100" : "opacity-0"
+          glass ? "opacity-100" : "opacity-80"
         )}
       />
       <div
@@ -69,7 +83,10 @@ export const TopBar = memo(function TopBar({ glass }: { glass: boolean }) {
           aria-label="Nova home"
           className="flex items-center gap-2.5 rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <NovaMark size={34} />
+          <NovaMark size={30} />
+          <span className="nova-brand-name font-display text-xl font-medium tracking-[-0.04em]">
+            nova<span className="text-primary">.</span>
+          </span>
         </button>
         {nav.canGoBack && (
           <button
@@ -100,7 +117,7 @@ export const TopBar = memo(function TopBar({ glass }: { glass: boolean }) {
         type="button"
         onClick={() => shell.setPaletteOpen(true)}
         aria-label="Search, or tell Nova what you want"
-        className="relative flex h-[38px] w-[320px] min-w-0 items-center gap-2.5 rounded-xl border border-white/[0.12] bg-white/[0.05] pl-3.5 pr-2 text-sm text-white/60 transition-colors hover:border-white/20 hover:bg-white/[0.08] focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="nova-search-trigger relative flex h-10 min-w-0 shrink-0 items-center gap-2.5 rounded-lg border border-white/[0.12] bg-white/[0.03] pl-3.5 pr-2 text-sm text-text-secondary transition-colors hover:border-white/20 hover:bg-white/[0.08] focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <SearchIcon className="h-4 w-4 shrink-0" strokeWidth={1.5} aria-hidden />
         <span className="min-w-0 flex-1 truncate text-left">Search titles, channels…</span>
@@ -121,7 +138,7 @@ export const TopBar = memo(function TopBar({ glass }: { glass: boolean }) {
           }))}
           onChange={(v) => session.setActiveSourceId(Number(v))}
           ariaLabel="Playlist"
-          className="relative h-[38px] w-40 shrink-0 rounded-xl border-white/10 bg-white/[0.04] [&>span]:truncate"
+          className="nova-source-select relative h-10 w-36 shrink-0 rounded-lg border-white/10 bg-white/[0.04] [&>span]:truncate"
         />
       )}
 
@@ -134,7 +151,10 @@ export const TopBar = memo(function TopBar({ glass }: { glass: boolean }) {
           >
             <span
               className="flex h-[30px] w-[30px] items-center justify-center rounded-full text-xs font-medium text-white shadow-[inset_0_0_0_1px_rgba(255,255,255,.14)]"
-              style={{ background: session.profile.avatarColor }}
+              style={{
+                background: session.profile.avatarColor,
+                color: avatarInk(session.profile.avatarColor),
+              }}
             >
               {session.profile.name.slice(0, 1).toUpperCase()}
             </span>
@@ -191,23 +211,26 @@ const SectionButton = memo(function SectionButton({
   active: boolean;
   onSelect: (id: SectionId) => void;
 }) {
+  const Icon = SECTION_ICONS[id];
   return (
     <button
       type="button"
       onClick={() => onSelect(id)}
       aria-current={active ? "page" : undefined}
+      aria-label={SECTION_LABELS[id]}
+      title={SECTION_LABELS[id]}
       className={cn(
-        "relative flex h-9 items-center rounded-[10px] px-3.5 text-sm font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        "nova-section-link relative flex h-10 items-center gap-2 rounded-lg px-3 text-sm font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-ring",
         active ? "text-white" : "text-white/60 hover:bg-white/[0.06] hover:text-white"
       )}
     >
-      {SECTION_LABELS[id]}
-      {active && (
-        <span
-          aria-hidden
-          className="absolute bottom-[3px] left-1/2 h-0.5 w-4 -translate-x-1/2 rounded-full bg-primary"
-        />
-      )}
+      <Icon
+        size={16}
+        strokeWidth={1.5}
+        aria-hidden
+        className={active ? "text-primary" : undefined}
+      />
+      <span className="nova-section-label">{SECTION_LABELS[id]}</span>
     </button>
   );
 });

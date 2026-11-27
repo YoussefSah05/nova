@@ -13,6 +13,7 @@ import { OnAirNow } from "./OnAirNow";
 import { HomeShowcase } from "./HomeShowcase";
 import { showcaseSlides } from "./showcase";
 import { UpNextAndNew } from "./UpNextAndNew";
+import { Button } from "@/components/ui/button";
 
 export function HomeSection() {
   const { sources, sourcesLoaded, activeSourceId } = useSession();
@@ -23,12 +24,20 @@ export function HomeSection() {
 
 function HomeFeedView({ sourceId }: { sourceId: number }) {
   const { profile } = useSession();
-  const movies = useContinueWatching(profile.id, sourceId, "movies").data;
-  const series = useContinueWatching(profile.id, sourceId, "series").data;
-  const live = useContinueWatching(profile.id, sourceId, "live").data;
+  const movieQuery = useContinueWatching(profile.id, sourceId, "movies");
+  const seriesQuery = useContinueWatching(profile.id, sourceId, "series");
+  const liveQuery = useContinueWatching(profile.id, sourceId, "live");
+  const movies = movieQuery.data;
+  const series = seriesQuery.data;
+  const live = liveQuery.data;
   const feed = homeFeed(movies, series, live);
-  const recent = useRail("movies", profile.id, sourceId, RECENTLY_ADDED_RAIL, true).data;
-  const recentSeries = useRail("series", profile.id, sourceId, RECENTLY_ADDED_RAIL, true).data;
+  const recentQuery = useRail("movies", profile.id, sourceId, RECENTLY_ADDED_RAIL, true);
+  const recentSeriesQuery = useRail("series", profile.id, sourceId, RECENTLY_ADDED_RAIL, true);
+  const recent = recentQuery.data;
+  const recentSeries = recentSeriesQuery.data;
+  const queries = [movieQuery, seriesQuery, liveQuery, recentQuery, recentSeriesQuery];
+  const loading = queries.every((query) => query.isPending);
+  const failed = queries.filter((query) => query.isError);
   const slides = useMemo(
     () => showcaseSlides(feed.hero, recent ?? [], recentSeries ?? []),
     [feed.hero, recent, recentSeries]
@@ -36,11 +45,34 @@ function HomeFeedView({ sourceId }: { sourceId: number }) {
 
   return (
     <div className="flex flex-col gap-14 pb-20">
-      <HomeShowcase
-        key={`${profile.id}:${sourceId}`}
-        slides={slides}
-        alsoInProgress={feed.alsoInProgress}
-      />
+      {loading ? (
+        <div
+          role="status"
+          aria-label="Loading your programme"
+          className="nova-shimmer mx-[var(--page-gutter)] mt-28 h-[440px] rounded-xl bg-card"
+        />
+      ) : (
+        <HomeShowcase
+          key={`${profile.id}:${sourceId}`}
+          slides={slides}
+          alsoInProgress={feed.alsoInProgress}
+        />
+      )}
+      {failed.length > 0 && (
+        <div
+          role="alert"
+          className="mx-[var(--page-gutter)] flex flex-wrap items-center justify-between gap-4 rounded-xl border border-border bg-card p-5 text-sm text-text-secondary"
+        >
+          <p>Some of your programme couldn’t be loaded.</p>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => failed.forEach((query) => void query.refetch())}
+          >
+            Try again
+          </Button>
+        </div>
+      )}
       <OnAirNow recent={feed.recentChannels} />
       <UpNextAndNew upNext={feed.upNext} />
       <TrendingRanked />

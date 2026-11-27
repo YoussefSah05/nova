@@ -5,7 +5,8 @@
 //! backend already ranks. Selecting a result routes through the same `activate`
 //! flow as a poster click. Mounted globally in `Home`.
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import * as Dialog from "@radix-ui/react-dialog";
 import { invoke } from "@tauri-apps/api/core";
 import {
   Command,
@@ -18,7 +19,6 @@ import {
 } from "cmdk";
 import {
   Clapperboard,
-  Loader2,
   MonitorPlay,
   Plus,
   RotateCw,
@@ -28,7 +28,6 @@ import {
   Users,
 } from "lucide-react";
 import type { CanonicalMediaSummary, ChannelGroup, SeriesSummary } from "@/types";
-import { motion, AnimatePresence, useReducedMotion } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import {
   channelGroupToItem,
@@ -67,14 +66,19 @@ const PER_TYPE = 6;
 
 export function CommandPalette(props: CommandPaletteProps) {
   const { open, onOpenChange, profileId, sourceId, onActivate } = props;
-  const reduce = useReducedMotion();
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<Results>(EMPTY);
   const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const returnFocus = useRef<HTMLElement | null>(null);
+  const handoff = useRef(false);
 
   // Reset the query each time the palette opens.
   useEffect(() => {
     if (open) {
+      handoff.current = false;
+      setFailed(false);
       setQuery("");
       setResults(EMPTY);
     }
@@ -89,19 +93,29 @@ export function CommandPalette(props: CommandPaletteProps) {
       return;
     }
     setLoading(true);
+    setFailed(false);
+    setResults(EMPTY);
     let cancelled = false;
     const handle = window.setTimeout(async () => {
       const base = { profileId, sourceId, query: q, limit: PER_TYPE };
-      const [live, movies, series] = await Promise.all([
-        invoke<ChannelGroup[]>("semantic_search_channels", base).catch(() => []),
-        invoke<CanonicalMediaSummary[]>("search_movies", base).catch(() => []),
-        invoke<SeriesSummary[]>("semantic_search_series", base).catch(() => []),
+      const reads = await Promise.allSettled([
+        invoke<ChannelGroup[]>("semantic_search_channels", base),
+        invoke<CanonicalMediaSummary[]>("search_movies", base),
+        invoke<SeriesSummary[]>("semantic_search_series", base),
       ]);
       if (cancelled) return;
+      const [live, movies, series] = reads;
+      setFailed(reads.some((read) => read.status === "rejected"));
       setResults({
-        live: live.slice(0, PER_TYPE).map((g) => ({ ...channelGroupToItem(g), searchQuery: q })),
-        movies: movies.slice(0, PER_TYPE).map(movieToItem),
-        series: series.slice(0, PER_TYPE).map(seriesToItem),
+        live: (live.status === "fulfilled" ? live.value : [])
+          .slice(0, PER_TYPE)
+          .map((g) => ({ ...channelGroupToItem(g), searchQuery: q })),
+        movies: (movies.status === "fulfilled" ? movies.value : [])
+          .slice(0, PER_TYPE)
+          .map(movieToItem),
+        series: (series.status === "fulfilled" ? series.value : [])
+          .slice(0, PER_TYPE)
+          .map(seriesToItem),
       });
       setLoading(false);
     }, 220);
@@ -109,105 +123,137 @@ export function CommandPalette(props: CommandPaletteProps) {
       cancelled = true;
       window.clearTimeout(handle);
     };
-  }, [open, query, profileId, sourceId]);
+  }, [open, query, profileId, sourceId, attempt]);
 
   const actions = useMemo(() => buildActions(props), [props]);
   const q = query.trim().toLowerCase();
   const shownActions = q ? actions.filter((a) => a.keywords.some((k) => k.includes(q))) : actions;
 
   const choose = (item: BrowseItem) => {
+    handoff.current = true;
     onOpenChange(false);
     onActivate(item);
   };
 
   return (
-    <AnimatePresence>
-      {open && (
-        <motion.div
-          className="fixed inset-0 z-[80] flex items-start justify-center p-4 pt-[12vh]"
-          initial={reduce ? false : { opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={reduce ? undefined : { opacity: 0 }}
-          transition={{ duration: 0.12 }}
+    <Dialog.Root open={open} onOpenChange={onOpenChange}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="nova-fade-in fixed inset-0 z-[80] bg-background/80 backdrop-blur-sm" />
+        <Dialog.Content
+          onOpenAutoFocus={() => {
+            returnFocus.current =
+              document.activeElement instanceof HTMLElement ? document.activeElement : null;
+          }}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            if (!handoff.current && returnFocus.current?.isConnected) returnFocus.current.focus();
+          }}
+          className="nova-glass nova-fade-in fixed left-1/2 top-[12vh] z-[80] w-[calc(100vw-32px)] max-w-xl -translate-x-1/2 overflow-hidden rounded-2xl outline-none"
         >
-          <button
-            type="button"
-            aria-label="Close command palette"
-            className="absolute inset-0 cursor-default bg-black/60 backdrop-blur-sm"
-            onClick={() => onOpenChange(false)}
-          />
-          <motion.div
-            initial={reduce ? false : { opacity: 0, scale: 0.97, y: -8 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={reduce ? undefined : { opacity: 0, scale: 0.98, y: -8 }}
-            transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
-            className="nova-glass relative z-10 w-full max-w-xl overflow-hidden rounded-2xl"
+          <Dialog.Title className="sr-only">Search Nova</Dialog.Title>
+          <Dialog.Description className="sr-only">
+            Search your playlist or choose an application command.
+          </Dialog.Description>
+          <Command
+            label="Search and commands"
+            shouldFilter={false}
+            loop
+            onKeyDown={(e) => {
+              if (e.key === "Escape") onOpenChange(false);
+            }}
           >
-            <Command
-              shouldFilter={false}
-              loop
-              onKeyDown={(e) => {
-                if (e.key === "Escape") onOpenChange(false);
-              }}
-            >
-              <div className="flex items-center gap-2 border-b border-white/10 px-4">
-                {loading ? (
-                  <Loader2 className="h-4 w-4 shrink-0 animate-spin text-muted-foreground" />
-                ) : (
-                  <SearchGlyph />
-                )}
-                <CommandInput
-                  autoFocus
-                  value={query}
-                  onValueChange={setQuery}
-                  placeholder="Search content or jump to…"
-                  className="h-12 w-full bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground"
-                />
+            <div className="flex items-center gap-2 border-b border-white/10 px-4">
+              <SearchGlyph />
+              <CommandInput
+                value={query}
+                onValueChange={setQuery}
+                placeholder="Search content or jump to…"
+                className="h-16 w-full bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground"
+              />
+              <Dialog.Close
+                aria-label="Close command palette"
+                className="rounded-md border border-border px-2 py-1 text-xs text-text-secondary transition-colors hover:bg-white/10"
+              >
+                Esc
+              </Dialog.Close>
+            </div>
+            {loading && (
+              <div
+                role="status"
+                className="flex items-center gap-3 border-b border-border px-4 py-3 text-xs text-text-secondary"
+              >
+                <span aria-hidden className="nova-shimmer h-1 w-12 rounded bg-primary/30" />
+                Searching your playlist…
               </div>
-              <CommandList className="max-h-[min(60vh,420px)] overflow-y-auto p-2">
-                <CommandEmpty className="px-3 py-8 text-center text-sm text-muted-foreground">
-                  {q.length < 2 ? "Type to search your catalog." : "No matches."}
-                </CommandEmpty>
+            )}
+            {failed && (
+              <div
+                role="alert"
+                className="flex items-center justify-between gap-3 border-b border-border px-4 py-3 text-xs text-text-secondary"
+              >
+                <span>Some results couldn’t be loaded.</span>
+                <button
+                  type="button"
+                  onClick={() => setAttempt((value) => value + 1)}
+                  className="rounded-md px-2 py-1 text-primary hover:bg-white/10"
+                >
+                  Retry
+                </button>
+              </div>
+            )}
+            <CommandList className="max-h-[min(60vh,420px)] overflow-y-auto p-2">
+              <CommandEmpty className="px-3 py-8 text-center text-sm text-muted-foreground">
+                {loading
+                  ? "Searching…"
+                  : q.length < 2
+                    ? "Type to search your catalog."
+                    : failed
+                      ? "Search is temporarily unavailable."
+                      : "No matches."}
+              </CommandEmpty>
 
-                {props.onSearchAll && query.trim().length > 0 && (
-                  <Group heading="Search">
+              {props.onSearchAll && query.trim().length > 0 && (
+                <Group heading="Search">
+                  <Row
+                    value="search-everything"
+                    onSelect={() => {
+                      handoff.current = true;
+                      props.onSearchAll?.(query.trim());
+                    }}
+                  >
+                    <SearchIcon className="h-4 w-4 text-muted-foreground" />
+                    <span>Search everything for “{query.trim()}”</span>
+                  </Row>
+                </Group>
+              )}
+
+              {shownActions.length > 0 && (
+                <Group heading="Actions">
+                  {shownActions.map((a) => (
                     <Row
-                      value="search-everything"
-                      onSelect={() => props.onSearchAll?.(query.trim())}
+                      key={a.id}
+                      value={a.id}
+                      onSelect={() => {
+                        handoff.current = true;
+                        onOpenChange(false);
+                        a.run();
+                      }}
                     >
-                      <SearchIcon className="h-4 w-4 text-muted-foreground" />
-                      <span>Search everything for “{query.trim()}”</span>
+                      <a.icon className="h-4 w-4 text-muted-foreground" />
+                      <span>{a.label}</span>
                     </Row>
-                  </Group>
-                )}
+                  ))}
+                </Group>
+              )}
 
-                {shownActions.length > 0 && (
-                  <Group heading="Actions">
-                    {shownActions.map((a) => (
-                      <Row
-                        key={a.id}
-                        value={a.id}
-                        onSelect={() => {
-                          onOpenChange(false);
-                          a.run();
-                        }}
-                      >
-                        <a.icon className="h-4 w-4 text-muted-foreground" />
-                        <span>{a.label}</span>
-                      </Row>
-                    ))}
-                  </Group>
-                )}
-
-                <ResultGroup heading="Live" items={results.live} onChoose={choose} />
-                <ResultGroup heading="Movies" items={results.movies} onChoose={choose} />
-                <ResultGroup heading="Series" items={results.series} onChoose={choose} />
-              </CommandList>
-            </Command>
-          </motion.div>
-        </motion.div>
-      )}
-    </AnimatePresence>
+              <ResultGroup heading="Live" items={results.live} onChoose={choose} />
+              <ResultGroup heading="Movies" items={results.movies} onChoose={choose} />
+              <ResultGroup heading="Series" items={results.series} onChoose={choose} />
+            </CommandList>
+          </Command>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }
 

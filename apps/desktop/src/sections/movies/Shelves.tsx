@@ -62,7 +62,7 @@ export const CollectionsShelf = memo(function CollectionsShelf({
   if (collections.length === 0) return null;
   return (
     <Shelf id="movies-collections" title="Collections" note="Sagas and film cycles you own">
-      <ul className="grid grid-cols-5 gap-6">
+      <ul className="grid grid-cols-2 gap-6 md:grid-cols-3 xl:grid-cols-5">
         {collections.slice(0, 10).map((c) => (
           <li key={c.id}>
             <button
@@ -72,13 +72,14 @@ export const CollectionsShelf = memo(function CollectionsShelf({
               aria-label={`${c.name}, ${c.count} films`}
               className="group flex w-full flex-col items-center gap-3.5 rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              <span className="relative block h-[230px] w-full">
+              <span className="relative block h-[230px] w-full [perspective:900px]">
                 {[0, 1, 2].map((i) => {
                   const src = c.posterUrls[i === 1 ? 0 : i === 0 ? 1 : 2] ?? c.posterUrls[0];
                   const front = i === 1;
                   return (
                     <span
                       key={i}
+                      data-spatial
                       aria-hidden
                       className={cn(
                         "absolute left-1/2 overflow-hidden rounded-lg bg-[#1a1a1e] transition-transform duration-[400ms] ease-[cubic-bezier(0.16,1,0.3,1)]",
@@ -86,9 +87,9 @@ export const CollectionsShelf = memo(function CollectionsShelf({
                           ? "top-2.5 z-10 -ml-[63px] h-[189px] w-[126px] shadow-[0_12px_30px_rgba(0,0,0,0.5),inset_0_0_0_1px_rgba(255,255,255,0.1)]"
                           : "top-[18px] -ml-[59px] h-[177px] w-[118px] shadow-[0_8px_24px_rgba(0,0,0,0.45)]",
                         i === 0 &&
-                          "-translate-x-2 -rotate-[4deg] group-hover:-translate-x-3.5 group-hover:-rotate-[7deg]",
+                          "-translate-x-2 -rotate-[4deg] group-hover:[transform:translateX(-20px)_rotateY(-18deg)_rotateZ(-7deg)] group-focus-visible:[transform:translateX(-20px)_rotateY(-18deg)_rotateZ(-7deg)]",
                         i === 2 &&
-                          "translate-x-2 rotate-[4deg] group-hover:translate-x-3.5 group-hover:rotate-[7deg]"
+                          "translate-x-2 rotate-[4deg] group-hover:[transform:translateX(20px)_rotateY(18deg)_rotateZ(7deg)] group-focus-visible:[transform:translateX(20px)_rotateY(18deg)_rotateZ(7deg)]"
                       )}
                     >
                       <Artwork
@@ -130,7 +131,7 @@ export const DecadesShelf = memo(function DecadesShelf({
   if (decades === undefined && loading)
     return (
       <ShelfSkeleton id="movies-decades" title="By decade">
-        <div className="grid grid-cols-6 gap-4">
+        <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6">
           {Array.from({ length: 6 }, (_, i) => (
             <div key={i} className="nova-shimmer h-[150px] rounded-[14px] bg-[#111113]" />
           ))}
@@ -140,7 +141,7 @@ export const DecadesShelf = memo(function DecadesShelf({
   if (!decades || decades.length === 0) return null;
   return (
     <Shelf id="movies-decades" title="By decade" note="Choose one to see its films">
-      <ul className="grid grid-cols-6 gap-4">
+      <ul className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6">
         {decades.slice(0, 6).map((d) => {
           const on = active === d.decade;
           return (
@@ -153,7 +154,7 @@ export const DecadesShelf = memo(function DecadesShelf({
                 className={cn(
                   "flex h-[150px] w-full flex-col gap-1 rounded-[14px] bg-[#111113] p-4 text-left transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                   on
-                    ? "border border-primary/60 shadow-[0_0_0_1px_rgba(224,163,62,0.35),0_6px_24px_rgba(224,163,62,0.18)]"
+                    ? "border border-primary/60 bg-primary/10"
                     : "border border-white/[0.06] hover:border-white/20 hover:bg-[#16161a]"
                 )}
               >

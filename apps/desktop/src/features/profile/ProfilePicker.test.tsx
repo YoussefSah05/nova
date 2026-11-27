@@ -101,7 +101,7 @@ describe("ProfilePicker", () => {
     expect(screen.getByText("No playlists yet")).toBeInTheDocument();
   });
 
-  it("reports only real on-device intelligence and marks planned capability", async () => {
+  it("reports real on-device intelligence without advertising unfinished capabilities", async () => {
     mount();
     const strip = screen.getByRole("region", { name: "On-device intelligence" });
     const item = (label: string) => within(strip).getByText(label).closest("li")!;
@@ -110,7 +110,7 @@ describe("ProfilePicker", () => {
     );
     await waitFor(() => expect(item("Semantic search")).toHaveAttribute("data-state", "missing"));
     expect(item("Semantic search")).toHaveTextContent("Not installed");
-    expect(item("Ask Nova")).toHaveTextContent("Coming with intelligence");
+    expect(within(strip).queryByText("Ask Nova")).not.toBeInTheDocument();
   });
 
   it("offers a first-run welcome when there are no profiles", async () => {

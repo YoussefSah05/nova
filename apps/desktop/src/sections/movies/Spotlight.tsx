@@ -58,7 +58,7 @@ function SpotlightFrame({ item, eyebrow }: { item: BrowseItem; eyebrow: string }
   return (
     <section
       aria-label={`Spotlight: ${item.title}`}
-      className="relative h-[450px] overflow-hidden rounded-2xl bg-black"
+      className="relative h-[450px] overflow-hidden rounded-xl border border-border bg-surface"
     >
       {/* The picture sits between letterbox bars, as in a cinema. */}
       <div aria-hidden className="absolute inset-x-0 top-[44px] bottom-[44px] overflow-hidden">
@@ -74,8 +74,8 @@ function SpotlightFrame({ item, eyebrow }: { item: BrowseItem; eyebrow: string }
         )}
         <div className="absolute inset-0 bg-gradient-to-r from-black/[0.88] via-black/40 to-transparent" />
       </div>
-      <div className="absolute left-14 top-[88px] flex w-[560px] flex-col gap-3.5">
-        <p className="text-xs uppercase tracking-[0.16em] text-white/70">Spotlight · {eyebrow}</p>
+      <div className="absolute left-6 right-6 top-[88px] flex max-w-[560px] md:left-12 flex-col gap-3.5">
+        <p className="nova-eyebrow">Spotlight · {eyebrow}</p>
         <TitleLogo
           title={item.title}
           logoUrl={art?.logoUrl}

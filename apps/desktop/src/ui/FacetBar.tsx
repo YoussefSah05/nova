@@ -41,9 +41,9 @@ export const FacetBar = memo(function FacetBar({
     <div
       role="toolbar"
       aria-label="Filters"
-      className="sticky top-[84px] z-20 flex min-h-14 flex-wrap items-center gap-2 rounded-2xl border border-white/[0.08] bg-[#0e0e12]/95 px-2.5 py-2 shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
+      className="sticky top-[84px] z-20 flex min-h-14 flex-wrap items-center gap-2 rounded-xl border border-border bg-surface-raised px-3 py-3"
     >
-      <label className="flex h-9 w-64 items-center gap-2 rounded-[10px] border border-white/10 bg-white/[0.05] px-2.5 text-white/60 focus-within:border-white/25">
+      <label className="flex h-10 w-full sm:w-64 items-center gap-2 rounded-[10px] border border-white/10 bg-white/[0.05] px-2.5 text-white/60 focus-within:border-white/25">
         <SearchIcon className="h-4 w-4 shrink-0" strokeWidth={1.5} aria-hidden />
         <input
           type="search"
@@ -51,7 +51,7 @@ export const FacetBar = memo(function FacetBar({
           onChange={(e) => onChange("query", e.target.value)}
           placeholder={searchLabel}
           aria-label={searchLabel}
-          className="min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-white/45"
+          className="min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground"
         />
       </label>
       {menus
@@ -77,7 +77,7 @@ export const FacetBar = memo(function FacetBar({
           onClick={() => onChange(f.kind, "")}
           aria-label={`Clear ${FACET_LABELS[f.kind]} filter`}
           className={cn(
-            "flex h-[30px] max-w-[16rem] items-center gap-1.5 rounded-full border pl-3 pr-2 text-xs font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            "flex h-[30px] max-w-[16rem] items-center gap-1.5 rounded-lg border pl-3 pr-2 text-xs font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-ring",
             "border-primary/45 bg-primary/[0.12] text-[var(--color-brand-hover)] hover:bg-primary/20"
           )}
         >

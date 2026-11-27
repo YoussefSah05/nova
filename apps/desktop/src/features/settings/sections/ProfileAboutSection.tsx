@@ -144,7 +144,7 @@ export function ProfileAboutSection({
         />
       </SettingsCard>
 
-      <p className="text-xs text-white/40">
+      <p className="text-xs text-muted-foreground">
         This product uses the TMDB API but is not endorsed or certified by TMDB.
       </p>
     </div>

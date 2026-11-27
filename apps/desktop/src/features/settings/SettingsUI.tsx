@@ -31,7 +31,7 @@ export function SettingRow({
 
 export function SettingsCard({ title, children }: { title?: string; children: React.ReactNode }) {
   return (
-    <section className="nova-glass rounded-xl border border-border px-4">
+    <section className="nova-settings-card rounded-xl px-5">
       {title && (
         <h3 className="border-b border-border py-4 text-sm font-medium text-foreground">{title}</h3>
       )}
@@ -101,7 +101,7 @@ export function TextInput({
       placeholder={placeholder}
       aria-label={ariaLabel}
       onChange={(e) => onChange(e.target.value)}
-      className="w-full rounded-lg border border-input bg-white/[0.04] px-3 py-1.5 text-sm text-white placeholder:text-white/30 focus:outline-none focus:ring-2 focus:ring-ring"
+      className="w-full rounded-lg border border-input bg-white/[0.04] px-3 py-1.5 text-sm text-white placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
     />
   );
 }

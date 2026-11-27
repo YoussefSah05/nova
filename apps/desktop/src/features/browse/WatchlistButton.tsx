@@ -43,7 +43,7 @@ export function WatchlistButton({
         sizeClass,
         inWatchlist
           ? "border-indigo-400/40 bg-indigo-500/15 text-indigo-200 hover:bg-indigo-500/25"
-          : "border-white/10 bg-white/[0.03] text-white/40 hover:border-white/20 hover:text-white"
+          : "border-white/10 bg-white/[0.03] text-muted-foreground hover:border-white/20 hover:text-white"
       )}
     >
       <BookmarkIcon className={cn(iconClass, inWatchlist && "fill-current")} aria-hidden />

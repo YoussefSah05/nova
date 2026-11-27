@@ -23,6 +23,7 @@ import { usePlayback } from "@/app/playback";
 import { useSession } from "@/app/session";
 import { clockTime, continueMedia, greeting, progressPct, timeLeft } from "./homeFeed";
 import { useScreenActive } from "@/lib/screenActive";
+import { useNavActions } from "@/app/navigation/useNav";
 
 function useGreetingLine(name: string): string {
   useMinute();
@@ -77,7 +78,7 @@ function HeroBackdrop({ src }: { src: string | null | undefined }) {
   );
 }
 
-const FRAME = "relative h-[min(78vh,780px)] min-h-[560px] w-full overflow-hidden";
+const FRAME = "nova-home-frame w-full";
 
 function ResumeFrame({
   item,
@@ -106,7 +107,7 @@ function ResumeFrame({
   return (
     <section aria-label="Continue watching" className={FRAME}>
       <HeroBackdrop src={art?.backdropUrl ?? item.posterUrl} />
-      <div className="absolute bottom-[88px] left-6 right-6 flex max-w-[620px] flex-col gap-4 md:left-[88px] xl:max-w-[min(620px,calc(100%-560px))]">
+      <div className="absolute bottom-[88px] left-6 right-6 flex max-w-[620px] flex-col gap-4 md:left-[var(--page-gutter)] xl:max-w-[min(620px,calc(100%-560px))]">
         <p className="text-sm uppercase tracking-[0.14em] text-white/70">{line}</p>
         <TitleLogo
           title={item.title}
@@ -212,7 +213,7 @@ function SpotlightFrame({ item }: { item: BrowseItem }) {
   return (
     <section aria-label="Spotlight" className={FRAME}>
       <HeroBackdrop src={art?.backdropUrl ?? backdrop ?? item.posterUrl} />
-      <div className="absolute bottom-[88px] left-6 right-6 flex max-w-[620px] flex-col gap-4 md:left-[88px]">
+      <div className="absolute bottom-[88px] left-6 right-6 flex max-w-[620px] flex-col gap-4 md:left-[var(--page-gutter)]">
         <p className="text-sm uppercase tracking-[0.14em] text-white/70">
           {line} · New in your library
         </p>
@@ -252,11 +253,26 @@ function SpotlightFrame({ item }: { item: BrowseItem }) {
 
 function GreetingOnly() {
   const { profile } = useSession();
+  const { switchTo } = useNavActions();
   const line = useGreetingLine(profile.name);
   return (
-    <section aria-label="Welcome" className="px-[88px] pb-4 pt-[140px]">
-      <p className="text-sm uppercase tracking-[0.14em] text-white/70">{line}</p>
-      <h1 className="mt-3 font-display text-[36px] font-medium tracking-[-0.015em]">Tonight</h1>
+    <section
+      aria-label="Welcome"
+      className="relative border-b border-border px-[var(--page-gutter)] pb-12 pt-[140px]"
+    >
+      <p className="nova-eyebrow">{line}</p>
+      <h1 className="mt-4 max-w-lg font-display text-3xl font-medium">
+        What will you watch tonight?
+      </h1>
+      <p className="mt-4 max-w-md text-sm leading-relaxed text-text-secondary">
+        Explore your films, settle into a series, or see what’s on the air.
+      </p>
+      <div className="mt-6 flex flex-wrap gap-3">
+        <Button onClick={() => switchTo("movies")}>Explore films</Button>
+        <Button variant="secondary" onClick={() => switchTo("live")}>
+          Watch live TV
+        </Button>
+      </div>
     </section>
   );
 }

@@ -10,11 +10,11 @@ import { motion, pressable } from "@/lib/motion";
 import { accentTheme } from "@/lib/useAccentTheme";
 import { formatRelative } from "@/lib/formatRelative";
 import type { Profile, ProfileOverview } from "@/types";
-import { initialsOf } from "./launch";
+import { avatarInk, initialsOf } from "./launch";
 
 interface ProfileCardProps {
   profile: Profile;
-  overview?: ProfileOverview;
+  overview?: ProfileOverview | null;
   managing?: boolean;
   opening?: boolean;
   dimmed?: boolean;
@@ -72,15 +72,15 @@ export function ProfileCard({
           } as React.CSSProperties
         }
         className={cn(
-          "nova-glass relative flex h-full w-[232px] flex-col gap-4 overflow-hidden rounded-2xl p-5 text-left",
+          "nova-profile-card relative flex h-full w-[248px] flex-col gap-5 overflow-hidden rounded-2xl p-6 text-left",
           "transition-[transform,box-shadow] duration-200",
           "hover:-translate-y-1 hover:shadow-[var(--glow)] focus-visible:shadow-[var(--glow)] focus-visible:outline-none",
           opening && "shadow-[var(--glow)]"
         )}
       >
         <span
-          className="flex h-12 w-12 items-center justify-center rounded-[14px] text-base font-medium text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.25)]"
-          style={{ backgroundColor: profile.avatarColor }}
+          className="flex h-16 w-16 items-center justify-center rounded-xl text-xl font-medium text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.25)]"
+          style={{ backgroundColor: profile.avatarColor, color: avatarInk(profile.avatarColor) }}
           aria-hidden
         >
           {initialsOf(profile.name)}
@@ -98,14 +98,16 @@ export function ProfileCard({
             <>
               {overview.lastTitle ? (
                 <span className="flex min-w-0 flex-col">
-                  <span className="text-xs text-white/45">Continue</span>
+                  <span className="text-xs text-muted-foreground">Continue</span>
                   <span className="truncate text-sm text-primary">{overview.lastTitle}</span>
                 </span>
               ) : (
-                <span className="text-sm text-white/45">Nothing in progress</span>
+                <span className="text-sm text-muted-foreground">Nothing in progress</span>
               )}
               <span className="text-xs text-white/50">{libraryLine(overview)}</span>
             </>
+          ) : overview === null ? (
+            <span className="text-xs text-muted-foreground">Library overview unavailable</span>
           ) : (
             <span className="nova-shimmer h-4 w-3/4 rounded bg-white/[0.06]" aria-hidden />
           )}

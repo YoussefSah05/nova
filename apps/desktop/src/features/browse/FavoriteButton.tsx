@@ -38,7 +38,7 @@ export function FavoriteButton({ isFavorite, onToggle, label, size = "md" }: Fav
         sizeClass,
         isFavorite
           ? "border-rose-400/40 bg-rose-500/15 text-rose-300 hover:bg-rose-500/25"
-          : "border-white/10 bg-white/[0.03] text-white/40 hover:border-white/20 hover:text-white"
+          : "border-white/10 bg-white/[0.03] text-muted-foreground hover:border-white/20 hover:text-white"
       )}
     >
       <HeartIcon className={cn(iconClass, isFavorite && "fill-current")} aria-hidden />

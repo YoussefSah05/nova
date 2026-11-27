@@ -578,7 +578,7 @@ function Artwork({
             className="max-h-full max-w-full object-contain"
           />
         ) : (
-          <Tv aria-hidden className="h-12 w-12 text-white/40" strokeWidth={1.5} />
+          <Tv aria-hidden className="h-12 w-12 text-muted-foreground" strokeWidth={1.5} />
         )}
       </div>
     );
@@ -642,7 +642,7 @@ function HandOffSteps({ current, device }: { current: 0 | 1; device: string }) {
             <span
               className={cn(
                 "max-w-[200px] truncate",
-                active ? "text-white" : done ? "text-white/60" : "text-white/40"
+                active ? "text-white" : done ? "text-white/60" : "text-muted-foreground"
               )}
             >
               {label}

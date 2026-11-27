@@ -1,6 +1,6 @@
 //! Installed model files on this Mac, read from the real model registry before
-//! any profile opens. Derived capability, so neutral and dashed — never amber,
-//! which marks a profile's own things. Planned capabilities say so plainly.
+//! any profile opens. Only implemented capabilities are presented; installation
+//! state comes from the registry rather than promotional or planned features.
 
 import { useQuery } from "@tanstack/react-query";
 import { invoke } from "@tauri-apps/api/core";
@@ -11,14 +11,13 @@ import { modelKeys } from "@/features/settings/modelData";
 import type { ModelStatus } from "@/types/generated/ModelStatus";
 import type { EnrichModelStatus } from "@/types/generated/EnrichModelStatus";
 
-type State = "ready" | "missing" | "unknown" | "planned" | "checking";
+type State = "ready" | "missing" | "unknown" | "checking";
 
 const STATE_LABEL: Record<State, string> = {
   // The model is installed; per-profile indexes may still be building.
   ready: "Model installed",
   missing: "Not installed",
   unknown: "Couldn’t check",
-  planned: "Coming with intelligence",
   checking: "Checking…",
 };
 
@@ -41,7 +40,6 @@ export function IntelligenceStatus() {
   const capabilities: { label: string; state: State }[] = [
     { label: "Dialogue transcription", state: stateOf(dialogue) },
     { label: "Semantic search", state: stateOf(search) },
-    { label: "Ask Nova", state: "planned" },
   ];
 
   return (
@@ -55,7 +53,7 @@ export function IntelligenceStatus() {
           <li
             key={label}
             data-state={state}
-            className="flex h-8 items-center gap-2 rounded-full border border-dashed border-white/20 px-3 text-xs"
+            className="flex h-8 items-center gap-2 rounded-lg border border-white/20 px-3 text-xs"
           >
             <span
               aria-hidden
@@ -65,7 +63,7 @@ export function IntelligenceStatus() {
               )}
             />
             <span className="text-white/80">{label}</span>
-            <span className="text-white/45">{STATE_LABEL[state]}</span>
+            <span className="text-muted-foreground">{STATE_LABEL[state]}</span>
           </li>
         ))}
       </ul>

@@ -265,7 +265,7 @@ const GuideRow = memo(function GuideRow({
         >
           {failed ? (
             <span
-              className="absolute inset-y-0 flex items-center text-xs text-white/40"
+              className="absolute inset-y-0 flex items-center text-xs text-muted-foreground"
               style={{ left: Math.max(0, xFor(nowSec, window) + 12) }}
             >
               Guide unavailable
@@ -274,7 +274,7 @@ const GuideRow = memo(function GuideRow({
             <span className="nova-shimmer absolute inset-y-3 left-0 right-0 rounded-md bg-white/[0.03]" />
           ) : cells.length === 0 ? (
             <span
-              className="absolute inset-y-0 flex items-center text-xs text-white/40"
+              className="absolute inset-y-0 flex items-center text-xs text-muted-foreground"
               style={{ left: Math.max(0, xFor(nowSec, window) + 12) }}
             >
               No guide for this channel
@@ -289,7 +289,7 @@ const GuideRow = memo(function GuideRow({
                   c.state === "now"
                     ? "bg-white/[0.09] text-white"
                     : c.state === "past"
-                      ? "text-white/40"
+                      ? "text-muted-foreground"
                       : "bg-white/[0.035] text-white/80"
                 )}
                 style={{ left: c.left + 1, width: Math.max(0, c.width - 2) }}

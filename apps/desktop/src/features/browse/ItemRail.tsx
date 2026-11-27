@@ -11,8 +11,8 @@ export function ItemRail({
 }: { title: string; items: BrowseItem[] } & PosterCardHandlers) {
   if (items.length === 0) return null;
   return (
-    <section className="rail-contain flex flex-col gap-2">
-      <h3 className="font-display text-[15px] font-semibold tracking-tight text-foreground/90">
+    <section className="rail-contain flex flex-col gap-4">
+      <h3 className="border-b border-border pb-3 font-display text-lg font-medium text-foreground">
         {title}
       </h3>
       <div className="-mx-1 flex snap-x gap-3 overflow-x-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">

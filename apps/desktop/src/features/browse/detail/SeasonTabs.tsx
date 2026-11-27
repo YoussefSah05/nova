@@ -69,13 +69,13 @@ export const SeasonTabs = memo(function SeasonTabs({
               "shrink-0 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-ring",
               posters
                 ? "flex w-[92px] flex-col gap-1.5 rounded-lg p-1 text-left"
-                : "rounded-full px-3 py-1 text-sm",
+                : "rounded-lg border border-transparent px-4 py-2 text-sm",
               posters
                 ? on
                   ? "bg-white/[0.08]"
                   : "hover:bg-white/[0.05]"
                 : on
-                  ? "bg-white text-neutral-950"
+                  ? "border-primary/40 bg-primary/10 text-primary"
                   : "bg-white/10 text-white/75 hover:bg-white/20"
             )}
           >

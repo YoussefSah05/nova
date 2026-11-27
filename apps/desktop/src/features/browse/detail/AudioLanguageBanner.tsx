@@ -92,7 +92,7 @@ export function AudioLanguageBanner({
               {audio.unknownTracks === 1 ? "untagged track" : "untagged tracks"}
             </span>
           ) : null}
-          {sourceNote && <span className="text-white/45">· {sourceNote}</span>}
+          {sourceNote && <span className="text-muted-foreground">· {sourceNote}</span>}
         </>
       ) : (
         <span>No playable source available</span>

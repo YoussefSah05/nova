@@ -27,7 +27,7 @@ export function ProfilePicker({ onSelect }: ProfilePickerProps) {
   const confirm = useConfirm();
   const [profiles, setProfiles] = useState<Profile[] | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
-  const [overviews, setOverviews] = useState<Record<string, ProfileOverview>>({});
+  const [overviews, setOverviews] = useState<Record<string, ProfileOverview | null>>({});
   const [showCreate, setShowCreate] = useState(false);
   const [editing, setEditing] = useState<Profile | null>(null);
   const [managing, setManaging] = useState(false);
@@ -51,7 +51,7 @@ export function ProfilePicker({ onSelect }: ProfilePickerProps) {
         for (const p of list) {
           void invoke<ProfileOverview>("get_profile_overview", { profileId: p.id })
             .then((ov) => !cancelled && setOverviews((m) => ({ ...m, [p.id]: ov })))
-            .catch(() => undefined);
+            .catch(() => !cancelled && setOverviews((m) => ({ ...m, [p.id]: null })));
         }
       })
       .catch(() => {
@@ -159,11 +159,12 @@ export function ProfilePicker({ onSelect }: ProfilePickerProps) {
         )}
       </header>
 
-      <main className="flex min-h-0 flex-1 flex-col justify-center gap-10 px-[88px]">
+      <main className="flex min-h-0 flex-1 flex-col justify-center gap-10 overflow-y-auto px-[var(--page-gutter)] py-8">
         {empty ? (
           <Reveal className="flex max-w-xl flex-col items-start gap-4">
             <NovaMark size={96} className="-ml-2 mb-2" />
-            <h1 className="font-display text-4xl font-medium tracking-tight text-white">
+            <p className="nova-eyebrow mb-2">Your private screening room</p>
+            <h1 className="font-display text-3xl font-medium tracking-tight text-white">
               Welcome to Nova
             </h1>
             <p className="text-base text-white/60">
@@ -189,7 +190,8 @@ export function ProfilePicker({ onSelect }: ProfilePickerProps) {
         ) : (
           <>
             <Reveal className="flex flex-col gap-2">
-              <h1 className="font-display text-4xl font-medium tracking-tight text-white">
+              <p className="nova-eyebrow mb-2">Your private screening room</p>
+              <h1 className="font-display text-3xl font-medium tracking-tight text-white">
                 {greeting()}
               </h1>
               <p className="text-base text-white/60">
@@ -254,7 +256,7 @@ export function ProfilePicker({ onSelect }: ProfilePickerProps) {
         )}
       </main>
 
-      <footer className="relative shrink-0 px-[88px] pb-10">
+      <footer className="relative shrink-0 px-[var(--page-gutter)] pb-10">
         <IntelligenceStatus />
       </footer>
 

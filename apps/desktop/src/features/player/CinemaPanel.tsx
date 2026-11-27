@@ -179,7 +179,7 @@ function CinemaChannelStrip({
     <div className="flex h-full flex-col gap-3 overflow-y-auto px-6 py-3">
       {hasBundle && (
         <div className="flex flex-col gap-1.5">
-          <p className="text-xs font-semibold uppercase tracking-wide text-white/45">
+          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
             More from this group
           </p>
           <div className="-mx-1 flex gap-3 overflow-x-auto px-1 [scrollbar-width:thin]">
@@ -205,7 +205,7 @@ function CinemaChannelStrip({
       )}
       {suggestions.length > 0 && (
         <div className="flex flex-col gap-1.5">
-          <p className="text-xs font-semibold uppercase tracking-wide text-white/45">
+          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
             {category ? `More ${category}` : "More channels"}
           </p>
           <div className="-mx-1 flex gap-3 overflow-x-auto px-1 [scrollbar-width:thin]">

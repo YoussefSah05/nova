@@ -48,7 +48,7 @@ export function AppearanceSection({ profileId }: { profileId: string }) {
         </div>
       </SettingsCard>
 
-      <p className="text-xs text-white/40">
+      <p className="text-xs text-muted-foreground">
         The accent recolours buttons, highlights, focus rings and the active rail item across the
         app. Saved to this profile.
       </p>

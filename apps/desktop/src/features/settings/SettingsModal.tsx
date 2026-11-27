@@ -114,7 +114,7 @@ export function SettingsModal({
             orientation="vertical"
             className="flex h-full min-h-0"
           >
-            <aside className="flex w-52 shrink-0 flex-col overflow-y-auto border-r border-border bg-card/50 p-4">
+            <aside className="nova-settings-nav flex w-60 shrink-0 flex-col overflow-y-auto border-r border-border bg-card p-4">
               <Dialog.Title className="px-3 pb-1 pt-3 font-display text-[22px] font-medium">
                 Settings
               </Dialog.Title>
@@ -129,6 +129,8 @@ export function SettingsModal({
                   <TabsTrigger
                     key={id}
                     value={id}
+                    aria-label={label}
+                    title={label}
                     className={cn(
                       "justify-start gap-3 rounded-lg px-3 py-3 text-left text-sm font-normal normal-case",
                       "data-[state=active]:bg-primary/10 data-[state=active]:text-primary"
@@ -147,6 +149,7 @@ export function SettingsModal({
             <div className="flex min-w-0 flex-1 flex-col">
               <header className="flex items-start justify-between gap-4 border-b border-border p-6">
                 <div>
+                  <p className="nova-eyebrow mb-2">Preferences</p>
                   <h2 className="font-display text-[28px] font-medium">{section.label}</h2>
                   <p className="mt-2 text-sm text-muted-foreground">{section.description}</p>
                 </div>

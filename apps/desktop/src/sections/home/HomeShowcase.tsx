@@ -101,7 +101,7 @@ export function HomeShowcase({
       </div>
       {slides.length > 1 && (
         <div
-          className="absolute bottom-6 left-6 right-6 flex items-center justify-between gap-4 md:left-[88px] md:right-14"
+          className="absolute bottom-6 left-6 right-6 flex items-center justify-between gap-4 md:left-[var(--page-gutter)] md:right-14"
           aria-label="Showcase controls"
         >
           <div className="flex items-center gap-1">

@@ -74,6 +74,8 @@ export function applyAccentTheme(id: string): void {
   root.setProperty("--color-brand", t.primary);
   root.setProperty("--color-brand-hi", t.hi);
   root.setProperty("--color-brand-lo", t.lo);
+  root.setProperty("--color-brand-hover", t.hi);
+  root.setProperty("--color-accent-hover", t.hi);
   root.setProperty(
     "--shadow-brand-glow",
     `0 0 0 1px rgba(${t.glowRgb}, 0.35), 0 6px 24px rgba(${t.glowRgb}, 0.22)`

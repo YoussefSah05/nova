@@ -26,8 +26,8 @@ export function UpNextAndNew({ upNext }: { upNext: ContinueWatchingItem[] }) {
     <div
       className={
         upNext.length > 0 && hasNew
-          ? "nova-cv grid grid-cols-[minmax(0,5fr)_minmax(0,7fr)] gap-12 px-[88px]"
-          : "nova-cv px-[88px]"
+          ? "nova-cv grid grid-cols-[minmax(0,5fr)_minmax(0,7fr)] gap-12 px-[var(--page-gutter)]"
+          : "nova-cv px-[var(--page-gutter)]"
       }
     >
       {upNext.length > 0 && (

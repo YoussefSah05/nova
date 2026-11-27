@@ -29,9 +29,10 @@ export function IconButton({
             onClick={onClick}
             aria-label={label}
             aria-keyshortcuts={shortcut}
+            aria-pressed={active || undefined}
             className={cn(
-              "flex h-9 w-9 items-center justify-center rounded-full text-white/85",
-              "transition-all hover:bg-white/15 hover:text-white hover:scale-105 active:scale-95",
+              "nova-player-control flex h-10 w-10 items-center justify-center rounded-xl text-white/85",
+              "transition-[color,background-color,transform] hover:bg-white/15 hover:text-white active:scale-95 motion-reduce:transform-none",
               "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
               active && "bg-white/15 text-white"
             )}

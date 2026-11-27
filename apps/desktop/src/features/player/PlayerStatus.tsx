@@ -71,9 +71,11 @@ export function LoadingBanner({
   return (
     <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center px-4">
       <div
+        role="status"
+        aria-label={`${title}: ${Math.round(clamped)}%. ${detail}`}
         className={cn(
-          "flex min-h-24 w-full max-w-sm items-center gap-4 rounded-lg border border-white/10",
-          "bg-black/[0.78] px-5 py-4 text-white shadow-2xl backdrop-blur-xl"
+          "nova-glass flex min-h-24 w-full max-w-sm items-center gap-4 rounded-xl",
+          "px-5 py-4 text-foreground"
         )}
       >
         <div className="relative flex h-20 w-20 shrink-0 items-center justify-center">
@@ -91,7 +93,7 @@ export function LoadingBanner({
               cy="36"
               r={radius}
               fill="none"
-              stroke="var(--color-accent)"
+              stroke="var(--color-primary)"
               strokeLinecap="round"
               strokeWidth="5"
               strokeDasharray={circumference}
@@ -105,7 +107,7 @@ export function LoadingBanner({
         </div>
         <div className="min-w-0">
           <p className="truncate text-sm font-medium">{title}</p>
-          <p className="mt-1 max-h-10 overflow-hidden text-xs leading-5 text-white/60">{detail}</p>
+          <p className="mt-1 text-xs leading-5 text-text-secondary">{detail}</p>
         </div>
       </div>
     </div>

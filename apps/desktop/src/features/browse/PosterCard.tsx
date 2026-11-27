@@ -95,7 +95,7 @@ export const PosterCard = memo(function PosterCard({
           "hover:-translate-y-1 hover:shadow-2xl hover:shadow-black/50 focus:outline-none focus-visible:ring-2",
           live
             ? "aspect-video rounded-2xl shadow-lg shadow-black/30 ring-0 hover:ring-1 hover:ring-white/25"
-            : "aspect-[2/3] rounded-xl border border-border bg-muted ring-0 hover:border-primary/40"
+            : "aspect-[2/3] rounded-lg border border-border bg-muted ring-0 hover:border-primary/40"
         )}
         aria-label={item.title}
       >
@@ -153,7 +153,7 @@ export const PosterCard = memo(function PosterCard({
       </div>
 
       <div className="min-w-0">
-        <p className="line-clamp-1 text-xs font-medium text-foreground">{item.title}</p>
+        <p className="line-clamp-1 text-sm font-medium text-foreground">{item.title}</p>
         {live && guide?.now ? (
           <GuideLine guide={guide} className="mt-0.5" />
         ) : movieMeta ? (

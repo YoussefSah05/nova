@@ -21,8 +21,9 @@ export function LibrarySection() {
   const { profile, activeSourceId, sources, sourcesLoaded } = useSession();
   if (sourcesLoaded && sources.length === 0) return <NoPlaylist />;
   return (
-    <div className="flex flex-col gap-8 px-[88px] pb-16 pt-[108px]">
+    <div className="flex flex-col gap-8 px-[var(--page-gutter)] pb-16 pt-[var(--page-top)]">
       <SectionHeader
+        eyebrow="Kept for you"
         title="Library"
         summary="Saved for later. Loved for longer. Watched along the way."
       />

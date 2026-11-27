@@ -1,7 +1,7 @@
 # Design Tokens
 
 > Source of truth for design tokens is `apps/desktop/src/styles/globals.css` (@theme block).
-> **Status**: Phase 0 stub.
+> Frontend design authority: [`DESIGN.md`](../DESIGN.md). This file is the compact token index.
 
 ## Type scale
 
@@ -22,13 +22,13 @@ Weights: **400** (regular) and **500** (medium) only.
 | Token | Value | Usage |
 |---|---|---|
 | `surface` | `#0a0a0c` | App background (never pure black) |
-| `surface-raised` | `#111113` | Cards, panels |
-| `surface-overlay` | `#1a1a1e` | Popovers, dropdowns |
-| `accent` (brand) | `#e0a33e` | Primary interactive elements — cinematic amber-gold (`--color-primary` / `--color-ring` / `--color-brand`) |
-| `text-primary` | `rgba(255,255,255,0.96)` | Main content |
-| `text-secondary` | `rgba(255,255,255,0.55)` | Supporting text |
-| `text-muted` | `rgba(255,255,255,0.30)` | Placeholders, disabled |
-| `border` | `rgba(255,255,255,0.08)` | Dividers, card edges |
+| `surface-raised` | `#151516` | Cards, panels |
+| `surface-overlay` | `#202020` | Popovers, dropdowns |
+| `primary` (brand) | `#e0a33e` | Primary interactive elements — cinematic amber-gold (`--color-primary` / `--color-ring` / `--color-brand`) |
+| `text-primary` | `#f4f1ea` | Main content |
+| `text-secondary` | `rgba(244,241,234,0.68)` | Supporting text |
+| `text-muted` | `rgba(244,241,234,0.48)` | Placeholders, disabled |
+| `border` | `rgba(255,255,255,0.10)` | Dividers, card edges |
 
 ## Motion
 
@@ -40,7 +40,12 @@ Weights: **400** (regular) and **500** (medium) only.
 | `duration-default` | 200ms | Standard transitions |
 | `duration-layout` | 400ms | Layout shifts, panels |
 
-## Translation card (middle-box, Mode B/C)
+## Materials and layout
 
-See `docs/archive/ARCHITECTURE-v2-brief.md` §10 for the original spec.
-Background: `rgba(10, 10, 12, 0.78)` + `backdrop-filter: blur(20px) saturate(160%)`.
+Use `.nova-glass` for floating layers and `.nova-settings-card` for opaque configuration
+panels. Respect reduced transparency. The native player's black frame-cover is a playback
+correctness exception; never change its transparency rules for styling.
+
+Page alignment uses `--page-gutter` (24–64px), a 72px shell bar and 112px page top inset.
+Buttons are rectangular with 12px corners. Read `DESIGN.md` for composition, interaction,
+accessibility, motion, creative references and QA requirements.

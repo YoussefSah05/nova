@@ -61,11 +61,11 @@ export function EpisodeList({
               onClick={() => onPlay(ep)}
               aria-label={`Play ${episodeViewLabel(ep, true)}`}
               className={cn(
-                "group flex w-full gap-4 rounded-xl p-2 text-left transition-colors hover:bg-white/[0.06] focus:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                currentId === ep.id && "bg-white/[0.05]"
+                "group flex w-full gap-4 rounded-xl border border-transparent p-3 text-left transition-colors hover:bg-white/[0.06] focus:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                currentId === ep.id && "border-primary/20 bg-primary/5"
               )}
             >
-              <div className="relative aspect-video w-44 shrink-0 overflow-hidden rounded-lg bg-white/5">
+              <div className="relative aspect-video w-28 shrink-0 overflow-hidden rounded-lg bg-white/5 sm:w-44">
                 <Artwork
                   src={ep.stillUrl}
                   alt=""
@@ -73,7 +73,7 @@ export function EpisodeList({
                   decoding="async"
                   className="h-full w-full object-cover"
                 />
-                <span className="absolute inset-0 flex items-center justify-center bg-black/40 opacity-0 transition-opacity group-hover:opacity-100">
+                <span className="absolute inset-0 flex items-center justify-center bg-black/40 opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
                   <Play className="h-6 w-6 fill-white text-white" />
                 </span>
                 {progress > 0 && !ep.completed && (
@@ -95,7 +95,7 @@ export function EpisodeList({
                   )}
                 </div>
                 {details.length > 0 && (
-                  <span className="text-xs text-white/45">{details.join(" · ")}</span>
+                  <span className="text-xs text-muted-foreground">{details.join(" · ")}</span>
                 )}
                 {ep.overview && (
                   <p className="line-clamp-2 text-xs leading-5 text-white/60">{ep.overview}</p>

@@ -191,7 +191,7 @@ export function PlaybackTimeLabel({
         {remaining && durationSec > 0 ? "-" : ""}
         {formatTime(shown)}
       </span>
-      <span className="text-white/40"> / </span>
+      <span className="text-muted-foreground"> / </span>
       <span className="text-white/65">{formatTime(durationSec)}</span>
     </button>
   );

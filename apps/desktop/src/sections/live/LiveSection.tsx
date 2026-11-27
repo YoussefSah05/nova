@@ -116,9 +116,12 @@ export function LiveSection() {
         : slice.name;
 
   return (
-    <div className="flex h-screen flex-col gap-4 px-6 pb-6 pt-[84px]">
-      <header className="flex h-14 shrink-0 items-center gap-4">
-        <h1 className="ml-2 font-display text-[28px] font-medium tracking-[-0.01em]">Channels</h1>
+    <div className="flex h-screen flex-col gap-5 px-[var(--page-gutter)] pb-6 pt-[var(--page-top)]">
+      <header className="nova-guide-header flex h-20 shrink-0 items-center gap-4 border-b border-border pb-4">
+        <div className="shrink-0">
+          <p className="nova-eyebrow mb-1">On the air</p>
+          <h1 className="font-display text-[28px] font-medium">Channels</h1>
+        </div>
         {summary && <span className="text-sm text-white/60">{summary}</span>}
         <span className="flex-1" />
         <label className="flex h-9 w-60 items-center gap-2 rounded-[10px] border border-white/10 bg-white/[0.05] px-2.5 text-white/60 focus-within:border-white/25">
@@ -129,10 +132,10 @@ export function LiveSection() {
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search channels"
             aria-label="Search channels"
-            className="min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-white/45"
+            className="min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground"
           />
         </label>
-        <span className="flex items-center gap-2 text-sm tabular-nums text-white/70">
+        <span className="nova-guide-clock flex items-center gap-2 text-sm tabular-nums text-white/70">
           <span aria-hidden className="h-2 w-2 rounded-full bg-primary" />
           Now {formatGuideTime(minute * 60)}
         </span>
@@ -161,7 +164,7 @@ export function LiveSection() {
       <div className="flex min-h-0 flex-1 gap-4">
         <nav
           aria-label="Categories"
-          className="flex w-52 shrink-0 flex-col gap-0.5 overflow-y-auto overscroll-contain pr-1 [scrollbar-width:thin]"
+          className="nova-guide-categories flex w-52 shrink-0 flex-col gap-0.5 overflow-y-auto overscroll-contain pr-1 [scrollbar-width:thin]"
         >
           <RailItem
             label="All channels"
@@ -251,7 +254,7 @@ function RailGroup({
   if (!names || names.length < 2) return null;
   return (
     <>
-      <span className="mx-3 mb-1 mt-4 text-xs uppercase tracking-[0.1em] text-white/45">
+      <span className="mx-3 mb-1 mt-4 text-xs uppercase tracking-[0.1em] text-muted-foreground">
         {title}
       </span>
       {names.map((name) => (
@@ -279,7 +282,9 @@ function RailItem({
       onClick={onPick}
       className={cn(
         "flex h-9 shrink-0 items-center justify-between gap-3 rounded-[10px] px-3 text-left text-sm transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        on ? "bg-white/[0.08] font-medium text-white" : "text-white/70 hover:bg-white/[0.04]"
+        on
+          ? "border-l-2 border-primary bg-primary/10 font-medium text-primary"
+          : "text-white/70 hover:bg-white/[0.04]"
       )}
     >
       <span className="truncate">{label}</span>

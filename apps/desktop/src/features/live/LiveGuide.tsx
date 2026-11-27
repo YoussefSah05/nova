@@ -65,7 +65,7 @@ export function LiveGuide({ scope, emptyLabel }: { scope: GuideScope; emptyLabel
     return (
       <div className="flex min-h-0 flex-1 gap-4">
         <div className="nova-shimmer flex-1 rounded-2xl bg-white/[0.03]" />
-        <div className="nova-shimmer w-[352px] rounded-2xl bg-white/[0.03]" />
+        <div className="nova-shimmer hidden w-[300px] rounded-xl min-[1400px]:block bg-white/[0.03]" />
       </div>
     );
   }
@@ -82,7 +82,7 @@ export function LiveGuide({ scope, emptyLabel }: { scope: GuideScope; emptyLabel
   if (channels.length === 0) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-3 text-center">
-        <TvIcon className="h-8 w-8 text-white/40" strokeWidth={1.5} aria-hidden />
+        <TvIcon className="h-8 w-8 text-muted-foreground" strokeWidth={1.5} aria-hidden />
         <p className="text-sm text-white/60">{emptyLabel}</p>
       </div>
     );
@@ -91,7 +91,7 @@ export function LiveGuide({ scope, emptyLabel }: { scope: GuideScope; emptyLabel
     <div className="flex min-h-0 flex-1 gap-4">
       <section
         aria-label="Programme guide"
-        className="min-w-0 flex-1 overflow-hidden rounded-2xl border border-white/[0.06] bg-[#0a0a0c]"
+        className="min-w-0 flex-1 overflow-hidden rounded-xl border border-border bg-background"
       >
         <GuideGrid
           channels={channels}
@@ -108,7 +108,7 @@ export function LiveGuide({ scope, emptyLabel }: { scope: GuideScope; emptyLabel
         />
       </section>
       {selected && (
-        <div className="w-[352px] shrink-0">
+        <div className="w-[280px] shrink-0 max-lg:hidden min-[1400px]:w-[336px]">
           <ChannelPreview
             channel={selected}
             programs={programs.get(selected.id)}

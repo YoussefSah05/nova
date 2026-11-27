@@ -148,7 +148,7 @@ export function MoviePage({ item }: { item: BrowseItem }) {
           ) : null
         }
       />
-      <div className="relative z-10 flex flex-col gap-12 px-[88px]">
+      <div className="relative z-10 flex flex-col gap-12 px-[var(--page-gutter)]">
         <Credits facts={facts} detail={detail} movie={movie} />
         {related && related.collection.length > 1 && (
           <CollectionStrip
@@ -251,7 +251,7 @@ function MovieHero({
         <div className="absolute inset-x-0 bottom-0 h-[50%] bg-gradient-to-t from-[#0a0a0c] to-transparent" />
       </div>
 
-      <div className="relative z-10 flex items-start justify-between gap-12 px-[88px] pb-16 pt-[180px]">
+      <div className="relative z-10 flex items-start justify-between gap-12 px-[var(--page-gutter)] pb-16 pt-[180px]">
         <div className="flex min-w-0 max-w-[640px] flex-col gap-[18px]">
           <TitleLogo
             title={item.title}
@@ -264,7 +264,7 @@ function MovieHero({
             {movie?.year && <span>{movie.year}</span>}
             {runtime && (
               <>
-                <span aria-hidden className="text-white/30">
+                <span aria-hidden className="text-muted-foreground">
                   ·
                 </span>
                 <span>{formatRuntime(runtime)}</span>
@@ -277,7 +277,7 @@ function MovieHero({
             )}
             {rating !== null && (
               <>
-                <span aria-hidden className="text-white/30">
+                <span aria-hidden className="text-muted-foreground">
                   ·
                 </span>
                 <span>

@@ -48,7 +48,7 @@ export function LiveBundleDetail({
   const matched = new Set(matches.data?.map((c) => c.key));
   const visible = channels.filter((c) => edition === "All editions" || c.edition === edition);
   return (
-    <div className="min-h-screen bg-background px-6 pb-8 pt-24 md:px-[88px]">
+    <div className="min-h-screen bg-background px-6 pb-8 pt-24 md:px-[var(--page-gutter)]">
       <Button variant="ghost" size="sm" onClick={onBack} className="gap-2">
         <ArrowLeft className="h-4 w-4" />
         Back

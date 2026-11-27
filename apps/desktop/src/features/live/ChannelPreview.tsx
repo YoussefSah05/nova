@@ -35,7 +35,7 @@ export const ChannelPreview = memo(function ChannelPreview({
   return (
     <aside
       aria-label={`${channel.name}, selected channel`}
-      className="flex h-full min-h-0 flex-col gap-4 overflow-hidden rounded-2xl border border-white/[0.06] bg-[#111113] p-4"
+      className="flex h-full min-h-0 flex-col gap-4 overflow-hidden rounded-xl border border-border bg-card p-5"
     >
       <div className="relative h-[180px] shrink-0 overflow-hidden rounded-xl">
         <ChannelTile
@@ -44,7 +44,7 @@ export const ChannelPreview = memo(function ChannelPreview({
           logoClassName="max-h-[52%] max-w-[60%]"
         />
         <span className="absolute left-3 top-3 flex items-center gap-1.5 rounded-md bg-black/55 px-2 py-0.5 text-xs font-medium text-white/90">
-          <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-[#ff5a4f]" />
+          <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-primary" />
           LIVE
         </span>
         {channel.category && (
@@ -111,7 +111,7 @@ export const ChannelPreview = memo(function ChannelPreview({
 
       <div className="flex-1" />
       <div className="flex shrink-0 items-center gap-2.5">
-        <Button onClick={() => onPlay(channel)} className="h-11 flex-1 gap-2 rounded-full">
+        <Button onClick={() => onPlay(channel)} className="h-11 flex-1 gap-2">
           <PlayIcon className="h-4 w-4 fill-current" strokeWidth={1.5} aria-hidden />
           Watch
         </Button>

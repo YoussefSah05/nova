@@ -198,13 +198,13 @@ export function TranscriptPanel({
       )}
 
       <div className="relative px-3 py-2">
-        <Search className="pointer-events-none absolute left-5 top-1/2 h-4 w-4 -translate-y-1/2 text-white/40" />
+        <Search className="pointer-events-none absolute left-5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
         <input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Search dialogue"
           aria-label="Search dialogue"
-          className="w-full rounded-md border border-white/10 bg-white/[0.04] py-1.5 pl-9 pr-3 text-sm text-white placeholder:text-white/40 outline-none focus:border-white/25"
+          className="w-full rounded-md border border-white/10 bg-white/[0.04] py-1.5 pl-9 pr-3 text-sm text-white placeholder:text-muted-foreground outline-none focus:border-white/25"
         />
       </div>
 
@@ -216,7 +216,7 @@ export function TranscriptPanel({
             <p className="px-3 py-8 text-center text-sm text-white/50">No matches.</p>
           ) : (
             <>
-              <p className="px-3 py-1 text-[11px] uppercase tracking-wider text-white/45">
+              <p className="px-3 py-1 text-[11px] uppercase tracking-wider text-muted-foreground">
                 {visibleHits.length} match{visibleHits.length === 1 ? "" : "es"}
               </p>
               {visibleHits.map((h, i) => (
@@ -225,7 +225,7 @@ export function TranscriptPanel({
                   onClick={() => onSeek(h.startSec)}
                   className="flex w-full flex-col gap-0.5 rounded-md px-3 py-2 text-left transition-colors hover:bg-white/10"
                 >
-                  <span className="flex items-center gap-2 text-[11px] text-white/40">
+                  <span className="flex items-center gap-2 text-[11px] text-muted-foreground">
                     {formatTime(h.startSec)}
                     {h.kind === "translation" && (
                       <span className="rounded bg-white/10 px-1 py-px text-[10px]">translated</span>
@@ -255,7 +255,7 @@ export function TranscriptPanel({
                   active && "bg-white/10"
                 )}
               >
-                <span className="text-[11px] text-white/35">{formatTime(l.startSec)}</span>
+                <span className="text-[11px] text-muted-foreground">{formatTime(l.startSec)}</span>
                 <span
                   className={cn("text-sm leading-snug", active ? "text-white" : "text-white/80")}
                 >

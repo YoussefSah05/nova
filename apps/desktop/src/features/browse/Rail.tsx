@@ -51,12 +51,30 @@ export function Rail({
     return () => observer.disconnect();
   }, [eager, inView]);
 
-  const { data, isLoading } = useRail(tab, profileId, sourceId, spec, inView);
+  const { data, isLoading, isError, refetch } = useRail(tab, profileId, sourceId, spec, inView);
   const live = tab === "live";
 
   // Resolved-but-empty rail (e.g. an empty watchlist): collapse it.
   if (inView && !isLoading && data && data.length === 0) {
     return null;
+  }
+
+  if (isError && !data) {
+    return (
+      <section
+        ref={ref}
+        role="alert"
+        className="flex flex-wrap items-center justify-between gap-4 border-y border-border py-5"
+      >
+        <div>
+          <h3 className="font-display text-lg font-medium">{spec.title}</h3>
+          <p className="mt-1 text-sm text-muted-foreground">This shelf couldn’t be loaded.</p>
+        </div>
+        <Button variant="secondary" size="sm" onClick={() => void refetch()}>
+          Try again
+        </Button>
+      </section>
+    );
   }
 
   const showSkeleton = !inView || isLoading || !data;
@@ -68,11 +86,9 @@ export function Rail({
   };
 
   return (
-    <section ref={ref} className="rail-contain group/rail flex flex-col gap-2">
-      <div className="flex items-center justify-between pr-1">
-        <h3 className="font-display text-[15px] font-semibold tracking-tight text-foreground/90">
-          {spec.title}
-        </h3>
+    <section ref={ref} className="rail-contain group/rail flex flex-col gap-4">
+      <div className="flex items-center justify-between border-b border-border pb-3 pr-1">
+        <h3 className="font-display text-lg font-medium text-foreground">{spec.title}</h3>
         <div className="flex items-center gap-1">
           {onSeeAll && (
             <Button
@@ -86,7 +102,7 @@ export function Rail({
               <ChevronRightIcon className="h-3.5 w-3.5" aria-hidden />
             </Button>
           )}
-          <div className="hidden gap-1 opacity-0 transition-opacity group-hover/rail:opacity-100 md:flex">
+          <div className="hidden gap-1 opacity-60 transition-opacity group-hover/rail:opacity-100 group-focus-within/rail:opacity-100 md:flex">
             <Button
               type="button"
               variant="ghost"

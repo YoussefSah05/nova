@@ -80,7 +80,7 @@ export function CinemaEpisodeBrowser({
   return (
     <div className="flex h-full flex-col gap-2 px-6 py-3">
       <div className="flex items-center gap-3">
-        <p className="truncate text-xs font-semibold uppercase tracking-wide text-white/45">
+        <p className="truncate text-xs font-semibold uppercase tracking-wide text-muted-foreground">
           {seriesDisplayTitle || seriesTitle || "Episodes"}
         </p>
         {seasons.length > 1 && (
@@ -105,9 +105,9 @@ export function CinemaEpisodeBrowser({
       </div>
 
       {loading ? (
-        <p className="flex flex-1 items-center text-sm text-white/45">Loading episodes…</p>
+        <p className="flex flex-1 items-center text-sm text-muted-foreground">Loading episodes…</p>
       ) : episodes.length === 0 ? (
-        <p className="flex flex-1 items-center text-sm text-white/45">
+        <p className="flex flex-1 items-center text-sm text-muted-foreground">
           No other episodes available.
         </p>
       ) : (

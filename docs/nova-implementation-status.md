@@ -8,6 +8,24 @@
 
 ## Bootstrap reconciliation — 2026-09-28
 
+### Design and performance stack review — 2026-11-18–19
+
+Retain the Rust/Tauri/SQLite/native-video core and React presentation. Deferred feature loading,
+lightweight Motion, native-only decoder elimination and bounded blocking cache maintenance are
+implemented. Production startup JS fell from 1,516,457 to 415,816 bytes (72.58%); CI enforces
+delivery budgets. 489 frontend and 293 desktop Rust tests passed (one real-provider test ignored),
+along with lint/typecheck/build checks. Visual/device qualification and independent review remain
+open. Contract, reconciliation and measurements:
+[`implementation/design-performance-stack-2026-11.md`](implementation/design-performance-stack-2026-11.md).
+
+### Frontend design contract and redesign — 2026-11-18
+
+Cross-application presentation and interaction changes are implemented; visual acceptance is
+pending. [`../DESIGN.md`](../DESIGN.md) is the design authority. Surface coverage, checks and
+the missing rendered inspection are recorded in
+[`implementation/frontend-redesign-2026-11.md`](implementation/frontend-redesign-2026-11.md).
+No provider, TV playback or performance verification is claimed for this redesign.
+
 ### Captions on the TV over AirPlay (part 3, live) and AirPlay stop — 2026-11-16
 
 Details: [`implementation/airplay-live-captions.md`](implementation/airplay-live-captions.md).

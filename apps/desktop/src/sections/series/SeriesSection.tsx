@@ -153,9 +153,9 @@ export function SeriesSection() {
           .join(" · ");
 
   return (
-    <div className="flex flex-col gap-10 px-[88px] pb-20 pt-[108px]">
+    <div className="flex flex-col gap-10 px-[var(--page-gutter)] pb-20 pt-[var(--page-top)]">
       <div className="flex flex-col gap-6">
-        <SectionHeader title="Shows" summary={summary} />
+        <SectionHeader eyebrow="One more episode" title="Shows" summary={summary} />
         <FacetBar
           searchLabel="Search shows"
           values={{ query: facets.query, genre: facets.genre ?? "", status: facets.status ?? "" }}

@@ -239,7 +239,7 @@ export function EnrichmentSection({
             </div>
           )}
           {tokenError && <p className="mt-1.5 text-xs text-rose-300">{tokenError}</p>}
-          <p className="mt-1.5 text-xs text-white/40">
+          <p className="mt-1.5 text-xs text-muted-foreground">
             Free at themoviedb.org → Settings → API: copy the “API Read Access Token” (a legacy “API
             Key” also works). Stored only in this profile on this Mac and never shown again after
             saving; nothing is sent to TMDB unless this is enabled and a token is set.
@@ -255,7 +255,7 @@ export function EnrichmentSection({
         }}
       />
 
-      <p className="text-xs text-white/40">
+      <p className="text-xs text-muted-foreground">
         Catalog enrichment fills missing genres and improves search with on-device AI. Runs
         automatically after an import once the model is installed. This product uses the TMDB API
         but is not endorsed or certified by TMDB.

@@ -161,9 +161,9 @@ export function MoviesSection() {
     count === undefined ? null : `${count.toLocaleString()} ${count === 1 ? "film" : "films"}`;
 
   return (
-    <div className="flex flex-col gap-10 px-[88px] pb-20 pt-[108px]">
+    <div className="flex flex-col gap-10 px-[var(--page-gutter)] pb-20 pt-[var(--page-top)]">
       <div className="flex flex-col gap-6">
-        <SectionHeader title="Cinémathèque" summary={summary} />
+        <SectionHeader eyebrow="The film collection" title="Cinémathèque" summary={summary} />
         <FacetBar
           searchLabel="Search movies"
           values={{

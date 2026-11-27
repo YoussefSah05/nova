@@ -27,14 +27,14 @@ export const ThisWeek = memo(function ThisWeek({ week }: { week: ReturnType<type
           Next episodes of shows in your library, by air date
         </span>
       </div>
-      <ol className="grid grid-cols-7 gap-2.5">
+      <ol className="grid grid-cols-[repeat(7,minmax(136px,1fr))] gap-0 overflow-x-auto border-y border-border pb-2">
         {week.map((day) => (
           <li
             key={day.date}
             aria-label={`${day.label} ${day.dayOfMonth}`}
             className={cn(
-              "flex min-h-[214px] flex-col gap-3 rounded-[14px] bg-[#111113] p-3.5",
-              day.today ? "border border-primary/40" : "border border-white/[0.06]"
+              "flex min-h-[214px] flex-col gap-3 border-r p-4",
+              day.today ? "border-primary/40 bg-primary/5" : "border-border"
             )}
           >
             <span className="flex items-baseline gap-2">
@@ -49,7 +49,7 @@ export const ThisWeek = memo(function ThisWeek({ week }: { week: ReturnType<type
               <span className="font-display text-[22px] font-medium">{day.dayOfMonth}</span>
             </span>
             {day.shows.length === 0 ? (
-              <span className="text-xs text-white/40">Nothing new</span>
+              <span className="text-xs text-muted-foreground">Nothing new</span>
             ) : (
               day.shows.map((s) => <AiringShow key={s.seriesTitle} show={s} onOpen={activate} />)
             )}

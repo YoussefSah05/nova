@@ -6,19 +6,20 @@ import type { ReactNode } from "react";
 export function SectionHeader({
   title,
   summary,
+  eyebrow,
   children,
 }: {
   title: string;
   summary?: string | null;
+  eyebrow?: string;
   children?: ReactNode;
 }) {
   return (
-    <header className="flex items-end gap-5">
-      <div className="flex min-w-0 flex-col gap-1.5">
-        <h1 className="font-display text-[36px] font-medium leading-tight tracking-[-0.015em]">
-          {title}
-        </h1>
-        {summary && <p className="text-sm text-white/60">{summary}</p>}
+    <header className="nova-page-heading flex items-end gap-5">
+      <div className="flex min-w-0 flex-col gap-2">
+        {eyebrow && <p className="nova-eyebrow">{eyebrow}</p>}
+        <h1 className="font-display text-3xl font-medium leading-tight">{title}</h1>
+        {summary && <p className="text-sm text-text-secondary">{summary}</p>}
       </div>
       <div className="flex-1" />
       {children}

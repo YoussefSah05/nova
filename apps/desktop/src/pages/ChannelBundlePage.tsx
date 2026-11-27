@@ -7,11 +7,9 @@ import { LiveGuide } from "@/features/live/LiveGuide";
 
 export function ChannelBundlePage({ item }: { item: BrowseItem & { groupKey: string } }) {
   return (
-    <div className="flex h-screen flex-col gap-4 px-6 pb-6 pt-[84px]">
-      <header className="flex h-14 shrink-0 items-baseline gap-4">
-        <h1 className="ml-2 font-display text-[28px] font-medium tracking-[-0.01em]">
-          {item.title}
-        </h1>
+    <div className="flex h-screen flex-col gap-5 px-[var(--page-gutter)] pb-6 pt-[var(--page-top)]">
+      <header className="flex shrink-0 flex-wrap items-baseline gap-4 border-b border-border pb-5">
+        <h1 className="font-display text-[28px] font-medium">{item.title}</h1>
         {item.memberCount && (
           <span className="text-sm text-white/60">{item.memberCount} channels</span>
         )}

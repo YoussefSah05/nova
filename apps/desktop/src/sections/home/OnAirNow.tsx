@@ -59,7 +59,7 @@ export function OnAirNow({ recent }: { recent: ContinueWatchingItem[] }) {
         </button>
       }
     >
-      <div className="grid grid-cols-6 gap-4">
+      <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6">
         {channels.slice(0, MAX_TILES).map((c) => (
           <OnAirTile key={c.id} channel={c} />
         ))}
@@ -96,12 +96,12 @@ const OnAirTile = memo(function OnAirTile({ channel }: { channel: OnAirChannel }
           posterUrl: channel.logoUrl,
         })
       }
-      className="group flex flex-col overflow-hidden rounded-[14px] bg-[#111113] text-left shadow-[inset_0_0_0_1px_rgba(255,255,255,.06)] transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className="group flex flex-col overflow-hidden rounded-xl bg-card text-left shadow-[inset_0_0_0_1px_rgba(255,255,255,.06)] transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
       <span className="relative block h-[104px]">
         <ChannelTile logoUrl={channel.logoUrl} title={channel.title} />
         <span className="absolute left-2.5 top-2.5 flex items-center gap-1.5 rounded-[5px] bg-black/45 px-1.5 py-0.5 text-xs font-medium text-white/90">
-          <span className="h-1.5 w-1.5 rounded-full bg-[#ff5a4f]" aria-hidden />
+          <span className="h-1.5 w-1.5 rounded-full bg-primary" aria-hidden />
           LIVE
         </span>
       </span>

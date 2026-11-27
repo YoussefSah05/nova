@@ -25,10 +25,10 @@ export function HomeModule({
   return (
     <section
       aria-labelledby={id}
-      className={cn("nova-cv flex flex-col gap-[18px] px-[88px]", className)}
+      className={cn("nova-cv flex flex-col gap-[18px] px-[var(--page-gutter)]", className)}
     >
-      <div className="flex items-baseline gap-3.5">
-        <h2 id={id} className="font-display text-[28px] font-medium tracking-[-0.01em]">
+      <div className="flex flex-wrap items-baseline gap-x-3.5 gap-y-2 border-b border-border pb-4">
+        <h2 id={id} className="font-display text-[28px] font-medium">
           {title}
         </h2>
         {note && <span className="text-sm text-white/60">{note}</span>}
