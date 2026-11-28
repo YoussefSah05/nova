@@ -1,0 +1,666 @@
+/* My Universe showcases: Sphere, Shelf, Ring (channels); Hero, Gallery,
+   Sphere (films and shows). Starlight accents, obsidian stages, one motion
+   curve; every view has a still version under Reduce motion. */
+
+/* ── Presentation switch ─────────────────────────────────────────────── */
+
+.universe-switch-gap {
+  flex: 1 1 auto;
+}
+.universe-switch {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid rgba(245, 243, 240, 0.14);
+  border-radius: 999px;
+  background: rgba(9, 10, 15, 0.55);
+}
+.universe-switch-option {
+  display: inline-flex;
+  min-height: 36px;
+  align-items: center;
+  gap: 7px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--nova-muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    color var(--nova-fast) var(--nova-ease),
+    background var(--nova-fast) var(--nova-ease);
+}
+.universe-switch-option:hover {
+  color: var(--nova-text);
+  background: rgba(245, 243, 240, 0.06);
+}
+.universe-switch-option[aria-pressed="true"] {
+  background: var(--nova-starlight);
+  color: #1a1206;
+  font-weight: 600;
+}
+.universe-switch-option:focus-visible,
+.universe-step:focus-visible,
+.universe-link:focus-visible {
+  outline: 2px solid var(--nova-focus);
+  outline-offset: 2px;
+}
+
+/* ── Shared ──────────────────────────────────────────────────────────── */
+
+.universe-showcase {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  padding: 36px 0 8px;
+  border-radius: 28px;
+  background:
+    radial-gradient(60% 55% at 50% 45%, rgba(255, 193, 138, 0.07), transparent 70%),
+    linear-gradient(180deg, #0d0f16, #07080c);
+  border: 1px solid rgba(245, 243, 240, 0.06);
+  overflow: hidden;
+}
+.universe-showcase.is-flush {
+  padding: 0 0 8px;
+  gap: 0;
+}
+.universe-showcase [role="listbox"]:focus-visible,
+.universe-sphere:focus-visible {
+  outline: 2px solid var(--nova-focus);
+  outline-offset: -4px;
+}
+
+.universe-detail {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 0 40px;
+  max-width: 560px;
+}
+.universe-detail.is-center {
+  align-items: center;
+  align-self: center;
+  text-align: center;
+}
+.universe-eyebrow {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+  color: var(--nova-starlight);
+}
+.universe-detail-title {
+  margin: 0;
+  font-size: clamp(26px, 2.6vw, 38px);
+  font-weight: 300;
+  letter-spacing: 0.03em;
+  line-height: 1.1;
+  color: var(--nova-text);
+}
+.universe-detail-meta {
+  font-size: 14px;
+  letter-spacing: 0.06em;
+  color: #d9d6d0;
+}
+.universe-detail-text {
+  margin: 0;
+  max-width: 52ch;
+  font-size: 15px;
+  line-height: 1.55;
+  color: var(--nova-muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.universe-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 6px;
+}
+.universe-detail.is-center .universe-detail-actions {
+  justify-content: center;
+}
+.universe-selected-title {
+  margin: 0;
+  font-size: clamp(26px, 2.6vw, 38px);
+  font-weight: 300;
+  letter-spacing: 0.03em;
+  line-height: 1.1;
+  color: var(--nova-text);
+}
+.universe-selected-logo {
+  max-height: 110px;
+  max-width: min(400px, 80vw);
+}
+.universe-detail.is-center .universe-selected-logo {
+  object-position: center;
+  margin: 0 auto;
+}
+
+.universe-step {
+  display: inline-grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  border: 1px solid rgba(245, 243, 240, 0.25);
+  border-radius: 999px;
+  background: rgba(9, 10, 15, 0.45);
+  color: var(--nova-text);
+  cursor: pointer;
+  transition:
+    border-color var(--nova-fast) var(--nova-ease),
+    background var(--nova-fast) var(--nova-ease);
+}
+.universe-step:hover:not(:disabled) {
+  border-color: rgba(255, 193, 138, 0.7);
+  background: rgba(255, 193, 138, 0.1);
+}
+.universe-step:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.universe-state {
+  display: flex;
+  min-height: 320px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  text-align: center;
+}
+.universe-note {
+  margin: 0;
+  font-size: 13px;
+  color: var(--nova-muted);
+}
+.universe-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--nova-starlight);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+/* ── Channel logo plate ──────────────────────────────────────────────── */
+
+.universe-plate {
+  position: relative;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  box-sizing: border-box;
+  border-radius: 22px;
+  border: 1px solid rgba(255, 255, 255, 0.7);
+  background: linear-gradient(160deg, #fdfcf9 0%, #ece8e1 100%);
+  box-shadow:
+    0 6px 0 #b8b0a4,
+    0 26px 50px rgba(0, 0, 0, 0.55);
+}
+.universe-plate.is-tint,
+.universe-plate.is-fill,
+.universe-plate.is-none {
+  border-color: rgba(255, 255, 255, 0.16);
+  box-shadow:
+    0 6px 0 rgba(0, 0, 0, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 26px 50px rgba(0, 0, 0, 0.55);
+}
+.universe-plate.is-none {
+  background: radial-gradient(circle at 35% 25%, #2d2933, #121118 75%);
+}
+.universe-plate.is-round {
+  border-radius: 50%;
+  box-shadow:
+    inset 0 -10px 18px rgba(0, 0, 0, 0.14),
+    0 20px 40px rgba(0, 0, 0, 0.55);
+}
+.universe-plate.is-round.is-light {
+  background: radial-gradient(circle at 35% 25%, #ffffff 0%, #f1eee8 55%, #d9d3ca 100%);
+}
+.universe-plate-logo {
+  max-width: 78%;
+  max-height: 64%;
+  object-fit: contain;
+  pointer-events: none;
+}
+.universe-plate-cover {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+}
+.universe-monogram {
+  font-size: 30px;
+  font-weight: 300;
+  letter-spacing: 0.08em;
+  color: var(--nova-starlight);
+}
+
+/* ── Shelf ───────────────────────────────────────────────────────────── */
+
+.universe-shelf {
+  display: flex;
+  gap: 30px;
+  padding: 40px 48px 70px;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
+  perspective: 1400px;
+}
+.universe-shelf::-webkit-scrollbar {
+  display: none;
+}
+.universe-shelf-item {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+  scroll-snap-align: center;
+  cursor: pointer;
+  transform-style: preserve-3d;
+}
+.universe-shelf-plate {
+  width: 196px;
+  height: 124px;
+  transform: rotateY(-16deg) rotateX(7deg);
+  opacity: 0.72;
+  -webkit-box-reflect: below 8px linear-gradient(transparent 60%, rgba(255, 255, 255, 0.16));
+  transition:
+    transform 260ms var(--nova-ease),
+    opacity 260ms var(--nova-ease),
+    box-shadow 260ms var(--nova-ease);
+}
+.universe-shelf-item:hover .universe-shelf-plate {
+  opacity: 0.92;
+  transform: rotateY(-10deg) rotateX(5deg) translateY(-4px);
+}
+.universe-shelf-item.is-active .universe-shelf-plate {
+  opacity: 1;
+  transform: rotateY(0deg) rotateX(0deg) translateY(-10px) scale(1.06);
+  box-shadow:
+    0 6px 0 #b8b0a4,
+    0 26px 50px rgba(0, 0, 0, 0.55),
+    0 0 0 3px #090a0f,
+    0 0 0 5px var(--nova-starlight),
+    0 0 60px rgba(255, 193, 138, 0.45);
+}
+.universe-shelf-name {
+  max-width: 196px;
+  margin-top: 26px;
+  overflow: hidden;
+  font-size: 13px;
+  color: var(--nova-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.universe-shelf-item.is-active .universe-shelf-name {
+  color: var(--nova-text);
+}
+
+/* ── Ring ────────────────────────────────────────────────────────────── */
+
+.universe-ring {
+  position: relative;
+  container-type: inline-size;
+  height: 400px;
+  margin: 0 40px;
+}
+.universe-ring-orbit {
+  position: absolute;
+  left: 50%;
+  top: 46%;
+  width: 88%;
+  height: 34%;
+  border: 1.4px solid rgba(255, 193, 138, 0.45);
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+.universe-ring-orbit.is-outer {
+  width: 96%;
+  height: 42%;
+  border: 1px dashed rgba(245, 243, 240, 0.08);
+}
+.universe-ring-coin {
+  position: absolute;
+  left: 50%;
+  top: 46%;
+  width: 156px;
+  height: 156px;
+  margin: -78px 0 0 -78px;
+  cursor: pointer;
+  transform: translate(calc(var(--x) * 1cqw), var(--y)) scale(var(--s));
+  opacity: var(--o);
+  filter: blur(var(--b));
+  transition:
+    transform 440ms var(--nova-ease),
+    opacity 440ms var(--nova-ease),
+    filter 440ms var(--nova-ease);
+}
+.universe-ring-coin .universe-plate {
+  width: 100%;
+  height: 100%;
+}
+.universe-ring-coin:hover {
+  opacity: 1;
+}
+.universe-ring-coin.is-active .universe-plate {
+  box-shadow:
+    inset 0 -10px 18px rgba(0, 0, 0, 0.14),
+    0 20px 40px rgba(0, 0, 0, 0.55),
+    0 0 0 3px #090a0f,
+    0 0 0 5px var(--nova-starlight),
+    0 0 70px rgba(255, 193, 138, 0.5);
+}
+
+/* ── Title banner ────────────────────────────────────────────────────── */
+
+.universe-banner {
+  position: absolute;
+  inset: 0;
+  display: block;
+  overflow: hidden;
+  background: #11131b;
+}
+.universe-banner-art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+}
+.universe-banner-art.is-poster {
+  filter: blur(18px) saturate(1.1) brightness(0.7);
+  transform: scale(1.2);
+}
+.universe-banner-empty {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(70% 70% at 30% 30%, rgba(255, 193, 138, 0.16), transparent 70%), #11131b;
+}
+.universe-banner-shade {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    0deg,
+    rgba(7, 8, 12, 0.92) 0%,
+    rgba(7, 8, 12, 0.3) 45%,
+    transparent 72%
+  );
+}
+.universe-banner-title {
+  position: absolute;
+  left: 7%;
+  right: 7%;
+  bottom: 9%;
+  overflow: hidden;
+  font-size: clamp(15px, 1.4vw, 22px);
+  font-weight: 400;
+  letter-spacing: 0.03em;
+  color: var(--nova-text);
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.universe-banner-logo {
+  max-width: 62%;
+  max-height: 72px;
+}
+
+/* ── Gallery ─────────────────────────────────────────────────────────── */
+
+.universe-gallery {
+  position: relative;
+  height: clamp(260px, 26vw, 360px);
+  perspective: 1700px;
+}
+.universe-gallery-card {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  width: clamp(380px, 38vw, 560px);
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: 22px;
+  border: 1px solid rgba(245, 243, 240, 0.14);
+  cursor: pointer;
+  opacity: var(--o);
+  transform: translateX(-50%) translateX(var(--x)) translateZ(var(--z)) rotateY(var(--r));
+  box-shadow: 0 40px 80px rgba(0, 0, 0, 0.6);
+  -webkit-box-reflect: below 8px linear-gradient(transparent 72%, rgba(255, 255, 255, 0.12));
+  transition:
+    transform 480ms var(--nova-ease),
+    opacity 480ms var(--nova-ease),
+    border-color 240ms var(--nova-ease);
+}
+.universe-gallery-card.is-active {
+  border-color: rgba(255, 193, 138, 0.85);
+  box-shadow:
+    0 40px 80px rgba(0, 0, 0, 0.6),
+    0 0 80px rgba(255, 193, 138, 0.3);
+}
+
+/* ── Hero + tilted shelf ─────────────────────────────────────────────── */
+
+.universe-hero {
+  position: relative;
+  display: flex;
+  min-height: clamp(380px, 40vw, 540px);
+  align-items: flex-end;
+  padding: 0 0 56px;
+  overflow: hidden;
+}
+.universe-hero-art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 60% 30%;
+  animation: universe-fade 520ms var(--nova-ease);
+}
+.universe-hero-art.is-poster {
+  filter: blur(24px) brightness(0.6);
+  transform: scale(1.2);
+}
+.universe-hero-shade {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(
+      90deg,
+      rgba(7, 8, 12, 0.96) 0%,
+      rgba(7, 8, 12, 0.7) 36%,
+      rgba(7, 8, 12, 0.1) 72%
+    ),
+    linear-gradient(0deg, #07080c 0%, rgba(7, 8, 12, 0) 45%);
+}
+.universe-hero .universe-detail {
+  position: relative;
+  padding: 0 48px;
+}
+.universe-hero-shelf {
+  display: flex;
+  gap: 16px;
+  padding: 18px 48px 44px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  perspective: 1200px;
+  perspective-origin: 50% -40%;
+}
+.universe-hero-shelf::-webkit-scrollbar {
+  display: none;
+}
+.universe-hero-card {
+  position: relative;
+  flex: 0 0 auto;
+  width: 212px;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: 16px;
+  border: 1px solid rgba(245, 243, 240, 0.14);
+  cursor: pointer;
+  opacity: 0.7;
+  transform: rotateX(16deg);
+  transform-origin: 50% 0;
+  box-shadow: 0 24px 40px rgba(0, 0, 0, 0.55);
+  transition:
+    transform 300ms var(--nova-ease),
+    opacity 300ms var(--nova-ease),
+    border-color 200ms var(--nova-ease);
+}
+.universe-hero-card .universe-banner-title {
+  font-size: 13px;
+}
+.universe-hero-card .universe-banner-logo {
+  max-height: 34px;
+  max-width: 70%;
+}
+.universe-hero-card:hover {
+  opacity: 0.92;
+  transform: rotateX(8deg) translateY(-4px);
+}
+.universe-hero-card.is-active {
+  opacity: 1;
+  border-color: rgba(255, 193, 138, 0.9);
+  transform: rotateX(0deg) translateY(-8px);
+  box-shadow:
+    0 24px 40px rgba(0, 0, 0, 0.55),
+    0 0 50px rgba(255, 193, 138, 0.35);
+}
+
+/* ── Sphere ──────────────────────────────────────────────────────────── */
+
+.universe-sphere {
+  position: relative;
+  height: clamp(520px, 62vh, 780px);
+  overflow: hidden;
+  border-radius: 28px;
+  border: 1px solid rgba(245, 243, 240, 0.06);
+  background:
+    radial-gradient(45% 55% at 64% 50%, rgba(255, 193, 138, 0.08), transparent 70%),
+    linear-gradient(180deg, #0b0d14, #06070b);
+}
+.universe-sphere-backdrop {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 30%;
+  animation: universe-fade 620ms var(--nova-ease);
+}
+.universe-sphere-shade {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(90deg, rgba(6, 7, 11, 0.85), rgba(6, 7, 11, 0) 48%);
+}
+.universe-sphere.is-title .universe-sphere-shade {
+  background:
+    linear-gradient(
+      90deg,
+      rgba(6, 7, 11, 0.96) 0%,
+      rgba(6, 7, 11, 0.8) 32%,
+      rgba(6, 7, 11, 0.5) 62%,
+      rgba(6, 7, 11, 0.72) 100%
+    ),
+    linear-gradient(0deg, rgba(6, 7, 11, 0.95) 0%, transparent 42%);
+}
+.universe-sphere-host {
+  position: absolute;
+  inset: 0;
+}
+.universe-sphere-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: none;
+}
+.universe-sphere-panel {
+  position: absolute;
+  left: 8px;
+  bottom: 48px;
+  z-index: 2;
+  pointer-events: none;
+}
+.universe-sphere-panel button {
+  pointer-events: auto;
+}
+@media (max-width: 899px) {
+  .universe-sphere-panel {
+    left: 0;
+    right: 0;
+    bottom: 24px;
+  }
+}
+.universe-sphere-loading,
+.universe-sphere-fallback {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  color: var(--nova-muted);
+  font-size: 14px;
+  text-align: center;
+}
+.universe-sphere-fallback {
+  z-index: 3;
+}
+.universe-sphere-spinner {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 193, 138, 0.18);
+  border-top-color: var(--nova-starlight);
+  animation: universe-spin 1.1s linear infinite;
+}
+
+@keyframes universe-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes universe-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .universe-shelf-plate,
+  .universe-ring-coin,
+  .universe-gallery-card,
+  .universe-hero-card,
+  .universe-switch-option {
+    transition: none;
+  }
+  .universe-hero-art,
+  .universe-sphere-backdrop {
+    animation: none;
+  }
+  .universe-sphere-spinner {
+    animation-duration: 3s;
+  }
+}

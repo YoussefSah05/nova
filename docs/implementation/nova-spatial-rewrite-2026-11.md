@@ -41,6 +41,42 @@ The first pass (an `OrbitCatalog` over 20-title chapters, a Live surface above t
 - **New / edit profile**: the same slab, light title, pill name field, round 44 px colour swatches in one row with a starlight ring on the chosen one.
 - **Verified** by snapshot: My Universe (watchlist and history), Settings (playback & captions), New profile. A film page after the Button change was not captured: the validation window reported `visibilityState=hidden`, which pauses animation frames, so motion-driven content stayed at its start state. Tests cover behaviour; the look of title pages with the new pills is unverified.
 
+## Fourth pass — My Universe showcases
+
+- **Presentation switch** beside the saved-list filters, remembered per media type
+  (`nova.universe.showcase.<tab>`). Channels: Sphere (default), Shelf, Ring, Grid. Films and
+  shows: Hero (default), Gallery, Sphere, Grid. Search and order apply to every view; the
+  showcases read the first page of the grid query (Sphere 16, Ring 12, others 40–60) and link
+  to Grid when there are more.
+- **Sphere** (`showcase/SphereScene.tsx`, lazy): saved items as lit WebGL planets around a
+  gold-lined core with a ring, fog and stars. Channel logos sit on a surface picked from the
+  logo's tone (porcelain for dark ink, the logo's own colour for boxed or light logos, a monogram
+  without one); film planets wrap the backdrop. Drag to turn, click or arrow keys to bring a
+  planet forward, Pause/Spin, Enter for the main action. Rendering stops while the screen is
+  inactive, hidden or off screen; Reduce motion stops turning. Without WebGL or after a context
+  loss it shows a designed message and a button to the Shelf or Hero view.
+- **Shelf / Ring** for channels and **Gallery / Hero + tilted shelf** for titles, all with
+  starlight selection, arrow keys, previous/next buttons and Reduce-motion stills. Choosing a
+  logo or banner selects it; Watch live / View details acts (no accidental play).
+- **Artwork**: banners use `get_title_art` (text-free backdrop + title logo) for the selected
+  and nearby titles, the summary backdrop otherwise, and a blurred poster when a title has no
+  backdrop. No new artwork provider was added.
+- **Verified** with a scratch copy of the real library (deleted afterwards) in the validation
+  window: Hero, Gallery, film Sphere, channel Sphere and Shelf render with real art. The Ring
+  view's coin layout was fixed after a capture showed every coin stacked in the centre; the fix
+  (container-relative offsets) was not captured, because the validation window stopped
+  delivering new frames. Gallery spacing was widened after the same session, also not
+  recaptured.
+- **Bundle**: `features/orbit/placeholder.ts` imported three.js for its GPU texture, which put
+  the renderer in an eager chunk once a second scene shared it (Home grew to 1.39 MB). The
+  texture moved to `placeholderTexture.ts` (used only by the lazy Orbit scene), and three.js is
+  emitted as the shared `react-three-fiber` renderer chunk the ADR 0016 budget expects. Build
+  budget passes: startup 415.1 KB, Profile + Home 641.7 KB, player 780.4 KB; the renderer chunk
+  (752.6 KB) loads only with a WebGL scene.
+- **Data notes**: one provider logo in the copy was a Cloudflare "content restricted" image
+  rather than a logo; Nova shows it as given. The user's profile has nothing saved yet, so these
+  views show their empty states until titles or channels are saved.
+
 ## Not done / not verified
 
 - Optional muted preview video on focus: not implemented (spec marks it optional; needs a cheap preview source per title).

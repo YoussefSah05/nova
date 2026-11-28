@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
@@ -20,6 +20,13 @@ vi.mock("@/app/navigation/useNav", () => ({ useNavActions: () => ({ switchTo: st
 vi.mock("@/app/screenContext", () => ({ useScreenScroll: () => ({ current: null }) }));
 vi.mock("@/sections/shared/NoPlaylist", () => ({ NoPlaylist: () => <p>Add a playlist</p> }));
 vi.mock("./LibraryHistory", () => ({ LibraryHistory: () => <p>History view</p> }));
+vi.mock("./showcase/Showcase", () => ({
+  Showcase: (props: { view: string; tab: string }) => (
+    <p>
+      {props.view} showcase of {props.tab}
+    </p>
+  ),
+}));
 vi.mock("@/features/browse/BrowseGrid", () => ({
   BrowseGrid: (props: { filters: BrowseFilters; emptyState: ReactNode }) => {
     state.grid(props);
@@ -31,6 +38,10 @@ beforeEach(() => {
   Element.prototype.scrollIntoView = vi.fn();
   state.source = 1;
   state.hasSource = true;
+  window.localStorage.clear();
+  for (const tab of ["live", "movies", "series"]) {
+    window.localStorage.setItem(`nova.universe.showcase.${tab}`, "grid");
+  }
 });
 
 it("switches saved membership, media type and search, then resets controls for a new source", async () => {
@@ -80,4 +91,32 @@ it("offers playlist setup when there is no source", () => {
   render(<LibrarySection />);
   expect(screen.getByText("Add a playlist")).toBeInTheDocument();
   expect(state.grid).not.toHaveBeenCalled();
+});
+
+it("offers each showcase per media type and remembers the choice", async () => {
+  window.localStorage.clear();
+  const user = userEvent.setup();
+  render(<LibrarySection />);
+  expect(screen.getByText("hero showcase of movies")).toBeInTheDocument();
+  expect(state.grid).not.toHaveBeenCalled();
+  const presentation = screen.getByRole("group", { name: "Presentation" });
+  for (const name of ["Hero", "Gallery", "Sphere", "Grid"]) {
+    expect(within(presentation).getByRole("button", { name })).toBeInTheDocument();
+  }
+  await user.click(within(presentation).getByRole("button", { name: "Gallery" }));
+  expect(screen.getByText("gallery showcase of movies")).toBeInTheDocument();
+  expect(window.localStorage.getItem("nova.universe.showcase.movies")).toBe("gallery");
+  screen.getByRole("combobox", { name: "Saved media type" }).focus();
+  await user.keyboard("{ArrowDown}{ArrowDown}");
+  await user.click(screen.getByRole("option", { name: "Channels" }));
+  expect(screen.getByText("sphere showcase of live")).toBeInTheDocument();
+  for (const name of ["Sphere", "Shelf", "Ring", "Grid"]) {
+    expect(within(presentation).getByRole("button", { name })).toBeInTheDocument();
+  }
+  await user.click(within(presentation).getByRole("button", { name: "Grid" }));
+  expect(state.grid).toHaveBeenLastCalledWith(expect.objectContaining({ tab: "live" }));
+  expect(within(presentation).getByRole("button", { name: "Grid" })).toHaveAttribute(
+    "aria-pressed",
+    "true"
+  );
 });

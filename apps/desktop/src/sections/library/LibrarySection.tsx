@@ -26,6 +26,10 @@ import "@/features/orbit/orbit.css";
 import "./universe.css";
 import { ContinueStrip } from "./ContinueStrip";
 import { LibraryHistory } from "./LibraryHistory";
+import { useShowcaseView } from "./showcase/model";
+import { ShowcaseSwitch } from "./showcase/parts";
+import { Showcase } from "./showcase/Showcase";
+import "./showcase/showcase.css";
 
 const SAVED: BrowseFilters = { watchlistOnly: true, sort: "title" };
 const SELECT =
@@ -219,6 +223,7 @@ function SavedView({
   const [tab, setTab] = useState<BrowseTab>("movies");
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<"title" | "recentlyAdded">("title");
+  const [showcase, setShowcase] = useShowcaseView(tab);
   const query = useDeferredValue(search.trim());
   const scrollRef = useScreenScroll();
   const activate = useActivate();
@@ -232,6 +237,40 @@ function SavedView({
       favoritesOnly: view === "favourites",
     }),
     [query, sort, view]
+  );
+  const emptyState = (
+    <div className="universe-empty">
+      <span className="universe-empty-mark" aria-hidden>
+        {view === "watchlist" ? (
+          <BookmarkIcon size={22} strokeWidth={1.4} />
+        ) : (
+          <HeartIcon size={22} strokeWidth={1.4} />
+        )}
+      </span>
+      <p className="universe-empty-title">
+        {query
+          ? "No saved titles match"
+          : view === "watchlist"
+            ? "Something to look forward to"
+            : "Keep your favourites close"}
+      </p>
+      <p className="universe-empty-body">
+        {query
+          ? "Try another title or clear your search."
+          : view === "watchlist"
+            ? "Add titles with the plus button. They’ll be waiting here in this playlist."
+            : "Use the heart on any title to save it here in this playlist."}
+      </p>
+      <button
+        type="button"
+        className="orbit-button mt-2"
+        onClick={() => (query ? setSearch("") : switchTo(tab))}
+      >
+        {query
+          ? "Clear search"
+          : `Browse ${tab === "movies" ? "films" : tab === "series" ? "shows" : "channels"}`}
+      </button>
+    </div>
   );
   return (
     <div className="flex flex-col gap-6">
@@ -271,52 +310,34 @@ function SavedView({
             ]}
           />
         )}
+        <span className="universe-switch-gap" aria-hidden />
+        <ShowcaseSwitch tab={tab} view={showcase} onView={setShowcase} />
       </div>
-      <BrowseGrid
-        tab={tab}
-        profileId={profileId}
-        sourceId={sourceId}
-        filters={filters}
-        scrollRef={scrollRef}
-        layout={tab === "series" ? "landscape" : "poster"}
-        onActivate={activate}
-        onToggleFavorite={toggleFavorite}
-        onToggleWatchlist={toggleWatchlist}
-        emptyState={
-          <div className="universe-empty">
-            <span className="universe-empty-mark" aria-hidden>
-              {view === "watchlist" ? (
-                <BookmarkIcon size={22} strokeWidth={1.4} />
-              ) : (
-                <HeartIcon size={22} strokeWidth={1.4} />
-              )}
-            </span>
-            <p className="universe-empty-title">
-              {query
-                ? "No saved titles match"
-                : view === "watchlist"
-                  ? "Something to look forward to"
-                  : "Keep your favourites close"}
-            </p>
-            <p className="universe-empty-body">
-              {query
-                ? "Try another title or clear your search."
-                : view === "watchlist"
-                  ? "Add titles with the plus button. They’ll be waiting here in this playlist."
-                  : "Use the heart on any title to save it here in this playlist."}
-            </p>
-            <button
-              type="button"
-              className="orbit-button mt-2"
-              onClick={() => (query ? setSearch("") : switchTo(tab))}
-            >
-              {query
-                ? "Clear search"
-                : `Browse ${tab === "movies" ? "films" : tab === "series" ? "shows" : "channels"}`}
-            </button>
-          </div>
-        }
-      />
+      {showcase === "grid" ? (
+        <BrowseGrid
+          tab={tab}
+          profileId={profileId}
+          sourceId={sourceId}
+          filters={filters}
+          scrollRef={scrollRef}
+          layout={tab === "series" ? "landscape" : "poster"}
+          onActivate={activate}
+          onToggleFavorite={toggleFavorite}
+          onToggleWatchlist={toggleWatchlist}
+          emptyState={emptyState}
+        />
+      ) : (
+        <Showcase
+          view={showcase}
+          tab={tab}
+          profileId={profileId}
+          sourceId={sourceId}
+          filters={filters}
+          emptyState={emptyState}
+          onActivate={activate}
+          onView={setShowcase}
+        />
+      )}
     </div>
   );
 }

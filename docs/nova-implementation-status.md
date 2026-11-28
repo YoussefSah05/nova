@@ -30,6 +30,10 @@ the player's visual layer (header, controls, loading, paused and failed states w
 follow the same language; titles without artwork get designed cards in every Orbit renderer.
 Third pass: shared Button and Select are Spatial pills app-wide; My Universe list view, Settings
 and the profile dialog are restyled.
+Fourth pass: My Universe saved lists get a presentation switch, remembered per media type.
+Channels: Sphere (WebGL planets, three.js loaded on demand), Shelf, Ring, Grid. Films and shows:
+Hero, Gallery, Sphere, Grid. Art is the TMDB text-free backdrop plus title logo already selected
+by `crates/enrich/src/tmdb_art.rs`.
 Details and open items:
 [`implementation/nova-spatial-rewrite-2026-11.md`](implementation/nova-spatial-rewrite-2026-11.md).
 

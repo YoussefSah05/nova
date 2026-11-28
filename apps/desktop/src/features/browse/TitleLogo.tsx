@@ -15,7 +15,7 @@ export function TitleLogo({
 }: {
   title: string;
   logoUrl: string | null | undefined;
-  as?: "h1" | "h2" | "span";
+  as?: "h1" | "h2" | "h3" | "span";
   className?: string;
   logoClassName?: string;
 }) {
