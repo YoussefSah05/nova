@@ -746,13 +746,20 @@ export function patchItemEverywhere(
   qc: QueryClient,
   profileId: string,
   sourceId: number,
-  key: string,
+  target: BrowseItem | string,
   patch: ItemPatch
 ): () => void {
   const inverse: ItemPatch = {};
+  const key = typeof target === "string" ? target : target.key;
+  // A live channel is one row (its representative) whatever the view calls
+  // it: Broadcast's `live-channel-…` items and the guide's `live-<id>` rows.
+  const keys = new Set([key]);
+  if (typeof target !== "string" && target.kind === "live") keys.add(`live-${target.id}`);
+  const matches = (item: BrowseItem) =>
+    keys.has(item.key) || (item.kind === "live" && keys.has(`live-${item.id}`));
 
   const mapItem = (item: BrowseItem): BrowseItem => {
-    if (item.key !== key) return item;
+    if (!matches(item)) return item;
     if (patch.isFavorite !== undefined && inverse.isFavorite === undefined)
       inverse.isFavorite = item.isFavorite;
     if (patch.isInWatchlist !== undefined && inverse.isInWatchlist === undefined)
@@ -782,7 +789,7 @@ export function patchItemEverywhere(
             ...data,
             pages: data.pages.map((page) =>
               page.map((c) => {
-                if (`live-${c.id}` !== key) return c;
+                if (!keys.has(`live-${c.id}`)) return c;
                 if (patch.isFavorite !== undefined && inverse.isFavorite === undefined)
                   inverse.isFavorite = c.isFavorite;
                 if (patch.isInWatchlist !== undefined && inverse.isInWatchlist === undefined)
@@ -799,7 +806,7 @@ export function patchItemEverywhere(
     (data) =>
       data
         ? data.map((s) => {
-            if (seriesKey(s) !== key) return s;
+            if (!keys.has(seriesKey(s))) return s;
             if (patch.isFavorite !== undefined && inverse.isFavorite === undefined)
               inverse.isFavorite = s.isFavorite;
             if (patch.isInWatchlist !== undefined && inverse.isInWatchlist === undefined)
@@ -811,7 +818,7 @@ export function patchItemEverywhere(
 
   return () => {
     if (Object.keys(inverse).length === 0) return;
-    patchItemEverywhere(qc, profileId, sourceId, key, inverse);
+    patchItemEverywhere(qc, profileId, sourceId, target, inverse);
   };
 }
 
@@ -851,6 +858,15 @@ export function invalidateMembershipRails(
       return Boolean(filters?.favoritesOnly || filters?.watchlistOnly);
     },
   });
+  // The live guide's Favourites list.
+  if (tab === "live") {
+    void qc.invalidateQueries({
+      queryKey: browseKeys.source(profileId, sourceId),
+      predicate: (q) =>
+        q.queryKey[3] === "guideChannels" &&
+        Boolean((q.queryKey[4] as { favoritesOnly?: boolean } | undefined)?.favoritesOnly),
+    });
+  }
 }
 
 export function liveChannelToItem(c: LiveChannelSummary): BrowseItem {

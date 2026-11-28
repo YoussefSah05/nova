@@ -82,7 +82,7 @@ export function useLibraryActions(): LibraryActions {
   const toggle = useCallback(
     async (item: BrowseItem, flag: Flag, next: boolean) => {
       if (activeSourceId === null) return false;
-      const rollback = patchItemEverywhere(qc, profile.id, activeSourceId, item.key, {
+      const rollback = patchItemEverywhere(qc, profile.id, activeSourceId, item, {
         [flag]: next,
       });
       const rollbackDiscovery = patchDiscovery(qc, profile.id, item.key, { [flag]: next });

@@ -2,9 +2,12 @@ import { renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
-import type { CanonicalMediaSummary, SeriesSummary } from "@/types";
+import type { CanonicalMediaSummary, Channel, LiveChannelSummary, SeriesSummary } from "@/types";
 import {
   browseKeys,
+  channelToItem,
+  liveChannelToItem,
+  type BrowseItem,
   invalidateMembershipRails,
   fetchBrowsePage,
   patchItemEverywhere,
@@ -138,5 +141,68 @@ it("refreshes saved grids and their counts without invalidating unrelated views"
   expect(client.getQueryState(count)?.isInvalidated).toBe(true);
   expect(client.getQueryState(regular)?.isInvalidated).toBe(false);
   expect(client.getQueryState(otherSource)?.isInvalidated).toBe(false);
+  client.clear();
+});
+it("a live channel's favourite reaches Broadcast and the guide, whichever view set it", () => {
+  const client = new QueryClient();
+  const summary: LiveChannelSummary = {
+    key: "arte",
+    sourceId: 1,
+    family: "Arte",
+    title: "Arte",
+    edition: "",
+    language: null,
+    country: "fr",
+    number: null,
+    representativeId: 42,
+    logoUrl: null,
+    category: null,
+    region: null,
+    isFavorite: false,
+    isInWatchlist: false,
+    variants: [],
+  };
+  const broadcastItem = liveChannelToItem(summary);
+  const guideRow = broadcastItem.channel!;
+  const orbitKey = [...browseKeys.grid("p", 1, "live", {}), "orbit"];
+  const guideKey = [...browseKeys.source("p", 1), "guideChannels", { kind: "playlist" }];
+  const reset = () => {
+    client.setQueryData(orbitKey, { pages: [[broadcastItem]], pageParams: [0] });
+    client.setQueryData(guideKey, { pages: [[guideRow]], pageParams: [0] });
+  };
+  const orbit = () =>
+    client.getQueryData<{ pages: BrowseItem[][] }>(orbitKey)!.pages[0][0].isFavorite;
+  const guide = () => client.getQueryData<{ pages: Channel[][] }>(guideKey)!.pages[0][0].isFavorite;
+
+  // Set from Broadcast (a `live-channel-…` item).
+  reset();
+  const undo = patchItemEverywhere(client, "p", 1, broadcastItem, { isFavorite: true });
+  expect([orbit(), guide()]).toEqual([true, true]);
+  undo();
+  expect([orbit(), guide()]).toEqual([false, false]);
+
+  // Set from a guide row (a `live-<id>` item).
+  reset();
+  patchItemEverywhere(client, "p", 1, channelToItem(guideRow), { isFavorite: true });
+  expect([orbit(), guide()]).toEqual([true, true]);
+  client.clear();
+});
+it("a live favourite refreshes the guide's Favourites list", async () => {
+  const client = new QueryClient();
+  const favourites = [
+    ...browseKeys.source("p", 1),
+    "guideChannels",
+    { kind: "playlist", favoritesOnly: true },
+  ];
+  const all = [
+    ...browseKeys.source("p", 1),
+    "guideChannels",
+    { kind: "playlist", favoritesOnly: false },
+  ];
+  client.setQueryData(favourites, { pages: [[]], pageParams: [0] });
+  client.setQueryData(all, { pages: [[]], pageParams: [0] });
+  invalidateMembershipRails(client, "p", 1, "live");
+  expect(client.getQueryState(favourites)?.isInvalidated).toBe(true);
+  expect(client.getQueryState(all)?.isInvalidated).toBe(false);
   client.clear();
 });

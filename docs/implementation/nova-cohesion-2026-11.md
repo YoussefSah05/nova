@@ -104,3 +104,20 @@ thin N, gold arc, star) in the collapsed rail and the favicon, and the wordmark
 on the boot screen. The unused `LiquidMark` and its vendored shader
 (`vendor/liquid-logo`), which only drew the old N, are removed. The macOS app
 icon is still the old N.
+
+## 4. Feature interconnection
+
+**Audit.** Favourite and watchlist actions on every surface go through
+`useLibraryActions` (optimistic patch of every cached copy, rollback on
+failure, membership rails refreshed). Playback close refreshes Continue
+Watching, detail progress and show counts. Search results open through the
+shared `useActivate`, and Moments play at the quoted second.
+
+**Bug fixed.** Live channels have two keys: Broadcast/Orbit items
+(`live-channel-<source>-<key>`) and guide rows (`live-<id>`). The optimistic
+patch matched only the toggled key, so a favourite set in Broadcast left the
+guide row's heart off (and the reverse), and the guide's Favourites list kept
+its old rows until it went stale. `patchItemEverywhere` now takes the toggled
+item and matches a live channel by its representative row in every view, and
+a live toggle refreshes the guide's Favourites list. Covered by two tests in
+`features/browse/queries.test.tsx`.
