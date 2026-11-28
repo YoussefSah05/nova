@@ -103,7 +103,7 @@ export function SettingsModal({
               previousFocus.isConnected &&
               previousFocus !== document.body
                 ? previousFocus
-                : document.querySelector<HTMLElement>('[aria-label="Profile and settings"]');
+                : document.querySelector<HTMLElement>("[data-account-menu]");
             target?.focus();
           }}
           className="fixed left-1/2 top-1/2 z-50 h-[calc(100dvh-48px)] max-h-[800px] w-[calc(100vw-48px)] max-w-5xl -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-2xl border border-border bg-background shadow-2xl outline-none"

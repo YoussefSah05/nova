@@ -146,7 +146,6 @@ function ResumeFrame({ item }: { item: ContinueWatchingItem }) {
   );
 }
 
-
 function SpotlightFrame({ item }: { item: BrowseItem }) {
   const { profile } = useSession();
   const { playItem } = usePlayback();
@@ -173,7 +172,9 @@ function SpotlightFrame({ item }: { item: BrowseItem }) {
           logoClassName="max-h-36 md:max-h-44 max-w-[min(34rem,90%)] drop-shadow-[0_6px_24px_rgba(0,0,0,0.55)]"
         />
         {item.subtitle && (
-          <p className="text-[15px] font-medium text-white/80">{item.subtitle.replace(" / ", " · ")}</p>
+          <p className="text-[15px] font-medium text-white/80">
+            {item.subtitle.replace(" / ", " · ")}
+          </p>
         )}
         {overview && (
           <p className="line-clamp-2 max-w-xl text-[15px] leading-relaxed text-white/75">
@@ -196,7 +197,11 @@ function SpotlightFrame({ item }: { item: BrowseItem }) {
           <Button
             variant="glass"
             size="iconLg"
-            aria-label={item.isInWatchlist ? `Remove ${item.title} from My List` : `Add ${item.title} to My List`}
+            aria-label={
+              item.isInWatchlist
+                ? `Remove ${item.title} from My List`
+                : `Add ${item.title} to My List`
+            }
             aria-pressed={item.isInWatchlist}
             onClick={() => void toggleWatchlist(item, !item.isInWatchlist)}
           >

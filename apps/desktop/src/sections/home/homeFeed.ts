@@ -39,7 +39,9 @@ export function homeFeed(
     .slice(0, 2);
   return {
     hero,
-    alsoInProgress: watching.filter((i) => i !== hero && !upNext.includes(i)).slice(0, CONTINUE_ROW_SIZE),
+    alsoInProgress: watching
+      .filter((i) => i !== hero && !upNext.includes(i))
+      .slice(0, CONTINUE_ROW_SIZE),
     upNext,
     recentChannels: [...live].sort(byNewest),
     seedMovie: [...movies].sort(byNewest).find((m) => m.entityId) ?? null,

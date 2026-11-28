@@ -18,6 +18,16 @@ along with lint/typecheck/build checks. Visual/device qualification and independ
 open. Contract, reconciliation and measurements:
 [`implementation/design-performance-stack-2026-11.md`](implementation/design-performance-stack-2026-11.md).
 
+### NOVA Spatial 2.0 — 2026-11-28
+
+The kit in `docs/design/nova-spatial-kit/` is implemented across Discover, Live, Movies, Series
+and My Universe: one Orbit engine (WebGL scene, CSS 3D fallback, reduced-motion still), the 72 px
+header, Warp into title pages, in-stage episodes, live schedule truth, browse-position memory and
+Continue Watching removal (profile migration 0047, `dismiss_continue_watching`). Lint, typecheck
+and the full test suites pass. No provider, device or frame-time verification is claimed.
+Details and open items:
+[`implementation/nova-spatial-rewrite-2026-11.md`](implementation/nova-spatial-rewrite-2026-11.md).
+
 ### Frontend design contract and redesign — 2026-11-18
 
 Cross-application presentation and interaction changes are implemented; visual acceptance is

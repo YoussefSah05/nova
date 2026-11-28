@@ -20,11 +20,11 @@ export interface AccentTheme {
 export const ACCENT_THEMES: AccentTheme[] = [
   {
     id: "amber",
-    label: "Amber",
-    primary: "#e0a33e",
-    hi: "#e9b65f",
-    lo: "#dd9f37",
-    glowRgb: "224, 163, 62",
+    label: "Starlight",
+    primary: "#ffc18a",
+    hi: "#ffe0c4",
+    lo: "#f0a96b",
+    glowRgb: "255, 193, 138",
   },
   {
     id: "teal",

@@ -8,15 +8,15 @@
 import type { SeriesSummary } from "@/types";
 import { seriesKey, type BrowseItem } from "@/features/browse/queries";
 
-export const SECTIONS = ["home", "movies", "series", "live", "library"] as const;
+export const SECTIONS = ["home", "live", "movies", "series", "library"] as const;
 export type SectionId = (typeof SECTIONS)[number];
 
 export const SECTION_LABELS: Record<SectionId, string> = {
-  home: "Home",
+  home: "Discover",
+  live: "Live",
   movies: "Movies",
   series: "Series",
-  live: "Live",
-  library: "Library",
+  library: "My Universe",
 };
 
 /// A screen. Pages carry the card they were opened from as a seed, so they

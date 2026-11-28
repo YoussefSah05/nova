@@ -38,7 +38,7 @@ export function ContinueShows({
       <h2 id="shows-continue" className="font-display text-[28px] font-medium">
         Continue your shows
       </h2>
-      <ul className="grid grid-cols-3 gap-6">
+      <ul className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
         {items.map((item) => (
           <li key={`${item.mediaKind}-${item.mediaId}`}>
             <ContinueCard item={item} show={cards.get(item.seriesTitle!) ?? null} />

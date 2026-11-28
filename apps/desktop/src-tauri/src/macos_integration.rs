@@ -235,11 +235,11 @@ pub async fn window_environment<R: Runtime>(
 /// Menu command identifiers sent as `menu:command`.
 pub mod menu_ids {
     pub const SECTIONS: [(&str, &str, &str); 5] = [
-        ("nav:home", "Home", "CmdOrCtrl+1"),
-        ("nav:movies", "Movies", "CmdOrCtrl+2"),
-        ("nav:series", "Series", "CmdOrCtrl+3"),
-        ("nav:live", "Live", "CmdOrCtrl+4"),
-        ("nav:library", "Library", "CmdOrCtrl+5"),
+        ("nav:home", "Discover", "CmdOrCtrl+1"),
+        ("nav:live", "Live", "CmdOrCtrl+2"),
+        ("nav:movies", "Movies", "CmdOrCtrl+3"),
+        ("nav:series", "Series", "CmdOrCtrl+4"),
+        ("nav:library", "My Universe", "CmdOrCtrl+5"),
     ];
     pub const SEARCH: &str = "search";
     pub const SETTINGS: &str = "settings";

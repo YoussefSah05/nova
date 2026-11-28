@@ -22,11 +22,15 @@ const RELEASE_PX = 6;
 export const Screen = memo(function Screen({
   active,
   label,
+  warp = false,
   onScrolledChange,
   children,
 }: {
   active: boolean;
   label: string;
+  /// A page opened from a section (title, series): enters with Warp, the
+  /// short forward move that keeps the viewer's place in the universe.
+  warp?: boolean;
   /// Whether the screen is scrolled past its top (the top bar turns to glass).
   onScrolledChange: (scrolled: boolean) => void;
   children: ReactNode;
@@ -148,7 +152,7 @@ export const Screen = memo(function Screen({
       tabIndex={-1}
       className={cn(
         "nova-screen absolute inset-0 overflow-y-auto overflow-x-hidden outline-none",
-        active ? "nova-screen-enter" : "nova-screen-hidden"
+        active ? (warp ? "nova-screen-warp" : "nova-screen-enter") : "nova-screen-hidden"
       )}
     >
       <div

@@ -163,7 +163,10 @@ export function ProfilePicker({ onSelect }: ProfilePickerProps) {
         {empty ? (
           <Reveal className="flex max-w-xl flex-col items-center gap-5 text-center">
             <LiquidMark size={112} once={4} label="Nova" className="mb-2" />
-            <SplitTitle text="Welcome to Nova" className="nova-hero-title text-[length:var(--text-display)]" />
+            <SplitTitle
+              text="Welcome to Nova"
+              className="nova-hero-title text-[length:var(--text-display)]"
+            />
             <p className="max-w-md text-[15px] leading-relaxed text-text-secondary">
               {loadFailed
                 ? "Your profiles couldn’t be read. You can still create a new one."
@@ -171,7 +174,9 @@ export function ProfilePicker({ onSelect }: ProfilePickerProps) {
             </p>
             {loadFailed ? (
               <div className="mt-2 flex gap-3">
-                <Button size="lg" onClick={retryLoad}>Try again</Button>
+                <Button size="lg" onClick={retryLoad}>
+                  Try again
+                </Button>
                 <Button variant="secondary" onClick={() => setShowCreate(true)}>
                   <PlusIcon className="h-4 w-4" strokeWidth={1.5} />
                   Create a new profile
@@ -193,7 +198,9 @@ export function ProfilePicker({ onSelect }: ProfilePickerProps) {
                 className="nova-hero-title text-[length:var(--text-display)]"
               />
               <p className="text-[15px] text-text-secondary">
-                {managing ? "Choose a profile to edit or remove." : `${greeting()}. Pick up where you left off.`}
+                {managing
+                  ? "Choose a profile to edit or remove."
+                  : `${greeting()}. Pick up where you left off.`}
               </p>
               {notice && (
                 <p role="alert" className="text-sm text-rose-300">
@@ -205,7 +212,10 @@ export function ProfilePicker({ onSelect }: ProfilePickerProps) {
             {profiles === null ? (
               <div className="flex gap-10" aria-label="Loading profiles" role="status">
                 {[0, 1].map((i) => (
-                  <div key={i} className="nova-shimmer h-[168px] w-[168px] rounded-[32px] bg-white/[0.06]" />
+                  <div
+                    key={i}
+                    className="nova-shimmer h-[168px] w-[168px] rounded-[32px] bg-white/[0.06]"
+                  />
                 ))}
               </div>
             ) : (

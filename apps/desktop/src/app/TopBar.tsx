@@ -1,39 +1,43 @@
-//! The floating top bar: sections, the ⌘K pill, the playlist switcher and
-//! the profile menu. All of it drags the window (a deep drag region: its
-//! buttons and menus stay clickable), it clears the traffic lights, and it
-//! turns to glass once the screen under it scrolls.
+//! The NOVA header: one 72px navigation bar over full-bleed screens. The
+//! orbital mark on the left (with Back when a page is open), the five
+//! sections centred (Discover, Live, Movies, Series, My Universe), search and
+//! the account menu (profile, playlist, settings) on the right. It drags the
+//! window (a deep drag region: its controls stay clickable), clears the
+//! traffic lights and turns to a tinted surface once the screen under it
+//! scrolls.
 //!
-//! Both states are stacked layers whose opacity changes. The scrolled surface
-//! uses a tinted gradient: a fixed backdrop blur would resample moving artwork
-//! on every scroll frame, even when its own opacity is unchanged.
+//! Both states are stacked layers whose opacity changes: a fixed backdrop
+//! blur would resample moving artwork on every scroll frame.
 
 import { memo, useRef } from "react";
-import { NovaLogo } from "@/components/NovaLogo";
-import { motion } from "@/lib/motion";
-import { avatarInk } from "@/features/profile/launch";
 import {
+  Check,
+  ChevronDown,
   ChevronLeftIcon,
+  Clapperboard,
+  Compass,
+  Film,
   LogOutIcon,
+  Orbit,
   PlusIcon,
+  Radio,
   RotateCwIcon,
   SearchIcon,
   SettingsIcon,
-  House,
-  Library,
-  Film,
-  Clapperboard,
-  Radio,
 } from "lucide-react";
 
-import { cn } from "@/lib/utils";
-import { SimpleSelect } from "@/components/ui/select";
+import { NovaLogo } from "@/components/NovaLogo";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { avatarInk } from "@/features/profile/launch";
+import { motion } from "@/lib/motion";
+import { cn } from "@/lib/utils";
 import { SECTIONS, SECTION_LABELS, type SectionId } from "./navigation/nav";
 import { useNav } from "./navigation/useNav";
 import { useSession, useSessionStatus } from "./session";
@@ -41,12 +45,13 @@ import { useShell } from "./shell";
 
 export const TOP_BAR_HEIGHT = 72;
 
+/// Shown instead of labels at compact widths only.
 const SECTION_ICONS = {
-  home: House,
-  library: Library,
+  home: Compass,
+  live: Radio,
   movies: Film,
   series: Clapperboard,
-  live: Radio,
+  library: Orbit,
 };
 
 export const TopBar = memo(function TopBar({ glass }: { glass: boolean }) {
@@ -56,6 +61,7 @@ export const TopBar = memo(function TopBar({ glass }: { glass: boolean }) {
   const { sourceTotals, refreshing } = useSessionStatus();
   const { sources, activeSourceId } = session;
   const settingsHandoff = useRef(false);
+  const activeSource = sources.find((source) => source.id === activeSourceId);
 
   return (
     <header
@@ -65,33 +71,33 @@ export const TopBar = memo(function TopBar({ glass }: { glass: boolean }) {
       <div
         aria-hidden
         className={cn(
-          "pointer-events-none absolute inset-0 border-b border-[var(--color-border-subtle)] bg-[#0b0b0f]/[0.94] shadow-[0_8px_24px_rgba(0,0,0,0.28)] transition-opacity duration-300",
+          "pointer-events-none absolute inset-0 border-b border-white/[0.06] bg-[#090a0f]/[0.94] shadow-[0_8px_24px_rgba(0,0,0,0.28)] transition-opacity duration-300",
           glass ? "opacity-100" : "opacity-0"
         )}
       />
       <div
         aria-hidden
         className={cn(
-          "pointer-events-none absolute inset-0 -bottom-10 bg-gradient-to-b from-black/60 via-black/25 to-transparent transition-opacity duration-300",
+          "pointer-events-none absolute inset-0 -bottom-10 bg-gradient-to-b from-[#090a0f]/80 via-[#090a0f]/30 to-transparent transition-opacity duration-300",
           glass ? "opacity-0" : "opacity-100"
         )}
       />
 
-      <div className="relative flex shrink-0 items-center gap-2">
+      <div className="relative flex shrink-0 items-center gap-3">
         <button
           type="button"
           onClick={() => nav.switchTo("home")}
-          aria-label="Nova home"
-          className="flex items-center gap-2.5 rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          aria-label="NOVA, Discover"
+          className="flex items-center rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <NovaLogo height={24} className="nova-brand-name" />
+          <NovaLogo height={30} className="nova-brand-name" />
         </button>
         {nav.canGoBack && (
           <button
             type="button"
             onClick={nav.back}
             aria-label="Back"
-            className="nova-glass-control relative flex h-9 w-9 items-center justify-center rounded-full text-white/80 transition-[color,transform] hover:text-white active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="relative flex h-10 w-10 items-center justify-center rounded-full border border-white/15 bg-[#090a0f]/50 text-white/80 transition-[color,transform,border-color] hover:border-white/40 hover:text-white active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <ChevronLeftIcon className="h-5 w-5" strokeWidth={1.5} aria-hidden />
           </button>
@@ -100,7 +106,7 @@ export const TopBar = memo(function TopBar({ glass }: { glass: boolean }) {
 
       <nav
         aria-label="Sections"
-        className="nova-glass-control relative flex shrink-0 items-center gap-0.5 rounded-full p-1"
+        className="nova-sections relative flex shrink-0 items-center gap-1"
       >
         {SECTIONS.map((id) => (
           <SectionButton
@@ -118,40 +124,26 @@ export const TopBar = memo(function TopBar({ glass }: { glass: boolean }) {
         type="button"
         onClick={() => shell.setPaletteOpen(true)}
         aria-label="Search, or tell Nova what you want"
-        className="nova-search-trigger nova-glass-control relative flex h-10 min-w-0 shrink-0 items-center gap-2.5 rounded-full pl-4 pr-2 text-[13px] text-text-secondary transition-colors hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        title="Search (⌘K)"
+        className="nova-search-trigger relative flex h-10 min-w-0 shrink-0 items-center gap-2.5 rounded-full border border-white/12 bg-[#090a0f]/45 pl-3.5 pr-2 text-[13px] text-[var(--nova-muted)] transition-colors hover:border-white/30 hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
-        <SearchIcon className="h-4 w-4 shrink-0" strokeWidth={1.5} aria-hidden />
-        <span className="min-w-0 flex-1 truncate text-left">Search titles, channels…</span>
-        <kbd className="shrink-0 rounded-full bg-white/[0.1] px-2 py-0.5 font-sans text-[11px] font-semibold text-white/70">
+        <SearchIcon className="h-[18px] w-[18px] shrink-0" strokeWidth={1.6} aria-hidden />
+        <span className="min-w-0 flex-1 truncate text-left">Search</span>
+        <kbd className="shrink-0 rounded-full bg-white/[0.08] px-2 py-0.5 font-sans text-[11px] font-semibold text-white/70">
           ⌘K
         </kbd>
       </button>
-
-      {sources.length > 0 && activeSourceId !== null && (
-        <SimpleSelect
-          value={String(activeSourceId)}
-          options={sources.map((s) => ({
-            value: String(s.id),
-            label:
-              sourceTotals[s.id] !== undefined
-                ? `${s.name} (${new Intl.NumberFormat().format(sourceTotals[s.id])})`
-                : s.name,
-          }))}
-          onChange={(v) => session.setActiveSourceId(Number(v))}
-          ariaLabel="Playlist"
-          className="nova-source-select nova-glass-control relative h-10 w-40 shrink-0 rounded-full border-0 px-4 text-[13px] [&>span]:truncate"
-        />
-      )}
 
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <button
             type="button"
-            aria-label="Profile and settings"
-            className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition-transform active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            aria-label={`Account: ${session.profile.name}${activeSource ? `, playlist ${activeSource.name}` : ""}`}
+            data-account-menu
+            className="relative flex h-11 shrink-0 items-center gap-1.5 rounded-full pl-0.5 pr-2 text-white/70 transition-[transform,color] hover:text-white active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <span
-              className="flex h-9 w-9 items-center justify-center rounded-full text-[13px] font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,.3),inset_0_0_0_1px_rgba(255,255,255,.14),0_4px_12px_rgba(0,0,0,0.35)]"
+              className="flex h-10 w-10 items-center justify-center rounded-full text-[14px] font-semibold shadow-[inset_0_1px_0_rgba(255,255,255,.3),inset_0_0_0_1px_rgba(255,255,255,.14),0_0_0_1px_rgba(255,193,138,.35),0_4px_12px_rgba(0,0,0,0.35)]"
               style={{
                 background: `radial-gradient(120% 90% at 30% 0%, color-mix(in srgb, ${session.profile.avatarColor} 55%, white), ${session.profile.avatarColor} 60%)`,
                 color: avatarInk(session.profile.avatarColor),
@@ -159,11 +151,12 @@ export const TopBar = memo(function TopBar({ glass }: { glass: boolean }) {
             >
               {session.profile.name.slice(0, 1).toUpperCase()}
             </span>
+            <ChevronDown className="h-4 w-4" strokeWidth={1.6} aria-hidden />
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent
           align="end"
-          className="w-56"
+          className="w-64"
           onCloseAutoFocus={(event) => {
             if (settingsHandoff.current) {
               event.preventDefault();
@@ -173,26 +166,56 @@ export const TopBar = memo(function TopBar({ glass }: { glass: boolean }) {
           }}
         >
           <DropdownMenuLabel>{session.profile.name}</DropdownMenuLabel>
+          {sources.length > 0 && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuLabel className="text-xs font-medium uppercase tracking-[0.14em] text-muted-foreground">
+                Playlist
+              </DropdownMenuLabel>
+              {sources.map((source) => (
+                <DropdownMenuItem
+                  key={source.id}
+                  role="menuitemradio"
+                  aria-checked={source.id === activeSourceId}
+                  onSelect={() => session.setActiveSourceId(source.id)}
+                  className="justify-between"
+                >
+                  <span className="truncate">
+                    {source.name}
+                    {sourceTotals[source.id] !== undefined && (
+                      <span className="ml-1.5 text-muted-foreground">
+                        {new Intl.NumberFormat().format(sourceTotals[source.id])}
+                      </span>
+                    )}
+                  </span>
+                  {source.id === activeSourceId && (
+                    <Check className="h-4 w-4 shrink-0 text-primary" aria-hidden />
+                  )}
+                </DropdownMenuItem>
+              ))}
+              <DropdownMenuItem
+                onSelect={() => void session.refresh()}
+                disabled={activeSourceId === null || refreshing}
+              >
+                <RotateCwIcon
+                  className={cn("h-4 w-4", refreshing && "animate-spin")}
+                  strokeWidth={1.5}
+                  aria-hidden
+                />
+                {refreshing ? "Refreshing playlist…" : "Refresh playlist"}
+              </DropdownMenuItem>
+            </>
+          )}
+          <DropdownMenuItem onSelect={shell.openAddSource}>
+            <PlusIcon className="h-4 w-4" strokeWidth={1.5} aria-hidden /> Add playlist
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
           <DropdownMenuItem
             onSelect={() => {
               settingsHandoff.current = true;
             }}
           >
             <SettingsIcon className="h-4 w-4" strokeWidth={1.5} aria-hidden /> Settings
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            onSelect={() => void session.refresh()}
-            disabled={activeSourceId === null || refreshing}
-          >
-            <RotateCwIcon
-              className={cn("h-4 w-4", refreshing && "animate-spin")}
-              strokeWidth={1.5}
-              aria-hidden
-            />
-            {refreshing ? "Refreshing playlist…" : "Refresh playlist"}
-          </DropdownMenuItem>
-          <DropdownMenuItem onSelect={shell.openAddSource}>
-            <PlusIcon className="h-4 w-4" strokeWidth={1.5} aria-hidden /> Add playlist
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={session.switchProfile}>
             <LogOutIcon className="h-4 w-4" strokeWidth={1.5} aria-hidden /> Switch profile
@@ -221,18 +244,20 @@ const SectionButton = memo(function SectionButton({
       aria-label={SECTION_LABELS[id]}
       title={SECTION_LABELS[id]}
       className={cn(
-        "nova-section-link relative z-0 flex h-8 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-semibold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        active ? "text-foreground" : "text-text-secondary hover:text-foreground"
+        "nova-section-link relative z-0 flex h-11 items-center gap-1.5 rounded-full px-5 text-[16px] transition-colors duration-[160ms] focus:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        active
+          ? "text-[var(--nova-text)]"
+          : "text-[var(--nova-text)]/70 hover:text-[var(--nova-text)]"
       )}
     >
       {active && (
         <motion.span
           layoutId="nova-section-pill"
           transition={{ type: "spring", stiffness: 480, damping: 38 }}
-          className="absolute inset-0 -z-10 rounded-full bg-white/[0.16] shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_2px_8px_rgba(0,0,0,0.3)]"
+          className="absolute inset-0 -z-10 rounded-full border border-[rgba(255,193,138,0.55)] bg-[linear-gradient(180deg,rgba(255,193,138,0.16),rgba(22,25,34,0.85))] shadow-[0_0_18px_rgba(255,193,138,0.18),inset_0_1px_0_rgba(255,255,255,0.12)]"
         />
       )}
-      <Icon size={15} strokeWidth={1.75} aria-hidden className="nova-section-icon" />
+      <Icon size={17} strokeWidth={1.6} aria-hidden className="nova-section-icon" />
       <span className="nova-section-label">{SECTION_LABELS[id]}</span>
     </button>
   );

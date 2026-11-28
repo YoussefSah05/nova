@@ -1,0 +1,44 @@
+[
+  {
+    "id": "1",
+    "title": "Afterlight",
+    "kind": "movie",
+    "artwork": "assets/posters/poster-1.svg",
+    "synopsis": "Fictional sample content for layout testing. No playable media supplied."
+  },
+  {
+    "id": "2",
+    "title": "Silent Orbit",
+    "kind": "movie",
+    "artwork": "assets/posters/poster-2.svg",
+    "synopsis": "Fictional sample content for layout testing. No playable media supplied."
+  },
+  {
+    "id": "3",
+    "title": "Northline",
+    "kind": "series",
+    "artwork": "assets/posters/poster-3.svg",
+    "synopsis": "Fictional sample content for layout testing. No playable media supplied."
+  },
+  {
+    "id": "4",
+    "title": "The Signal",
+    "kind": "series",
+    "artwork": "assets/posters/poster-4.svg",
+    "synopsis": "Fictional sample content for layout testing. No playable media supplied."
+  },
+  {
+    "id": "5",
+    "title": "Arena Live",
+    "kind": "live",
+    "artwork": "assets/posters/poster-5.svg",
+    "synopsis": "Fictional sample content for layout testing. No playable media supplied."
+  },
+  {
+    "id": "6",
+    "title": "World Desk",
+    "kind": "live",
+    "artwork": "assets/posters/poster-6.svg",
+    "synopsis": "Fictional sample content for layout testing. No playable media supplied."
+  }
+]

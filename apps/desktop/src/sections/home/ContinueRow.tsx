@@ -55,7 +55,10 @@ export function ContinueRow({ items }: { items: ContinueWatchingItem[] }) {
                 )}
                 {pct > 0 && (
                   <span className="absolute inset-x-3 bottom-2 h-[3px] overflow-hidden rounded-full bg-white/25">
-                    <span className="block h-full rounded-full bg-primary" style={{ width: `${pct}%` }} />
+                    <span
+                      className="block h-full rounded-full bg-primary"
+                      style={{ width: `${pct}%` }}
+                    />
                   </span>
                 )}
               </span>

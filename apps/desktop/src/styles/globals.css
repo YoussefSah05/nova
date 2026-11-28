@@ -3,8 +3,9 @@
 @theme {
   /* Typography: SF Pro for interface text (native, optically sized on macOS),
      Bricolage Grotesque for display titles. Inter is the non-Apple fallback. */
-  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter Variable", ui-sans-serif,
-    system-ui, sans-serif;
+  --font-sans:
+    -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter Variable", ui-sans-serif, system-ui,
+    sans-serif;
   --font-display: "Bricolage Grotesque Variable", -apple-system, "SF Pro Display", sans-serif;
   --font-arabic: "IBM Plex Sans Arabic", "Cairo", sans-serif;
   --font-cjk: "Noto Sans CJK", sans-serif;
@@ -42,39 +43,47 @@
   --text-hero: clamp(56px, 6vw, 88px);
   --text-hero--line-height: 0.95;
 
+  /* NOVA Spatial 2.0: Void, Obsidian, Starlight, Lunar and Pulse. */
+  --color-nova-void: #090a0f;
+  --color-nova-obsidian: #161922;
+  --color-nova-starlight: #ffc18a;
+  --color-nova-lunar: #f5f3f0;
+  --color-nova-eclipse: #b6b8c2;
+  --color-nova-pulse: #f04452;
+
   /* Ink — the surface ladder. */
-  --color-ink-0: #050507;
-  --color-ink-1: #0b0b0f;
-  --color-ink-2: #121217;
-  --color-ink-3: #1a1a21;
+  --color-ink-0: #090a0f;
+  --color-ink-1: #101219;
+  --color-ink-2: #161922;
+  --color-ink-3: #20232c;
   --color-ink-4: #24242d;
-  --color-surface: #050507;
-  --color-surface-raised: #121217;
-  --color-surface-overlay: #1a1a21;
+  --color-surface: #090a0f;
+  --color-surface-raised: #161922;
+  --color-surface-overlay: #20232c;
 
   /* Brand amber scale. --color-brand-hi/-lo and --color-primary/-ring are
      overridden at runtime by the accent-theme picker. */
   --color-amber-300: #f6c46e;
-  --color-amber-400: #f0b04f;
-  --color-amber-500: #e89f35;
+  --color-amber-400: #ffe0c4;
+  --color-amber-500: #ffc18a;
   --color-amber-600: #c9831f;
   --color-amber-700: #9c6414;
-  --color-brand: #e89f35;
-  --color-brand-hover: #f0b04f;
-  --color-accent-hover: #f0b04f;
-  --color-brand-hi: #f0b04f;
-  --color-brand-lo: #e89f35;
+  --color-brand: #ffc18a;
+  --color-brand-hover: #ffe0c4;
+  --color-accent-hover: #ffe0c4;
+  --color-brand-hi: #ffe0c4;
+  --color-brand-lo: #ffc18a;
 
   /* Apple semantic colours (dark variants). AI work has its own hue so it
      never reads as the brand. */
-  --color-live: #ff453a;
+  --color-live: #f04452;
   --color-success: #30d158;
   --color-warning: #ffd60a;
   --color-info: #0a84ff;
   --color-intelligence: #bf5af2;
 
   /* Text — warm ivory at four strengths. */
-  --color-text-primary: #f5f2ec;
+  --color-text-primary: #f5f3f0;
   --color-text-secondary: rgba(245, 242, 236, 0.72);
   --color-text-tertiary: rgba(245, 242, 236, 0.52);
   --color-text-muted: rgba(245, 242, 236, 0.52);
@@ -85,25 +94,25 @@
   --color-border-strong: rgba(245, 242, 236, 0.18);
 
   /* shadcn/ui token scale (dark-only). */
-  --color-background: #050507;
-  --color-foreground: #f5f2ec;
-  --color-card: #121217;
-  --color-card-foreground: #f5f2ec;
-  --color-popover: #1a1a21;
-  --color-popover-foreground: #f5f2ec;
-  --color-primary: #e89f35;
+  --color-background: #090a0f;
+  --color-foreground: #f5f3f0;
+  --color-card: #161922;
+  --color-card-foreground: #f5f3f0;
+  --color-popover: #20232c;
+  --color-popover-foreground: #f5f3f0;
+  --color-primary: #ffc18a;
   --color-primary-foreground: #1a1206;
   --color-secondary: rgba(245, 242, 236, 0.1);
-  --color-secondary-foreground: #f5f2ec;
+  --color-secondary-foreground: #f5f3f0;
   --color-muted: rgba(245, 242, 236, 0.06);
   --color-muted-foreground: rgba(245, 242, 236, 0.56);
   --color-accent: rgba(245, 242, 236, 0.1);
   --color-accent-foreground: #ffffff;
-  --color-destructive: #ff453a;
+  --color-destructive: #f04452;
   --color-destructive-foreground: #ffffff;
   --color-border: rgba(245, 242, 236, 0.12);
   --color-input: rgba(245, 242, 236, 0.14);
-  --color-ring: #e89f35;
+  --color-ring: #ffc18a;
 
   /* Radii */
   --radius-sm: 6px;
@@ -131,6 +140,22 @@
 }
 
 :root {
+  /* NOVA Spatial kit tokens (docs/design/nova-spatial-kit/assets/tokens.css). */
+  --nova-bg: #090a0f;
+  --nova-surface: #161922;
+  --nova-text: #f5f3f0;
+  --nova-muted: #b6b8c2;
+  --nova-starlight: #ffc18a;
+  --nova-live: #f04452;
+  --nova-focus: #ffe3cb;
+  --nova-header: 72px;
+  --nova-space: 8px;
+  --nova-poster-radius: 14px;
+  --nova-fast: 160ms;
+  --nova-reveal: 240ms;
+  --nova-warp: 560ms;
+  --nova-ease: cubic-bezier(0.2, 0.75, 0.25, 1);
+  --nova-safe: 48px;
   color-scheme: dark;
   --page-gutter: clamp(24px, 5vw, 64px);
   --page-top: calc(112px + var(--safe-top));
@@ -334,7 +359,17 @@ html[data-fullscreen] {
 }
 
 .nova-search-trigger {
-  width: clamp(40px, 18vw, 280px);
+  width: clamp(40px, 14vw, 200px);
+}
+
+/* NOVA header: the sections sit at the centre of the window when there is
+   room for them beside the mark and the account controls. */
+@media (min-width: 1180px) {
+  .nova-sections {
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+  }
 }
 
 .nova-settings-card {
@@ -629,6 +664,32 @@ html.nova-native-player-active .nova-native-player-shell * {
    will-change layers, no layout/blur animation and no per-frame JS work. */
 .nova-screen-enter {
   animation: nova-fade-in 200ms var(--ease-enter);
+}
+
+/* Warp: entering a title from Orbit moves forward through depth, short and
+   level (no camera roll); reduced motion keeps a plain fade. */
+.nova-screen-warp {
+  animation: nova-warp var(--nova-warp) var(--nova-ease);
+}
+
+@keyframes nova-warp {
+  from {
+    opacity: 0;
+    transform: scale(1.035);
+  }
+  45% {
+    opacity: 1;
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nova-screen-warp {
+    animation: nova-fade-in 200ms var(--ease-enter);
+  }
 }
 
 .nova-showcase-enter {

@@ -4,7 +4,7 @@ import type { LiveChannelSummary } from "@/types";
 //! background-revalidate. Switching tabs becomes a cache read (instant) instead
 //! of an IPC round-trip, and rails/grids share one normalized `BrowseItem`.
 
-import { useQuery, type QueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, type QueryClient } from "@tanstack/react-query";
 import { invoke } from "@tauri-apps/api/core";
 import type {
   CanonicalMediaSummary,
@@ -535,6 +535,30 @@ export function useRail(
   });
 }
 
+/// Titles per Orbit page: a few screens of travel, fetched as the camera
+/// nears the end of what is loaded (never an endless wrap).
+export const ORBIT_PAGE_SIZE = 40;
+
+/** Orbit's catalog: the same typed browse query as the grid, in small pages
+ * appended as the viewer travels. The scene only ever draws a window of it. */
+export function useOrbitCatalog(
+  tab: BrowseTab,
+  profileId: string,
+  sourceId: number | null,
+  filters: BrowseFilters
+) {
+  return useInfiniteQuery({
+    subscribed: useScreenActive(),
+    queryKey: [...browseKeys.grid(profileId, sourceId ?? -1, tab, filters), "orbit"] as const,
+    queryFn: ({ pageParam }) =>
+      fetchItems(tab, profileId, sourceId!, filters, ORBIT_PAGE_SIZE, pageParam),
+    initialPageParam: 0,
+    getNextPageParam: (last, _pages, offset) =>
+      last.length === ORBIT_PAGE_SIZE ? offset + ORBIT_PAGE_SIZE : undefined,
+    enabled: sourceId !== null,
+  });
+}
+
 // ── Movie facets (Cinémathèque) ──────────────────────────────────────────────
 
 export const movieFacetKeys = {
@@ -744,6 +768,11 @@ export function patchItemEverywhere(
     { queryKey: browseKeys.source(profileId, sourceId), predicate: gridPredicate },
     (data) => (data ? { ...data, items: data.items.map(mapItem) } : data)
   );
+  // Orbit's appended pages of titles.
+  qc.setQueriesData<{ pages: BrowseItem[][]; pageParams: unknown[] }>(
+    { queryKey: browseKeys.source(profileId, sourceId), predicate: orbitPredicate },
+    (data) => (data ? { ...data, pages: data.pages.map((page) => page.map(mapItem)) } : data)
+  );
   // The live guide's channel rows (pages of channels).
   qc.setQueriesData<{ pages: Channel[][]; pageParams: unknown[] }>(
     { queryKey: browseKeys.source(profileId, sourceId), predicate: guideChannelsPredicate },
@@ -790,7 +819,10 @@ function railPredicate(query: { queryKey: readonly unknown[] }): boolean {
   return query.queryKey.includes("rail");
 }
 function gridPredicate(query: { queryKey: readonly unknown[] }): boolean {
-  return query.queryKey.includes("grid");
+  return query.queryKey.includes("grid") && !query.queryKey.includes("orbit");
+}
+function orbitPredicate(query: { queryKey: readonly unknown[] }): boolean {
+  return query.queryKey.includes("orbit");
 }
 function guideChannelsPredicate(query: { queryKey: readonly unknown[] }): boolean {
   return query.queryKey.includes("guideChannels");

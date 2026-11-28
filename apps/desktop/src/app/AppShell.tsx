@@ -125,6 +125,7 @@ function Frame() {
             <Screen
               key={entry.key}
               active={active}
+              warp={i > 0}
               label={screenLabel(s, entry)}
               onScrolledChange={setGlass}
             >

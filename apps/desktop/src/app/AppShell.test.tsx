@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -94,6 +94,7 @@ type InvokeArgs = Record<string, unknown> | undefined;
 let favoriteFails = false;
 /// Set by a test: a show in progress with a new episode airing today.
 let showsFixture = false;
+let continueDismissed = false;
 
 function today(): string {
   const d = new Date();
@@ -333,7 +334,12 @@ function setupInvoke(
       case "list_series_categories":
         return Promise.resolve(["Series"]);
       case "list_continue_watching":
-        return Promise.resolve(showsFixture && args?.section === "series" ? [bbInProgress] : []);
+        return Promise.resolve(
+          showsFixture && !continueDismissed && args?.section === "series" ? [bbInProgress] : []
+        );
+      case "dismiss_continue_watching":
+        continueDismissed = true;
+        return Promise.resolve(null);
       case "list_series_genres":
         return Promise.resolve([{ name: "Drama", count: 1 }]);
       case "list_series_schedule":
@@ -452,70 +458,71 @@ const reviewMovie: CanonicalMediaSummary = {
 
 /// Open Movies, then the movie's page (the first card on the visible screen).
 async function openReviewMovie() {
-  await userEvent.click(await screen.findByRole("button", { name: "Movies" }));
-  const cards = await screen.findAllByRole("button", { name: "Review Movie" });
-  await userEvent.click(cards[0]);
+  await userEvent.click(await findSectionButton("Movies"));
+  await screen.findByRole("heading", { name: "Review Movie" });
+  await userEvent.click(screen.getByRole("button", { name: "Details" }));
   return screen.findByRole("button", { name: "Add Review Movie to favourites" });
+}
+
+/// A section button in the header (chips inside sections share some names).
+function sectionButton(name: string) {
+  return within(screen.getByRole("navigation", { name: "Sections" })).getByRole("button", { name });
+}
+
+async function findSectionButton(name: string) {
+  const nav = await screen.findByRole("navigation", { name: "Sections" });
+  return within(nav).getByRole("button", { name });
+}
+
+/// The Orbit stage of a section, named after its focused title.
+function stage(section: string, title: string) {
+  return screen.findByRole("region", { name: new RegExp(`^${section}: ${title}, \\d+ of`) });
 }
 
 describe("AppShell", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    window.localStorage.clear();
+    window.sessionStorage.clear();
     favoriteFails = false;
     showsFixture = false;
+    continueDismissed = false;
     mocks.listen.mockResolvedValue(() => {});
   });
 
-  it("moves Home focus to a real title and opens its details", async () => {
+  it("moves Discover to a real title and opens its details", async () => {
     const nextMovie = { ...reviewMovie, entityId: "mov-8", title: "Next Movie" };
     setupInvoke(() => [], [reviewMovie, nextMovie]);
     renderShell();
 
-    expect(
-      await screen.findByRole("region", { name: "Focused on Review Movie" })
-    ).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Focus Next Movie" }));
-    expect(
-      await screen.findByRole("region", { name: "Focused on Next Movie" })
-    ).toBeInTheDocument();
+    expect(await stage("Discover", "Review Movie")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Next title" }));
+    expect(await stage("Discover", "Next Movie")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Details" }));
-    expect(await screen.findByRole("heading", { name: "Next Movie" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Next Movie" })
+    ).toBeInTheDocument();
   });
 
-  it("moves between cards of the visible screen with the arrow keys", async () => {
-    setupInvoke(() => [], [reviewMovie]);
+  it("moves through Orbit with the arrow keys and keeps its controls reachable", async () => {
+    const nextMovie = { ...reviewMovie, entityId: "mov-8", title: "Next Movie" };
+    setupInvoke(() => [], [reviewMovie, nextMovie]);
     renderShell();
-    await userEvent.click(await screen.findByRole("button", { name: "Movies" }));
-    const screenEl = (await screen.findByRole("region", { name: /movies/i })).closest(
-      ".nova-screen"
-    )!;
-    const cards = await waitFor(() => {
-      const loaded = Array.from(screenEl.querySelectorAll<HTMLElement>("[data-nav-item]")).filter(
-        (el) => el.getAttribute("aria-label") === "Review Movie"
-      );
-      expect(loaded.length).toBeGreaterThanOrEqual(2);
-      return loaded;
-    });
-    // No layout in the test DOM: place two of the cards one rail apart.
-    const place = (el: HTMLElement, top: number) =>
-      (el.getBoundingClientRect = () =>
-        ({ left: 0, top, right: 144, bottom: top + 216, width: 144, height: 216 }) as DOMRect);
-    place(cards[0], 0);
-    place(cards[1], 300);
-    cards[0].focus();
+    await userEvent.click(await findSectionButton("Movies"));
+    const orbit = await stage("Movies", "Review Movie");
+    orbit.focus();
     await userEvent.keyboard("{ArrowDown}");
-    expect(cards[1]).toHaveFocus();
-    // The favourite button beside a card is a Tab stop, not an arrow-key target.
-    expect(
-      screen.getAllByRole("button", { name: "Add Review Movie to favourites" })[0]
-    ).not.toHaveAttribute("data-nav-item");
+    expect(await stage("Movies", "Next Movie")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Details" })).toBeInTheDocument();
+    await userEvent.keyboard("{ArrowUp}");
+    expect(await stage("Movies", "Review Movie")).toBeInTheDocument();
   });
 
   it("hands focus from the profile menu to Settings and restores it on close", async () => {
     setupInvoke(() => [channel(1)]);
     renderShell();
     const user = userEvent.setup();
-    const trigger = await screen.findByRole("button", { name: "Profile and settings" });
+    const trigger = await screen.findByRole("button", { name: /^Account: / });
     await user.click(trigger);
     await user.click(await screen.findByRole("menuitem", { name: "Settings" }));
     const dialog = await screen.findByRole("dialog", { name: "Settings" });
@@ -534,12 +541,14 @@ describe("AppShell", () => {
 
     renderShell();
 
-    // Sections live in the top bar; each section's header carries its count.
-    await userEvent.click(await screen.findByRole("button", { name: "Live" }));
+    // Sections live in the header; each section's toolbar carries its count.
+    await userEvent.click(await findSectionButton("Live"));
     expect(await screen.findByText("250 channels · 180 with a guide")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Movies" }));
+    await userEvent.click(sectionButton("Movies"));
     expect(await screen.findByText("12 films")).toBeInTheDocument();
-    expect(screen.getByLabelText("Playlist")).toBeInTheDocument();
+    // The playlist switcher lives in the account menu.
+    await userEvent.click(screen.getByRole("button", { name: /^Account: / }));
+    expect(await screen.findByRole("menuitemradio", { checked: true })).toBeInTheDocument();
   });
 
   it("searches the live guide and shows the chosen channel's programme", async () => {
@@ -549,7 +558,9 @@ describe("AppShell", () => {
     });
 
     renderShell();
-    await userEvent.click(await screen.findByRole("button", { name: "Live" }));
+    await userEvent.click(await findSectionButton("Live"));
+    const layout = await screen.findByRole("group", { name: "Live layout" });
+    await userEvent.click(within(layout).getByRole("button", { name: "Guide" }));
     await userEvent.type(screen.getByPlaceholderText("Search channels"), "news");
 
     await waitFor(() =>
@@ -564,7 +575,11 @@ describe("AppShell", () => {
     expect(screen.getByRole("button", { name: "Watch" })).toBeInTheDocument();
 
     // The wall shows the same slice as brand bundles.
-    await userEvent.click(screen.getByRole("button", { name: "Wall" }));
+    await userEvent.click(
+      within(screen.getByRole("group", { name: "Live layout" })).getByRole("button", {
+        name: "Wall",
+      })
+    );
     await waitFor(() =>
       expect(mocks.invoke).toHaveBeenCalledWith(
         "semantic_search_channels",
@@ -616,43 +631,43 @@ describe("AppShell", () => {
     await openReviewMovie();
 
     // Home and back: the movie page is still open in Movies.
-    await userEvent.click(screen.getByRole("button", { name: "Home" }));
+    await userEvent.click(sectionButton("Discover"));
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: "Add Review Movie to favourites" })).toBeNull()
     );
-    await userEvent.click(screen.getByRole("button", { name: "Movies" }));
+    await userEvent.click(sectionButton("Movies"));
     expect(
       await screen.findByRole("button", { name: "Add Review Movie to favourites" })
     ).toBeInTheDocument();
 
     // Esc goes back to the section's root.
     await userEvent.keyboard("{Escape}");
-    expect(await screen.findByRole("heading", { name: "Cinémathèque" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: /^Movies/ })).toBeInTheDocument();
     // The page is gone: no Back, neither in the top bar nor on a page.
     expect(screen.queryAllByRole("button", { name: "Back" })).toHaveLength(0);
 
     // Re-selecting the current section also returns to its root.
     await openReviewMovie();
     expect(screen.getAllByRole("button", { name: "Back" }).length).toBeGreaterThan(0);
-    await userEvent.click(screen.getByRole("button", { name: "Movies" }));
-    expect(await screen.findByRole("heading", { name: "Cinémathèque" })).toBeInTheDocument();
+    await userEvent.click(sectionButton("Movies"));
+    expect(await screen.findByRole("heading", { level: 1, name: /^Movies/ })).toBeInTheDocument();
     expect(screen.queryAllByRole("button", { name: "Back" })).toHaveLength(0);
   });
 
   it("keeps a section's screen, scroll included, when another is first visited later", async () => {
     setupInvoke(() => [], [reviewMovie]);
     renderShell();
-    await userEvent.click(await screen.findByRole("button", { name: "Library" }));
-    const library = await screen.findByRole("region", { name: "Library" });
+    await userEvent.click(await findSectionButton("My Universe"));
+    const library = await screen.findByRole("region", { name: "My Universe" });
     library.scrollTop = 321;
     library.dispatchEvent(new Event("scroll"));
 
     // Movies comes before Library in the section order: visiting it later
     // must not shift (and so remount) Library's screen.
-    await userEvent.click(screen.getByRole("button", { name: "Movies" }));
-    await screen.findByRole("heading", { name: "Cinémathèque" });
-    await userEvent.click(screen.getByRole("button", { name: "Library" }));
-    const again = await screen.findByRole("region", { name: "Library" });
+    await userEvent.click(sectionButton("Movies"));
+    await screen.findByRole("heading", { level: 1, name: /^Movies/ });
+    await userEvent.click(sectionButton("My Universe"));
+    const again = await screen.findByRole("region", { name: "My Universe" });
     expect(again).toBe(library);
     expect(again.scrollTop).toBe(321);
   });
@@ -668,24 +683,26 @@ describe("AppShell", () => {
     ).toHaveAttribute("aria-pressed", "false");
   });
 
-  it("narrows the wall by decade and plays the source chosen on a film's page", async () => {
+  it("narrows the corridor by genre and plays the source chosen on a film's page", async () => {
     setupInvoke(() => [], [reviewMovie]);
     renderShell();
-    await userEvent.click(await screen.findByRole("button", { name: "Movies" }));
-    await userEvent.click(await screen.findByRole("button", { name: /2020s/ }));
+    await userEvent.click(await findSectionButton("Movies"));
+    const genres = await screen.findByRole("group", { name: "Movies filters" });
+    await userEvent.click(await within(genres).findByRole("button", { name: "Drama" }));
     await waitFor(() =>
       expect(mocks.invoke).toHaveBeenCalledWith(
         "list_movies",
-        expect.objectContaining({
-          filters: expect.objectContaining({ yearFrom: 2020, yearTo: 2029 }),
-        })
+        expect.objectContaining({ filters: expect.objectContaining({ genre: "Drama" }) })
       )
     );
-    await userEvent.click(screen.getByRole("button", { name: "Clear Decade filter" }));
-    expect(await screen.findByRole("heading", { name: "Every film" })).toBeInTheDocument();
+    await userEvent.click(within(genres).getByRole("button", { name: "All" }));
+    expect(within(genres).getByRole("button", { name: "All" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
 
-    const cards = await screen.findAllByRole("button", { name: "Review Movie" });
-    await userEvent.click(cards[0]);
+    await screen.findByRole("heading", { name: "Review Movie" });
+    await userEvent.click(screen.getByRole("button", { name: "Details" }));
     const backup = await screen.findByRole("button", { name: /^Select Backup 4K/ });
     expect(
       screen.getByRole("button", { name: /^Select Primary FHD \(Nova's pick\)/ })
@@ -707,24 +724,45 @@ describe("AppShell", () => {
     showsFixture = true;
     setupInvoke(() => []);
     renderShell();
-    await userEvent.click(await screen.findByRole("button", { name: "Series" }));
+    await userEvent.click(await findSectionButton("Series"));
 
+    // The spatial stage leads with the catalog and says what aired this week.
+    expect(await stage("Series", "Breaking Bad")).toBeInTheDocument();
+    expect(await screen.findByText(/1 new this week/)).toBeInTheDocument();
+
+    // The list view keeps the shows in progress and the week's schedule.
+    await userEvent.click(
+      within(screen.getByRole("group", { name: "View" })).getByRole("button", { name: "List" })
+    );
     expect(await screen.findByRole("heading", { name: "Continue your shows" })).toBeInTheDocument();
     const cont = await screen.findByRole("button", {
       name: "Breaking Bad, S2 · E1 next, 3 of 10 watched",
     });
     expect(screen.getByRole("heading", { name: "This week" })).toBeInTheDocument();
     expect(screen.getByRole("listitem", { name: /^Today/ })).toHaveTextContent("S3 · E1");
-    expect(await screen.findByText(/1 with an episode this week/)).toBeInTheDocument();
-    // The wall's card names its status from TMDB.
-    expect(
-      await screen.findByRole("button", { name: /^Breaking Bad, Returning, 2 seasons · 2008–/ })
-    ).toBeInTheDocument();
 
     await userEvent.click(cont);
     // The show's page (the section stays mounted, hidden, underneath).
     await waitFor(() => expect(screen.getAllByText("3 of 10 watched")).toHaveLength(2));
     expect(screen.getByRole("heading", { level: 1, name: "Breaking Bad" })).toBeInTheDocument();
+  });
+
+  it("removes a title from Continue watching in My Universe", async () => {
+    showsFixture = true;
+    setupInvoke(() => []);
+    renderShell();
+    await userEvent.click(await findSectionButton("My Universe"));
+    const resume = await screen.findByRole("button", { name: /^Resume Breaking Bad, S02E01/ });
+    expect(resume).toBeInTheDocument();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Remove Breaking Bad from Continue watching" })
+    );
+    expect(mocks.invoke).toHaveBeenCalledWith("dismiss_continue_watching", {
+      profileId: profile.id,
+      mediaKind: "episode",
+      mediaId: 41,
+    });
+    expect(await screen.findByText(/Nothing in progress/)).toBeInTheDocument();
   });
 
   it("reports failed search groups and retries them without claiming there are no matches", async () => {
@@ -738,7 +776,7 @@ describe("AppShell", () => {
       return invoke(command, args);
     });
     renderShell();
-    await screen.findByRole("button", { name: "Live" });
+    await findSectionButton("Live");
     await userEvent.keyboard("{Meta>}k{/Meta}");
     await userEvent.type(
       await screen.findByPlaceholderText("Search content or jump to…"),
@@ -760,7 +798,7 @@ describe("AppShell", () => {
     Element.prototype.scrollIntoView = vi.fn();
     setupInvoke(() => [], [reviewMovie]);
     renderShell();
-    await screen.findByRole("button", { name: "Live" });
+    await findSectionButton("Live");
     await userEvent.keyboard("{Meta>}k{/Meta}");
     await userEvent.type(
       await screen.findByPlaceholderText("Search content or jump to…"),

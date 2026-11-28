@@ -4,17 +4,8 @@ import type { CastState } from "./CastState";
 /**
  * What the player shows while casting (`cast:status`).
  */
-export type CastStatus = {
-  deviceName: string;
-  connected: boolean;
-  state: CastState;
-  positionSec: number;
-  durationSec: number | null;
-  volume: number;
-  muted: boolean;
-  /**
-   * The title played to its end on the TV.
-   */
-  finished: boolean;
-  error: string | null;
-};
+export type CastStatus = { deviceName: string, connected: boolean, state: CastState, positionSec: number, durationSec: number | null, volume: number, muted: boolean, 
+/**
+ * The title played to its end on the TV.
+ */
+finished: boolean, error: string | null, };

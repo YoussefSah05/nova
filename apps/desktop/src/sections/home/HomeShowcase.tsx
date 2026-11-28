@@ -13,11 +13,7 @@ import type { ShowcaseSlide } from "./showcase";
 
 export const SHOWCASE_INTERVAL = 9000;
 
-export function HomeShowcase({
-  slides,
-}: {
-  slides: ShowcaseSlide[];
-}) {
+export function HomeShowcase({ slides }: { slides: ShowcaseSlide[] }) {
   const active = useScreenActive();
   const { overlayOpen } = useShell();
   const reduce = useReducedMotion();

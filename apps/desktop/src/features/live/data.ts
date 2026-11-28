@@ -12,7 +12,14 @@ import {
 import { invoke } from "@tauri-apps/api/core";
 import { useMemo, useRef } from "react";
 
-import type { Channel, ChannelGuide, LiveOverview, LiveChannelSummary, Program } from "@/types";
+import type {
+  Channel,
+  ChannelGuide,
+  EpgFeedStatus,
+  LiveChannelSummary,
+  LiveOverview,
+  Program,
+} from "@/types";
 import { liveChannelToItem, browseKeys } from "@/features/browse/queries";
 import { guideKeys } from "@/features/browse/guide";
 import { useScreenActive } from "@/lib/screenActive";
@@ -158,4 +165,19 @@ export function useGuidePrograms(
     }
   });
   return { programs, failed };
+}
+
+/// When the playlist's guide was last refreshed (newest feed), or null when
+/// no feed has refreshed yet. `list_epg_feeds` never returns feed URLs.
+export function useGuideUpdatedAt(profileId: string, sourceId: number | null) {
+  const { data } = useQuery({
+    subscribed: useScreenActive(),
+    queryKey: [...browseKeys.source(profileId, sourceId ?? -1), "epgFeeds"] as const,
+    queryFn: () => invoke<EpgFeedStatus[]>("list_epg_feeds", { profileId, sourceId }),
+    enabled: sourceId !== null,
+    staleTime: 5 * 60_000,
+  });
+  if (!data) return undefined;
+  const times = data.map((feed) => feed.lastRefreshUtc).filter((t): t is number => t !== null);
+  return times.length ? Math.max(...times) : null;
 }

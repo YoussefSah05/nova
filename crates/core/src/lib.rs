@@ -723,6 +723,8 @@ pub struct ProfileSettings {
     /// UI accent theme id: `amber` | `teal` | `rose` | `violet` | `blue`.
     /// `#[serde(default)]` on the container → old blobs without it load fine.
     pub accent_color: String,
+    /// Series: hide synopses and blur stills of episodes not watched yet.
+    pub spoiler_safe: bool,
 }
 
 impl Default for ProfileSettings {
@@ -739,6 +741,7 @@ impl Default for ProfileSettings {
             metadata_language: DEFAULT_METADATA_LANGUAGE.to_string(),
             logo_directory_enabled: false,
             accent_color: "amber".to_string(),
+            spoiler_safe: false,
         }
     }
 }

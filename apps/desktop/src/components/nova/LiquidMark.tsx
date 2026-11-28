@@ -70,7 +70,11 @@ export function LiquidMark({
   useEffect(() => {
     if (!allowed) return;
     const canvas = canvasRef.current;
-    const gl = canvas?.getContext("webgl2", { antialias: true, alpha: true, premultipliedAlpha: true });
+    const gl = canvas?.getContext("webgl2", {
+      antialias: true,
+      alpha: true,
+      premultipliedAlpha: true,
+    });
     if (!canvas || !gl) return;
     let frame = 0;
     let cancelled = false;
@@ -92,7 +96,11 @@ export function LiquidMark({
 
       const buffer = gl.createBuffer();
       gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+      gl.bufferData(
+        gl.ARRAY_BUFFER,
+        new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]),
+        gl.STATIC_DRAW
+      );
       const position = gl.getAttribLocation(program, "a_position");
       gl.enableVertexAttribArray(position);
       gl.vertexAttribPointer(position, 2, gl.FLOAT, false, 0, 0);
@@ -105,7 +113,17 @@ export function LiquidMark({
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, image.width, image.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, image.data);
+      gl.texImage2D(
+        gl.TEXTURE_2D,
+        0,
+        gl.RGBA,
+        image.width,
+        image.height,
+        0,
+        gl.RGBA,
+        gl.UNSIGNED_BYTE,
+        image.data
+      );
       gl.uniform1i(u("u_image_texture"), 0);
 
       const side = Math.round(size * devicePixelRatio);

@@ -440,6 +440,7 @@ export const DEFAULT_PROFILE_SETTINGS: ProfileSettings = {
   tmdbCredentialConfigured: false,
   tmdbCredentialHint: null,
   accentColor: "amber",
+  spoilerSafe: false,
 };
 
 // ── Resource governor (P06) ───────────────────────────────────────────────────

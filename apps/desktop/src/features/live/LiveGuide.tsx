@@ -17,7 +17,15 @@ import { useGuideChannels, useGuidePrograms, type GuideScope } from "./data";
 import { GuideGrid } from "./GuideGrid";
 import { guideWindow } from "./timeline";
 
-export function LiveGuide({ scope, emptyLabel }: { scope: GuideScope; emptyLabel: string }) {
+export function LiveGuide({
+  scope,
+  emptyLabel,
+  layout = "compact",
+}: {
+  scope: GuideScope;
+  emptyLabel: string;
+  layout?: "compact" | "cinema";
+}) {
   const { profile, activeSourceId } = useSession();
   const { playItem } = usePlayback();
   const { toggleFavorite } = useLibraryActions();
@@ -88,7 +96,26 @@ export function LiveGuide({ scope, emptyLabel }: { scope: GuideScope; emptyLabel
     );
   }
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 gap-4">
+    <div
+      className={
+        layout === "cinema"
+          ? "flex min-h-0 min-w-0 flex-1 flex-col gap-4"
+          : "flex min-h-0 min-w-0 flex-1 gap-4"
+      }
+    >
+      {selected && layout === "cinema" && (
+        <div className="h-[440px] shrink-0 md:h-[min(42vh,380px)] md:min-h-[260px]">
+          <ChannelPreview
+            channel={selected}
+            programs={programs.get(selected.id)}
+            failed={failed.has(selected.id)}
+            nowSec={nowSec}
+            onPlay={onPlay}
+            onToggleFavorite={onToggleFavorite}
+            cinematic
+          />
+        </div>
+      )}
       <section
         aria-label="Programme guide"
         className="min-w-0 flex-1 overflow-hidden rounded-xl border border-border bg-background"
@@ -107,7 +134,7 @@ export function LiveGuide({ scope, emptyLabel }: { scope: GuideScope; emptyLabel
           onLoadMore={onLoadMore}
         />
       </section>
-      {selected && (
+      {selected && layout === "compact" && (
         <div className="w-[280px] shrink-0 max-lg:hidden min-[1400px]:w-[336px]">
           <ChannelPreview
             channel={selected}

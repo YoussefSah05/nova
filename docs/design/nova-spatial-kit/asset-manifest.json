@@ -1,0 +1,62 @@
+[
+  {
+    "path": "assets/catalog.json",
+    "usage": "original fixture or editable design asset",
+    "production_ready": false
+  },
+  {
+    "path": "assets/nova-logo.svg",
+    "usage": "original fixture or editable design asset",
+    "production_ready": false
+  },
+  {
+    "path": "assets/posters/poster-1.svg",
+    "usage": "original fixture or editable design asset",
+    "production_ready": false
+  },
+  {
+    "path": "assets/posters/poster-2.svg",
+    "usage": "original fixture or editable design asset",
+    "production_ready": false
+  },
+  {
+    "path": "assets/posters/poster-3.svg",
+    "usage": "original fixture or editable design asset",
+    "production_ready": false
+  },
+  {
+    "path": "assets/posters/poster-4.svg",
+    "usage": "original fixture or editable design asset",
+    "production_ready": false
+  },
+  {
+    "path": "assets/posters/poster-5.svg",
+    "usage": "original fixture or editable design asset",
+    "production_ready": false
+  },
+  {
+    "path": "assets/posters/poster-6.svg",
+    "usage": "original fixture or editable design asset",
+    "production_ready": false
+  },
+  {
+    "path": "assets/references/01-nova-focus.png",
+    "usage": "reference-only, generated concept",
+    "production_ready": false
+  },
+  {
+    "path": "assets/references/02-nova-orbit.png",
+    "usage": "reference-only, generated concept",
+    "production_ready": false
+  },
+  {
+    "path": "assets/references/03-nova-live.png",
+    "usage": "reference-only, generated concept",
+    "production_ready": false
+  },
+  {
+    "path": "assets/tokens.css",
+    "usage": "original fixture or editable design asset",
+    "production_ready": false
+  }
+]

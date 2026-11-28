@@ -5,16 +5,4 @@
  * `list_channel_groups`. `representative_id` is the channel to play / show art
  * for; `member_count` drives the "N channels" badge.
  */
-export type ChannelGroup = {
-  group: string;
-  memberCount: number;
-  streamCount: number;
-  editions: Array<string>;
-  representativeId: number;
-  title: string;
-  logoUrl: string | null;
-  category: string | null;
-  region: string | null;
-  isFavorite: boolean;
-  isInWatchlist: boolean;
-};
+export type ChannelGroup = { group: string, memberCount: number, streamCount: number, editions: Array<string>, representativeId: number, title: string, logoUrl: string | null, category: string | null, region: string | null, isFavorite: boolean, isInWatchlist: boolean, };

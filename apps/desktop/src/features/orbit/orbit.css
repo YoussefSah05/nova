@@ -1,0 +1,968 @@
+/* NOVA Orbit — spatial stage, detail reveal and position indicator.
+   Composition: 1440 × 900 reference; stage fills the viewport under the 72px
+   header; 48px safe padding desktop, 20px compact. */
+
+.orbit {
+  position: relative;
+  isolation: isolate;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+  background: var(--nova-bg);
+  color: var(--nova-text);
+  --orbit-top: calc(var(--nova-header) + var(--safe-top, 0px));
+  --orbit-pad: var(--nova-safe);
+}
+.orbit.is-compact {
+  --orbit-pad: 20px;
+}
+
+/* Aura: artwork-derived ambient light, crossfading between titles. */
+.orbit-aura {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+.orbit-aura-layer {
+  position: absolute;
+  inset: -10%;
+  opacity: 0;
+  background:
+    radial-gradient(ellipse 42% 55% at 50% 52%, rgba(var(--aura), 0.26), transparent 72%),
+    radial-gradient(ellipse 70% 40% at 50% 100%, rgba(var(--aura), 0.1), transparent 70%);
+  transition: opacity 700ms var(--nova-ease);
+}
+.orbit-aura-layer.is-current {
+  opacity: 1;
+  animation: orbit-aura-in 700ms var(--nova-ease);
+}
+.orbit.is-revealed .orbit-aura-layer {
+  transform: translateX(-8%);
+  transition:
+    opacity 700ms var(--nova-ease),
+    transform 600ms var(--nova-ease);
+}
+@keyframes orbit-aura-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* One scroll source: native scrolling with a sticky stage. */
+.orbit-scroll {
+  position: absolute;
+  inset: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  outline: none;
+  touch-action: pan-y;
+}
+.orbit-scroll::-webkit-scrollbar {
+  display: none;
+}
+.orbit-scroll:focus-visible .orbit-canvas {
+  box-shadow: inset 0 0 0 2px var(--nova-focus);
+  border-radius: 18px;
+}
+.orbit-sticky {
+  position: sticky;
+  top: 0;
+  height: 100%;
+  overflow: hidden;
+}
+.orbit-canvas {
+  position: absolute;
+  inset: var(--orbit-top) 0 0 0;
+}
+.orbit-canvas canvas {
+  display: block;
+  touch-action: pan-y;
+}
+
+/* Filters and view controls: DOM, above the stage. */
+.orbit-toolbar {
+  position: absolute;
+  z-index: 6;
+  top: calc(var(--orbit-top) + 6px);
+  left: var(--orbit-pad);
+  right: var(--orbit-pad);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  pointer-events: none;
+}
+.orbit-toolbar > * {
+  pointer-events: auto;
+}
+
+/* Legibility scrims behind DOM text, never over the focused artwork. */
+.orbit-scrim {
+  position: absolute;
+  inset: var(--orbit-top) 0 0 0;
+  pointer-events: none;
+  transition: opacity var(--nova-reveal) var(--nova-ease);
+}
+.orbit-scrim::before,
+.orbit-scrim::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transition: opacity var(--nova-reveal) var(--nova-ease);
+}
+.orbit-scrim::before {
+  background: linear-gradient(
+    20deg,
+    rgba(9, 10, 15, 0.92) 0%,
+    rgba(9, 10, 15, 0.55) 22%,
+    transparent 45%
+  );
+}
+.orbit-scrim::after {
+  opacity: 0;
+  background: linear-gradient(
+    270deg,
+    rgba(9, 10, 15, 0.94) 0%,
+    rgba(9, 10, 15, 0.78) 30%,
+    transparent 52%
+  );
+}
+.orbit.is-revealed .orbit-scrim::before {
+  opacity: 0.35;
+}
+.orbit.is-revealed .orbit-scrim::after {
+  opacity: 1;
+}
+.orbit.is-compact .orbit-scrim::before {
+  opacity: 1;
+  background: linear-gradient(
+    0deg,
+    rgba(9, 10, 15, 0.97) 0%,
+    rgba(9, 10, 15, 0.85) 34%,
+    transparent 58%
+  );
+}
+.orbit.is-compact .orbit-scrim::after {
+  opacity: 0;
+}
+
+/* CSS renderer (fallback): same projection as the WebGL camera. */
+.orbit-css {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  transform-style: preserve-3d;
+}
+.orbit-css-world {
+  position: absolute;
+  inset: 0;
+  transform-style: preserve-3d;
+}
+.orbit-css-plane {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  overflow: hidden;
+  border-radius: var(--nova-poster-radius);
+  background: var(--nova-surface);
+  box-shadow:
+    0 30px 70px rgba(0, 0, 0, 0.55),
+    inset 0 0 0 1px rgba(245, 243, 240, 0.1);
+  cursor: pointer;
+  will-change: transform, opacity;
+}
+.orbit-css-plane.is-focus {
+  box-shadow:
+    0 30px 80px rgba(0, 0, 0, 0.6),
+    0 0 60px rgba(var(--aura-glow, 255, 193, 138), 0.18),
+    inset 0 0 0 1px rgba(255, 193, 138, 0.55);
+}
+.orbit-css-plane.is-still {
+  transition: none;
+}
+.orbit-static {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  height: 70%;
+  aspect-ratio: 2 / 3;
+  transform: translate(-50%, -50%);
+  overflow: hidden;
+  border-radius: var(--nova-poster-radius);
+  background: var(--nova-surface);
+}
+.orbit-static.is-landscape {
+  height: auto;
+  width: 56%;
+  aspect-ratio: 16 / 9;
+}
+.orbit-static img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/* Details: a resting caption (title + primary action, always visible) and a
+   full reveal in the stable right-hand zone. Pointer events only on the
+   blocks themselves, so the artwork underneath stays reachable. */
+.orbit-detail {
+  position: absolute;
+  inset: var(--orbit-top) 0 0 0;
+  z-index: 4;
+  pointer-events: none;
+}
+.orbit-rest,
+.orbit-full {
+  position: absolute;
+  pointer-events: auto;
+  transition:
+    opacity var(--nova-reveal) var(--nova-ease),
+    transform var(--nova-reveal) var(--nova-ease),
+    visibility 0s linear var(--nova-reveal);
+}
+.orbit-rest {
+  left: var(--orbit-pad);
+  bottom: 104px;
+  width: min(420px, 30vw);
+}
+.orbit-full {
+  left: 56%;
+  top: 50%;
+  width: clamp(320px, 28vw, 420px);
+  transform: translate(16px, -50%);
+  opacity: 0;
+  visibility: hidden;
+}
+.orbit.is-revealed .orbit-rest {
+  opacity: 0;
+  transform: translateY(8px);
+  visibility: hidden;
+}
+.orbit.is-revealed .orbit-full {
+  opacity: 1;
+  transform: translate(0, -50%);
+  visibility: visible;
+  transition-delay: 0s;
+}
+.orbit:not(.is-revealed) .orbit-rest {
+  transition-delay: 0s;
+}
+.orbit.is-compact .orbit-rest {
+  display: none;
+}
+.orbit.is-compact .orbit-full {
+  left: var(--orbit-pad);
+  right: var(--orbit-pad);
+  top: auto;
+  bottom: 84px;
+  width: auto;
+  transform: none;
+}
+
+.orbit-eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 14px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.32em;
+  text-transform: uppercase;
+  color: var(--nova-muted);
+}
+.orbit-eyebrow .is-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: #8f1d27;
+  color: #fff;
+  letter-spacing: 0.14em;
+}
+.orbit-eyebrow .is-live::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #fff;
+}
+.orbit-title {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: clamp(36px, 3.9vw, 60px);
+  font-weight: 300;
+  line-height: 1.04;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  text-wrap: balance;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.orbit-title.is-long {
+  text-transform: none;
+  letter-spacing: -0.01em;
+  font-weight: 400;
+}
+.orbit-rest .orbit-title {
+  font-size: clamp(26px, 2.4vw, 36px);
+  -webkit-line-clamp: 2;
+}
+.orbit-logo {
+  display: block;
+  max-width: min(360px, 100%);
+  max-height: 120px;
+  object-fit: contain;
+  object-position: left center;
+}
+.orbit-rest .orbit-logo {
+  max-height: 72px;
+}
+.orbit-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 0;
+  margin: 20px 0 0;
+  font-size: 14px;
+  color: var(--nova-text);
+  font-variant-numeric: tabular-nums;
+}
+.orbit-facts > * + *::before {
+  content: "";
+  display: inline-block;
+  width: 1px;
+  height: 13px;
+  margin: 0 12px;
+  vertical-align: -1px;
+  background: rgba(245, 243, 240, 0.3);
+}
+.orbit-badge {
+  padding: 1px 6px;
+  border: 1px solid rgba(245, 243, 240, 0.45);
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+.orbit-facts > .orbit-badge + .orbit-badge::before {
+  width: 0;
+  margin: 0 4px;
+}
+.orbit-rating {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.orbit-rating svg {
+  color: #f5b942;
+}
+.orbit-overview {
+  margin: 18px 0 0;
+  font-size: 16px;
+  line-height: 1.6;
+  color: var(--nova-muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.orbit-overview.is-spoiler-safe {
+  font-style: italic;
+}
+.orbit-note {
+  margin: 10px 0 0;
+  font-size: 13px;
+  color: var(--nova-muted);
+}
+.orbit-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 28px;
+}
+.orbit-rest .orbit-actions {
+  margin-top: 18px;
+}
+.orbit-progress {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 16px;
+  font-size: 13px;
+  color: var(--nova-muted);
+  font-variant-numeric: tabular-nums;
+}
+.orbit-progress > span:first-child {
+  position: relative;
+  flex: 0 0 140px;
+  height: 3px;
+  border-radius: 2px;
+  background: rgba(245, 243, 240, 0.16);
+  overflow: hidden;
+}
+.orbit-progress > span:first-child > span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--nova-starlight);
+}
+
+/* Buttons: 44px+ targets, starlight primary with dark ink, outlined secondary. */
+.orbit-button {
+  display: inline-flex;
+  min-height: 48px;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 0 26px;
+  border: 1px solid rgba(245, 243, 240, 0.42);
+  border-radius: 999px;
+  background: rgba(9, 10, 15, 0.35);
+  color: var(--nova-text);
+  font-size: 16px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    transform var(--nova-fast) var(--nova-ease),
+    background var(--nova-fast) var(--nova-ease),
+    border-color var(--nova-fast) var(--nova-ease),
+    box-shadow var(--nova-fast) var(--nova-ease);
+}
+.orbit-button:hover {
+  border-color: rgba(245, 243, 240, 0.8);
+  background: rgba(245, 243, 240, 0.08);
+}
+.orbit-button:active {
+  transform: scale(0.97);
+}
+.orbit-button:focus-visible,
+.orbit-round:focus-visible,
+.orbit-list-toggle:focus-visible,
+.orbit-chip:focus-visible,
+.orbit-field:focus-within,
+.orbit-episode:focus-visible,
+.orbit-season:focus-visible {
+  outline: 2px solid var(--nova-focus);
+  outline-offset: 3px;
+}
+.orbit-button:disabled,
+.orbit-button[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: not-allowed;
+  transform: none;
+}
+.orbit-button.is-primary {
+  border-color: transparent;
+  background: linear-gradient(180deg, #ffd2a8, var(--nova-starlight) 55%, #f0a96b);
+  color: #1a1206;
+  font-weight: 600;
+  box-shadow:
+    0 8px 28px rgba(255, 193, 138, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+.orbit-button.is-primary:hover {
+  box-shadow:
+    0 10px 34px rgba(255, 193, 138, 0.36),
+    inset 0 1px 0 rgba(255, 255, 255, 0.5);
+  background: linear-gradient(180deg, #ffe0c4, #ffc895 55%, #f4b27a);
+}
+.orbit-button.is-icon {
+  width: 48px;
+  padding: 0;
+}
+.orbit-button.is-small {
+  min-height: 40px;
+  padding: 0 18px;
+  font-size: 14px;
+}
+
+/* Position indicator: 01 / 12, segments, previous/next, list toggle. */
+.orbit-indicator {
+  position: absolute;
+  z-index: 5;
+  right: var(--orbit-pad);
+  bottom: 28px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  color: var(--nova-muted);
+}
+.orbit-round {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  border: 1px solid rgba(245, 243, 240, 0.28);
+  border-radius: 50%;
+  background: rgba(9, 10, 15, 0.45);
+  color: var(--nova-text);
+  cursor: pointer;
+  transition:
+    border-color var(--nova-fast),
+    background var(--nova-fast);
+}
+.orbit-round:hover:not(:disabled) {
+  border-color: var(--nova-starlight);
+  background: rgba(255, 193, 138, 0.08);
+}
+.orbit-round:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+.orbit-count {
+  min-width: 76px;
+  text-align: center;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+.orbit-count strong {
+  color: var(--nova-text);
+  font-weight: 500;
+}
+.orbit-segments {
+  display: flex;
+  gap: 6px;
+}
+.orbit-segments > span {
+  width: 22px;
+  height: 2px;
+  border-radius: 1px;
+  background: rgba(245, 243, 240, 0.22);
+  transition:
+    background var(--nova-reveal),
+    width var(--nova-reveal);
+}
+.orbit-segments > span.is-on {
+  width: 32px;
+  background: var(--nova-text);
+}
+.orbit-list-toggle {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  gap: 8px;
+  margin-left: 6px;
+  padding: 0 16px;
+  border: 1px solid rgba(245, 243, 240, 0.22);
+  border-radius: 999px;
+  background: rgba(9, 10, 15, 0.45);
+  color: var(--nova-text);
+  font-size: 13px;
+  cursor: pointer;
+}
+.orbit-list-toggle:hover {
+  border-color: rgba(245, 243, 240, 0.6);
+}
+.orbit.is-compact .orbit-segments,
+.orbit.is-compact .orbit-list-toggle span {
+  display: none;
+}
+.orbit.is-compact .orbit-indicator {
+  left: var(--orbit-pad);
+  right: var(--orbit-pad);
+  bottom: 20px;
+  justify-content: space-between;
+}
+
+/* Toolbar controls shared by the sections. */
+.orbit-chips {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.orbit-chips::-webkit-scrollbar {
+  display: none;
+}
+.orbit-chip {
+  flex: none;
+  min-height: 36px;
+  padding: 0 16px;
+  border: 1px solid rgba(245, 243, 240, 0.16);
+  border-radius: 999px;
+  background: rgba(9, 10, 15, 0.5);
+  color: var(--nova-muted);
+  font-size: 13px;
+  cursor: pointer;
+  transition:
+    color var(--nova-fast),
+    border-color var(--nova-fast),
+    background var(--nova-fast);
+}
+.orbit-chip:hover {
+  color: var(--nova-text);
+  border-color: rgba(245, 243, 240, 0.4);
+}
+.orbit-chip[aria-pressed="true"] {
+  color: #1a1206;
+  border-color: transparent;
+  background: var(--nova-starlight);
+  font-weight: 600;
+}
+.orbit-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid rgba(245, 243, 240, 0.16);
+  border-radius: 999px;
+  background: rgba(9, 10, 15, 0.55);
+  color: var(--nova-muted);
+}
+.orbit-field input {
+  width: 160px;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--nova-text);
+  font-size: 13px;
+  outline: none;
+}
+.orbit-field input::placeholder {
+  color: rgba(182, 184, 194, 0.8);
+}
+.orbit-heading {
+  margin: 0 8px 0 0;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.28em;
+  text-transform: uppercase;
+  color: var(--nova-text);
+  white-space: nowrap;
+}
+.orbit-heading small {
+  margin-left: 10px;
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: 0.02em;
+  text-transform: none;
+  color: var(--nova-muted);
+}
+.orbit-spacer {
+  flex: 1;
+}
+
+/* Live schedule beside the broadcast surface (03 — Live). */
+.orbit-schedule {
+  margin-top: 22px;
+  padding: 18px 20px;
+  border: 1px solid rgba(245, 243, 240, 0.14);
+  border-radius: 16px;
+  background: rgba(22, 25, 34, 0.72);
+}
+.orbit-schedule h3 {
+  margin: 0 0 10px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--nova-muted);
+}
+.orbit-schedule h3 + * {
+  margin-top: 0;
+}
+.orbit-schedule ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.orbit-schedule li {
+  display: flex;
+  gap: 16px;
+  padding: 6px 0;
+  font-size: 14px;
+  border-top: 1px solid rgba(245, 243, 240, 0.08);
+}
+.orbit-schedule li:first-child {
+  border-top: 0;
+}
+.orbit-schedule time {
+  flex: none;
+  width: 52px;
+  color: var(--nova-muted);
+  font-variant-numeric: tabular-nums;
+}
+.orbit-schedule p {
+  margin: 0;
+}
+.orbit-schedule-now {
+  font-size: 17px;
+  font-weight: 500;
+}
+.orbit-schedule-meta {
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--nova-muted);
+  font-variant-numeric: tabular-nums;
+}
+.orbit-schedule-bar {
+  position: relative;
+  height: 3px;
+  margin: 10px 0 16px;
+  border-radius: 2px;
+  background: rgba(245, 243, 240, 0.14);
+  overflow: hidden;
+}
+.orbit-schedule-bar > span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--nova-live);
+}
+.orbit-schedule-foot {
+  margin-top: 10px;
+  font-size: 12px;
+  color: var(--nova-muted);
+}
+
+/* Episodes: stable landscape still + DOM season selector and list; its own
+   scroll, independent of Orbit. */
+.orbit-episodes {
+  position: absolute;
+  z-index: 7;
+  inset: calc(var(--orbit-top) + 56px) var(--orbit-pad) 92px;
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(320px, 1fr);
+  gap: 32px;
+  animation: orbit-panel-in var(--nova-reveal) var(--nova-ease);
+}
+.orbit-episodes-still {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.orbit-episodes-frame {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: var(--nova-poster-radius);
+  background: var(--nova-surface);
+  box-shadow:
+    0 30px 80px rgba(0, 0, 0, 0.6),
+    inset 0 0 0 1px rgba(245, 243, 240, 0.1);
+}
+.orbit-episodes-frame img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.orbit-episodes-frame.is-spoiler img {
+  filter: blur(22px) brightness(0.6);
+  transform: scale(1.1);
+}
+.orbit-episodes-list {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 18px;
+  border: 1px solid rgba(245, 243, 240, 0.14);
+  border-radius: 18px;
+  background: rgba(15, 17, 24, 0.88);
+}
+.orbit-seasons {
+  display: flex;
+  gap: 6px;
+  padding-bottom: 12px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.orbit-season {
+  flex: none;
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid rgba(245, 243, 240, 0.16);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--nova-muted);
+  font-size: 13px;
+  cursor: pointer;
+}
+.orbit-season[aria-pressed="true"] {
+  border-color: var(--nova-starlight);
+  color: var(--nova-text);
+  background: rgba(255, 193, 138, 0.1);
+}
+.orbit-episode-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin: 0 -8px;
+  padding: 0 8px;
+  scrollbar-width: thin;
+}
+.orbit-episode {
+  display: grid;
+  grid-template-columns: 132px minmax(0, 1fr);
+  gap: 14px;
+  width: 100%;
+  padding: 10px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background var(--nova-fast),
+    border-color var(--nova-fast);
+}
+.orbit-episode:hover {
+  background: rgba(245, 243, 240, 0.05);
+}
+.orbit-episode[aria-current="true"] {
+  border-color: rgba(255, 193, 138, 0.5);
+  background: rgba(255, 193, 138, 0.07);
+}
+.orbit-episode-thumb {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--nova-surface);
+}
+.orbit-episode-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.orbit-episode-thumb.is-spoiler img {
+  filter: blur(10px) brightness(0.65);
+}
+.orbit-episode-thumb > span {
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 3px;
+  background: rgba(0, 0, 0, 0.5);
+}
+.orbit-episode-thumb > span > span {
+  display: block;
+  height: 100%;
+  background: var(--nova-starlight);
+}
+.orbit-episode strong {
+  display: block;
+  font-size: 14px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.orbit-episode small {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--nova-muted);
+}
+.orbit-episode .is-watched {
+  color: var(--nova-starlight);
+}
+.orbit-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--nova-muted);
+  cursor: pointer;
+}
+.orbit-toggle input {
+  accent-color: var(--nova-starlight);
+  width: 16px;
+  height: 16px;
+}
+.orbit-state {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 14px;
+  height: 100%;
+  text-align: center;
+  color: var(--nova-muted);
+}
+.orbit-state h2 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 400;
+  color: var(--nova-text);
+}
+.orbit-state p {
+  margin: 0;
+  max-width: 46ch;
+  font-size: 15px;
+  line-height: 1.55;
+}
+@keyframes orbit-panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+@media (max-width: 900px) {
+  .orbit-episodes {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(0, 1fr);
+    inset: calc(var(--orbit-top) + 52px) var(--orbit-pad) 80px;
+    gap: 16px;
+  }
+  .orbit-episodes-still .orbit-actions {
+    margin-top: 12px;
+  }
+  .orbit-title {
+    font-size: clamp(28px, 7vw, 44px);
+  }
+  .orbit-overview {
+    font-size: 14px;
+    -webkit-line-clamp: 3;
+  }
+  .orbit-field input {
+    width: 110px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .orbit-aura-layer,
+  .orbit-rest,
+  .orbit-full,
+  .orbit-scrim,
+  .orbit-scrim::before,
+  .orbit-scrim::after,
+  .orbit-button,
+  .orbit-segments > span {
+    transition: none;
+    animation: none;
+  }
+  .orbit-episodes {
+    animation: none;
+  }
+  .orbit.is-revealed .orbit-aura-layer {
+    transform: none;
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .orbit-episodes-list,
+  .orbit-schedule {
+    background: var(--nova-surface);
+  }
+}
+
+/* An overlay (episode browser) holds the stage: the artwork recedes. */
+.orbit.has-overlay .orbit-detail,
+.orbit.has-overlay .orbit-indicator {
+  visibility: hidden;
+}
+.orbit.has-overlay .orbit-canvas {
+  opacity: 0.22;
+  filter: saturate(0.7);
+  transition: opacity var(--nova-reveal) var(--nova-ease);
+}
+.orbit.has-overlay .orbit-scroll {
+  overflow: hidden;
+}
+.orbit.has-overlay .orbit-scrim::before {
+  opacity: 1;
+  background: rgba(9, 10, 15, 0.55);
+}
