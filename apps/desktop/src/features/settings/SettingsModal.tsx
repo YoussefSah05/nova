@@ -1,6 +1,7 @@
 //! Settings share one accessible dialog; section changes preserve model jobs.
 import { useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
+import "@/features/browse/palette.css";
 import { Captions, Cpu, HardDrive, Palette, Sparkles, Tv, UserCog, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Reveal } from "@/lib/motion";
@@ -91,7 +92,7 @@ export function SettingsModal({
       }}
     >
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-50 bg-background/80 backdrop-blur-sm" />
+        <Dialog.Overlay className="nova-palette-scrim fixed inset-0 z-50" />
         <Dialog.Content
           aria-modal="true"
           onInteractOutside={(e) => e.preventDefault()}
@@ -106,7 +107,7 @@ export function SettingsModal({
                 : document.querySelector<HTMLElement>("[data-account-menu]");
             target?.focus();
           }}
-          className="fixed left-1/2 top-1/2 z-50 h-[calc(100dvh-48px)] max-h-[800px] w-[calc(100vw-48px)] max-w-5xl -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-2xl border border-border bg-background shadow-2xl outline-none"
+          className="fixed left-1/2 top-1/2 z-50 h-[calc(100dvh-48px)] max-h-[800px] w-[calc(100vw-48px)] max-w-5xl -translate-x-1/2 -translate-y-1/2 overflow-hidden nova-palette outline-none"
         >
           <Tabs
             value={active}
@@ -114,11 +115,11 @@ export function SettingsModal({
             orientation="vertical"
             className="flex h-full min-h-0"
           >
-            <aside className="nova-settings-nav flex w-60 shrink-0 flex-col overflow-y-auto border-r border-border bg-card p-4">
-              <Dialog.Title className="px-3 pb-1 pt-3 font-display text-[22px] font-medium">
+            <aside className="nova-settings-nav flex w-64 shrink-0 flex-col overflow-y-auto border-r border-[rgba(245,243,240,0.07)] bg-[rgba(9,10,15,0.4)] p-4">
+              <Dialog.Title className="px-3 pb-1 pt-3 text-[13px] font-semibold uppercase tracking-[0.3em] text-[var(--nova-text)]">
                 Settings
               </Dialog.Title>
-              <Dialog.Description className="px-3 pb-6 text-xs text-muted-foreground">
+              <Dialog.Description className="px-3 pb-6 pt-1 text-[13px] text-[var(--nova-muted)]">
                 For {profile.name} · on this Mac
               </Dialog.Description>
               <TabsList
@@ -132,8 +133,9 @@ export function SettingsModal({
                     aria-label={label}
                     title={label}
                     className={cn(
-                      "justify-start gap-3 rounded-lg px-3 py-3 text-left text-sm font-normal normal-case",
-                      "data-[state=active]:bg-primary/10 data-[state=active]:text-primary"
+                      "relative min-h-11 justify-start gap-3 rounded-full px-4 py-2.5 text-left text-[14px] font-normal normal-case text-[var(--nova-muted)] shadow-none hover:text-[var(--nova-text)]",
+                      "data-[state=active]:bg-[rgba(255,193,138,0.1)] data-[state=active]:text-[var(--nova-starlight)] data-[state=active]:shadow-[inset_0_0_0_1px_rgba(255,193,138,0.32)]",
+                      "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--nova-focus)]"
                     )}
                   >
                     <Icon size={16} strokeWidth={1.5} aria-hidden />
@@ -141,26 +143,30 @@ export function SettingsModal({
                   </TabsTrigger>
                 ))}
               </TabsList>
-              <p className="mt-auto px-3 pt-6 text-xs leading-relaxed text-muted-foreground">
+              <p className="mt-auto px-3 pt-6 text-[12px] leading-relaxed text-[var(--nova-muted)]">
                 Profile preferences stay with {profile.name}. Models and artwork are shared on this
                 Mac.
               </p>
             </aside>
             <div className="flex min-w-0 flex-1 flex-col">
-              <header className="flex items-start justify-between gap-4 border-b border-border p-6">
+              <header className="flex items-start justify-between gap-4 border-b border-[rgba(245,243,240,0.07)] px-8 pb-6 pt-7">
                 <div>
-                  <p className="nova-eyebrow mb-2">Preferences</p>
-                  <h2 className="font-display text-[28px] font-medium">{section.label}</h2>
-                  <p className="mt-2 text-sm text-muted-foreground">{section.description}</p>
+                  <p className="mb-3 text-[12px] font-semibold uppercase tracking-[0.32em] text-[var(--nova-starlight)]">
+                    Preferences
+                  </p>
+                  <h2 className="m-0 text-[32px] font-light tracking-[0.02em] text-[var(--nova-text)]">
+                    {section.label}
+                  </h2>
+                  <p className="mt-2 text-[15px] text-[var(--nova-muted)]">{section.description}</p>
                 </div>
                 <Dialog.Close
-                  className="rounded-full p-2 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="grid h-11 w-11 shrink-0 place-items-center rounded-full border border-[rgba(245,243,240,0.22)] text-[var(--nova-muted)] transition-colors hover:border-[rgba(245,243,240,0.5)] hover:text-[var(--nova-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--nova-focus)]"
                   aria-label="Close settings"
                 >
                   <X size={20} strokeWidth={1.5} aria-hidden />
                 </Dialog.Close>
               </header>
-              <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto p-6">
+              <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto px-8 py-6">
                 <Reveal key={`${profile.id}:${active}`}>
                   <TabsContent value="appearance">
                     <AppearanceSection profileId={profile.id} />

@@ -28,6 +28,8 @@ and the full test suites pass. No provider, device or frame-time verification is
 Second pass: launch screen and profile picker, the empty-library page, the search palette and
 the player's visual layer (header, controls, loading, paused and failed states with Try again)
 follow the same language; titles without artwork get designed cards in every Orbit renderer.
+Third pass: shared Button and Select are Spatial pills app-wide; My Universe list view, Settings
+and the profile dialog are restyled.
 Details and open items:
 [`implementation/nova-spatial-rewrite-2026-11.md`](implementation/nova-spatial-rewrite-2026-11.md).
 

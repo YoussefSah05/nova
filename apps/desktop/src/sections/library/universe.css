@@ -1,0 +1,116 @@
+/* My Universe list view: tabs as a pill rail with a starlight selection,
+   and an empty state built like the rest of NOVA (ring, light title). */
+
+.universe-tabs {
+  display: inline-flex;
+  align-self: flex-start;
+  gap: 4px;
+  height: auto;
+  padding: 4px;
+  border: 1px solid rgba(245, 243, 240, 0.14);
+  border-radius: 999px;
+  background: rgba(9, 10, 15, 0.55);
+}
+.universe-tab {
+  display: inline-flex;
+  min-height: 40px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 18px;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--nova-muted);
+  font-size: 14px;
+  font-weight: 500;
+  box-shadow: none;
+  transition:
+    color var(--nova-fast) var(--nova-ease),
+    background var(--nova-fast) var(--nova-ease);
+}
+.universe-tab:hover {
+  color: var(--nova-text);
+}
+.universe-tab[data-state="active"] {
+  background: var(--nova-starlight);
+  color: #1a1206;
+  font-weight: 600;
+  box-shadow: 0 6px 20px rgba(255, 193, 138, 0.22);
+}
+.universe-tab:focus-visible {
+  outline: 2px solid var(--nova-focus);
+  outline-offset: 2px;
+}
+
+.universe-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 64px 24px;
+  border: 1px solid rgba(255, 193, 138, 0.14);
+  border-radius: 22px;
+  background:
+    radial-gradient(50% 60% at 50% 0%, rgba(255, 193, 138, 0.07), transparent 70%),
+    rgba(22, 25, 34, 0.45);
+  text-align: center;
+}
+.universe-empty-mark {
+  display: grid;
+  width: 52px;
+  height: 52px;
+  place-items: center;
+  border: 1px solid rgba(255, 193, 138, 0.42);
+  border-radius: 50%;
+  color: var(--nova-starlight);
+  box-shadow: 0 0 26px rgba(255, 193, 138, 0.14);
+}
+.universe-empty-title {
+  margin: 6px 0 0;
+  font-size: 24px;
+  font-weight: 300;
+  letter-spacing: 0.03em;
+  color: var(--nova-text);
+}
+.universe-empty-body {
+  margin: 0;
+  max-width: 26rem;
+  font-size: 15px;
+  line-height: 1.55;
+  color: var(--nova-muted);
+}
+
+.universe-history {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid rgba(245, 243, 240, 0.08);
+  border-radius: 20px;
+  background: rgba(22, 25, 34, 0.45);
+  overflow: hidden;
+}
+.universe-history-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 18px;
+  padding: 16px 20px;
+  transition: background var(--nova-fast) var(--nova-ease);
+}
+.universe-history-row + .universe-history-row {
+  border-top: 1px solid rgba(245, 243, 240, 0.06);
+}
+.universe-history-row:hover,
+.universe-history-row:focus-within {
+  background: rgba(255, 193, 138, 0.04);
+}
+.universe-history-art {
+  display: grid;
+  width: 56px;
+  height: 80px;
+  flex-shrink: 0;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid rgba(245, 243, 240, 0.1);
+  border-radius: 10px;
+  background: linear-gradient(180deg, #1a1d27, #0b0c12);
+}

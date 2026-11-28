@@ -18,9 +18,9 @@ export function SettingRow({
   return (
     <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 py-4">
       <div className="min-w-0 flex-1 basis-48">
-        <p className="text-sm font-medium text-white">{title}</p>
+        <p className="m-0 text-[15px] font-normal text-[var(--nova-text)]">{title}</p>
         {description && (
-          <p className="mt-1 text-xs leading-relaxed text-muted-foreground break-words">
+          <p className="mt-1 text-[13px] leading-relaxed text-[var(--nova-muted)] break-words">
             {description}
           </p>
         )}
@@ -32,7 +32,7 @@ export function SettingRow({
 
 export function SettingsCard({ title, children }: { title?: string; children: React.ReactNode }) {
   return (
-    <section className="nova-settings-card rounded-xl px-5">
+    <section className="nova-settings-card px-6">
       {title && (
         <h3 className="border-b border-border py-4 text-sm font-medium text-foreground">{title}</h3>
       )}
@@ -102,7 +102,7 @@ export function TextInput({
       placeholder={placeholder}
       aria-label={ariaLabel}
       onChange={(e) => onChange(e.target.value)}
-      className="w-full rounded-lg border border-input bg-white/[0.04] px-3 py-1.5 text-sm text-white placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+      className="h-10 w-full rounded-full border border-[rgba(245,243,240,0.16)] bg-[rgba(9,10,15,0.55)] px-4 text-sm text-[var(--nova-text)] placeholder:text-[var(--nova-muted)] focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--nova-focus)]"
     />
   );
 }
@@ -141,7 +141,7 @@ export function SettingsError({ message, retry }: { message: string; retry?: () 
   return (
     <div
       role="alert"
-      className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm"
+      className="flex flex-wrap items-center justify-between gap-3 rounded-[18px] border border-[rgba(255,138,128,0.3)] bg-[rgba(255,138,128,0.05)] p-4 text-sm"
     >
       <p>{message}</p>
       {retry && <SettingsButton onClick={retry}>Try again</SettingsButton>}

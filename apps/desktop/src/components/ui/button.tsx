@@ -6,7 +6,10 @@ import { cn } from "@/lib/utils";
 
 /// Nova's button family.
 ///
-/// - `default` / `primary`: solid amber — the one main action of a view.
+/// NOVA Spatial: every button is a pill. Starlight is reserved for the one
+/// main action of a view; everything else is an outline or a quiet ghost.
+///
+/// - `default` / `primary`: starlight pill — the one main action of a view.
 /// - `secondary` / `glass`: frosted glass, for actions laid over artwork.
 /// - `tinted`: an amber-tinted fill, the Apple "tinted" style for second actions
 ///   on plain surfaces.
@@ -20,21 +23,21 @@ const buttonVariants = cva(
     variants: {
       variant: {
         default:
-          "bg-primary text-primary-foreground shadow-[inset_0_1px_0_rgba(255,255,255,0.28),0_1px_2px_rgba(0,0,0,0.4)] hover:brightness-[1.08] hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.28),var(--shadow-brand-glow)] active:brightness-95",
+          "bg-[linear-gradient(180deg,#ffd2a8,var(--nova-starlight)_55%,#f0a96b)] text-[#1a1206] shadow-[inset_0_1px_0_rgba(255,255,255,0.45),0_8px_24px_rgba(255,193,138,0.22)] hover:brightness-[1.05] hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.45),0_10px_30px_rgba(255,193,138,0.32)] active:brightness-95",
         secondary: "nova-glass-control text-foreground",
         tinted:
           "bg-[color-mix(in_srgb,var(--color-primary)_16%,transparent)] text-[var(--color-amber-300)] hover:bg-[color-mix(in_srgb,var(--color-primary)_24%,transparent)]",
         outline:
-          "border border-[var(--color-border-strong)] bg-transparent text-foreground hover:border-white/30 hover:bg-white/[0.05]",
+          "border border-[rgba(245,243,240,0.28)] bg-[rgba(9,10,15,0.35)] text-[var(--nova-text)] hover:border-[rgba(245,243,240,0.55)] hover:bg-white/[0.05]",
         ghost: "font-medium text-text-secondary hover:bg-white/[0.07] hover:text-foreground",
         destructive:
           "bg-destructive text-destructive-foreground shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] hover:brightness-110",
         link: "h-auto px-0 font-medium text-primary underline-offset-4 hover:underline active:scale-100",
       },
       size: {
-        default: "h-10 rounded-[var(--radius-control)] px-5 text-[14px]",
-        sm: "h-8 rounded-[9px] px-3.5 text-[13px]",
-        lg: "h-12 rounded-[12px] px-6 text-[15px] [&_svg]:size-[18px]",
+        default: "h-11 rounded-full px-6 text-[14px]",
+        sm: "h-9 rounded-full px-4 text-[13px]",
+        lg: "h-12 rounded-full px-7 text-[15px] [&_svg]:size-[18px]",
         icon: "h-10 w-10 rounded-full",
         iconSm: "h-8 w-8 rounded-full",
         iconLg: "h-11 w-11 rounded-full [&_svg]:size-5",

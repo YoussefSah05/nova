@@ -14,8 +14,8 @@ const SelectTrigger = React.forwardRef<
   <SelectPrimitive.Trigger
     ref={ref}
     className={cn(
-      "flex h-9 items-center justify-between gap-2 rounded-lg border border-input bg-white/[0.04] px-3 text-sm text-foreground outline-none transition-colors",
-      "hover:bg-white/[0.07] focus-visible:ring-2 focus-visible:ring-ring data-[placeholder]:text-muted-foreground",
+      "flex h-10 items-center justify-between gap-2 rounded-full border border-[rgba(245,243,240,0.16)] bg-[rgba(9,10,15,0.55)] px-4 text-sm text-[var(--nova-text)] outline-none transition-colors",
+      "hover:border-[rgba(245,243,240,0.4)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--nova-focus)] data-[placeholder]:text-[var(--nova-muted)]",
       className
     )}
     {...props}
@@ -37,7 +37,7 @@ const SelectContent = React.forwardRef<
       ref={ref}
       position={position}
       className={cn(
-        "nova-glass relative z-[60] max-h-72 min-w-[8rem] overflow-hidden rounded-lg text-popover-foreground",
+        "relative z-[60] max-h-72 min-w-[8rem] overflow-hidden rounded-[16px] border border-[rgba(255,193,138,0.2)] bg-[linear-gradient(180deg,rgba(26,29,39,0.98),rgba(12,13,19,0.98))] text-[var(--nova-text)] shadow-[0_24px_60px_rgba(0,0,0,0.55)]",
         "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
         position === "popper" && "data-[side=bottom]:translate-y-1 data-[side=top]:-translate-y-1",
         className
@@ -64,8 +64,8 @@ const SelectItem = React.forwardRef<
   <SelectPrimitive.Item
     ref={ref}
     className={cn(
-      "relative flex cursor-pointer select-none items-center justify-between gap-2 rounded-md py-1.5 px-2 text-sm outline-none",
-      "focus:bg-accent focus:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
+      "relative flex min-h-10 cursor-pointer select-none items-center justify-between gap-2 rounded-[10px] px-3 text-sm outline-none transition-colors",
+      "focus:bg-[rgba(255,193,138,0.1)] focus:text-[var(--nova-text)] data-[state=checked]:text-[var(--nova-starlight)] data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
       className
     )}
     {...props}

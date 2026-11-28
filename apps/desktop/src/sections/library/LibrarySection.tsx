@@ -3,15 +3,13 @@
 //! an optional spatial journey through the saved films and series.
 
 import { useCallback, useDeferredValue, useMemo, useState } from "react";
-import { BookmarkIcon, HeartIcon, HistoryIcon } from "lucide-react";
+import { BookmarkIcon, HeartIcon, HistoryIcon, Search } from "lucide-react";
 
 import { useSession } from "@/app/session";
 import { useActivate } from "@/app/useActivate";
 import { useLibraryActions } from "@/app/libraryActions";
 import { useScreenScroll } from "@/app/screenContext";
 import { useNavActions } from "@/app/navigation/useNav";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { SimpleSelect } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { BrowseBoundary } from "@/features/browse/BrowseBoundary";
@@ -24,10 +22,14 @@ import { OrbitStage } from "@/features/orbit/OrbitStage";
 import { useEpisodesOverlay, useOpenEntry, useViewPreference } from "@/features/orbit/hooks";
 import { OrbitState, ViewToggle } from "@/features/orbit/section";
 import { NoPlaylist } from "@/sections/shared/NoPlaylist";
+import "@/features/orbit/orbit.css";
+import "./universe.css";
 import { ContinueStrip } from "./ContinueStrip";
 import { LibraryHistory } from "./LibraryHistory";
 
 const SAVED: BrowseFilters = { watchlistOnly: true, sort: "title" };
+const SELECT =
+  "orbit-field h-9 min-w-[132px] max-w-[220px] border-white/15 text-[13px] [&>span]:truncate";
 
 export function LibrarySection() {
   const { profile, activeSourceId, sources, sourcesLoaded } = useSession();
@@ -175,16 +177,16 @@ function SavedOrbit({
 function LibraryViews({ profileId, sourceId }: { profileId: string; sourceId: number }) {
   return (
     <Tabs defaultValue="watchlist" className="flex flex-col gap-8">
-      <TabsList aria-label="My Universe views" className="self-start">
-        <TabsTrigger value="watchlist">
+      <TabsList aria-label="My Universe views" className="universe-tabs">
+        <TabsTrigger value="watchlist" className="universe-tab">
           <BookmarkIcon size={16} strokeWidth={1.5} aria-hidden />
           Watchlist
         </TabsTrigger>
-        <TabsTrigger value="favourites">
+        <TabsTrigger value="favourites" className="universe-tab">
           <HeartIcon size={16} strokeWidth={1.5} aria-hidden />
           Favourites
         </TabsTrigger>
-        <TabsTrigger value="history">
+        <TabsTrigger value="history" className="universe-tab">
           <HistoryIcon size={16} strokeWidth={1.5} aria-hidden />
           History
         </TabsTrigger>
@@ -238,26 +240,31 @@ function SavedView({
           value={tab}
           onChange={setTab}
           ariaLabel="Saved media type"
+          className={SELECT}
           options={[
             { value: "movies", label: "Films" },
             { value: "series", label: "Shows" },
             { value: "live", label: "Channels" },
           ]}
         />
-        <Input
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          aria-label="Search saved titles"
-          placeholder="Search saved titles"
-          className="max-w-sm"
-        />
+        <label className="orbit-field">
+          <Search size={15} strokeWidth={1.6} aria-hidden />
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            aria-label="Search saved titles"
+            placeholder="Search saved titles"
+            className="!w-56"
+          />
+        </label>
         {tab === "live" ? (
-          <p className="text-xs text-muted-foreground">Grouped by channel family</p>
+          <p className="m-0 text-[13px] text-[var(--nova-muted)]">Grouped by channel family</p>
         ) : (
           <SimpleSelect
             value={sort}
             onChange={setSort}
             ariaLabel="Saved title order"
+            className={SELECT}
             options={[
               { value: "title", label: "A–Z" },
               { value: "recentlyAdded", label: "Recently added to playlist" },
@@ -276,26 +283,37 @@ function SavedView({
         onToggleFavorite={toggleFavorite}
         onToggleWatchlist={toggleWatchlist}
         emptyState={
-          <div className="flex flex-col items-center gap-4 rounded-xl border border-border py-16 text-center">
-            <p className="text-lg font-medium">
+          <div className="universe-empty">
+            <span className="universe-empty-mark" aria-hidden>
+              {view === "watchlist" ? (
+                <BookmarkIcon size={22} strokeWidth={1.4} />
+              ) : (
+                <HeartIcon size={22} strokeWidth={1.4} />
+              )}
+            </span>
+            <p className="universe-empty-title">
               {query
                 ? "No saved titles match"
                 : view === "watchlist"
                   ? "Something to look forward to"
                   : "Keep your favourites close"}
             </p>
-            <p className="max-w-sm text-sm text-muted-foreground">
+            <p className="universe-empty-body">
               {query
                 ? "Try another title or clear your search."
                 : view === "watchlist"
                   ? "Add titles with the plus button. They’ll be waiting here in this playlist."
                   : "Use the heart on any title to save it here in this playlist."}
             </p>
-            <Button variant="outline" onClick={() => (query ? setSearch("") : switchTo(tab))}>
+            <button
+              type="button"
+              className="orbit-button mt-2"
+              onClick={() => (query ? setSearch("") : switchTo(tab))}
+            >
               {query
                 ? "Clear search"
                 : `Browse ${tab === "movies" ? "films" : tab === "series" ? "shows" : "channels"}`}
-            </Button>
+            </button>
           </div>
         }
       />

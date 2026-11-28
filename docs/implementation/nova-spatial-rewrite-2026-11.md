@@ -33,6 +33,14 @@ The first pass (an `OrbitCatalog` over 20-title chapters, a Live surface above t
 - **Orbit fixes**: additive glow and arc shaders carry intensity in alpha (they turned opaque over the DOM aura); designed placeholder cards (`placeholder.ts`) for titles without artwork in WebGL, CSS 3D and still renderers; `orbitWindow` no longer drops planes in catalogs under eight titles (tested); the floor ring is shape-aware; the Live eyebrow shows category and schedule state instead of repeating the channel name; singular/plural counts.
 - **Verified** with the snapshot harness against the fixture provider: launch, picker, empty library, all five sections, film page, palette, and the player's failed-stream state (the fixture stream fails to open). Playing video, buffering ring and paused ring were not seen with real media.
 
+## Third pass — My Universe, Settings, dialogs, shared controls
+
+- **Shared controls**: the `Button` family is now pill-shaped everywhere (44 px default), `default`/`primary` is the starlight gradient, `outline` is the Spatial hairline pill; `Select` triggers are pills and their menus obsidian slabs with a starlight checked item. Every screen that uses them (title pages, settings, dialogs) follows.
+- **My Universe list view**: Watchlist / Favourites / History as a pill rail with a starlight selection; filters and search in the Orbit toolbar style; designed empty states (ring, light title, outline action); History rows as one obsidian list with starlight progress (`universe.css`).
+- **Settings**: obsidian slab with a starlight rim, tracked SETTINGS label, pill section rail, light page title, 44 px close, cards with tracked starlight headings, pill inputs.
+- **New / edit profile**: the same slab, light title, pill name field, round 44 px colour swatches in one row with a starlight ring on the chosen one.
+- **Verified** by snapshot: My Universe (watchlist and history), Settings (playback & captions), New profile. A film page after the Button change was not captured: the validation window reported `visibilityState=hidden`, which pauses animation frames, so motion-driven content stayed at its start state. Tests cover behaviour; the look of title pages with the new pills is unverified.
+
 ## Not done / not verified
 
 - Optional muted preview video on focus: not implemented (spec marks it optional; needs a cheap preview source per title).
