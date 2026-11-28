@@ -142,7 +142,20 @@ impl ChannelRepository<'_> {
             ORDER BY live_edition, live_sort_key, live_channel_key LIMIT ? OFFSET ?
         ) SELECT c.id as "id!: i64", c.source_id, c.live_channel_key as "key!: String",
             c.live_variant_key as "variant!: String", c.live_metadata as "metadata!: String",
-            COALESCE(c.raw_name, c.name) as "raw!: String", c.logo_url, c.category, c.region,
+            COALESCE(c.raw_name, c.name) as "raw!: String",
+            -- Same precedence as every channel query: a confident directory
+            -- logo, the provider's, the EPG icon, then any directory match.
+            COALESCE(
+              (SELECT d.url FROM directory_channel_logos d WHERE d.source_id = c.source_id
+                AND d.channel_key = COALESCE(lower(NULLIF(c.tvg_id, '')), 'name:' || lower(c.name))
+                AND d.confidence_bp >= 9000),
+              NULLIF(c.logo_url, ''),
+              (SELECT l.url FROM epg_channel_logos l WHERE l.source_id = c.source_id
+                AND l.channel_key = lower(c.tvg_id) ORDER BY l.updated_at DESC LIMIT 1),
+              (SELECT d.url FROM directory_channel_logos d WHERE d.source_id = c.source_id
+                AND d.channel_key = COALESCE(lower(NULLIF(c.tvg_id, '')), 'name:' || lower(c.name)))
+            ) as "logo_url?: String",
+            c.category, c.region,
             c.is_favorite, c.is_in_watchlist, h.last_success_at, h.last_failure_at,
             p.variant_key as "preferred?: String"
           FROM selected s CROSS JOIN channels c

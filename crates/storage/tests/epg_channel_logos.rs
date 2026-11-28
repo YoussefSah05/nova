@@ -251,6 +251,25 @@ async fn confident_directory_logos_lead_and_weak_ones_only_fill_gaps() {
     let bein = groups.iter().find(|g| g.group == "bein sports").unwrap();
     assert_eq!(bein.logo_url.as_deref(), Some("https://dir/bein1.png"));
 
+    // The Live TV list (channel identities) follows the same precedence.
+    let live = ChannelRepository::new(&pool)
+        .live_channels(source, None, None, None, None, None, false, false, 200, 0)
+        .await
+        .unwrap();
+    let live_logo = |title: &str| {
+        live.iter()
+            .find(|c| c.title.eq_ignore_ascii_case(title))
+            .unwrap_or_else(|| panic!("{title} in the live list"))
+            .logo_url
+            .clone()
+    };
+    assert_eq!(live_logo("CNN").as_deref(), Some("https://dir/cnn.png"));
+    assert_eq!(
+        live_logo("BBC One").as_deref(),
+        Some("https://epg/bbc1.png")
+    );
+    assert_eq!(live_logo("No Id").as_deref(), Some("https://dir/noid.png"));
+
     logos_repo.clear_directory_logos().await.unwrap();
     assert_eq!(logos(&pool, source).await[2].1, None);
     pool.close().await;

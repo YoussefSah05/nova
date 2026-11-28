@@ -26,6 +26,15 @@ ever been matched.
 `commands::channel_logos` tests cover the precedence and the all-channel
 candidates. Not yet observed in the running app against the owner's library.
 
+**Follow-up (found on the real library).** The Live TV list and guide read
+channel identities through `live_channels_by_key`, which still returned the
+first variant's raw provider logo with no directory lookup. Searching "nick"
+showed a Fix & Foxi picon on Nick Jr. That query now uses the same precedence.
+On the real library: 1,813 directory matches (1,706 at 90% or more), 2,016
+channels where a confident match replaces a provider logo, and 483 logo-less
+channels filled. Covered by `confident_directory_logos_lead_and_weak_ones_only_fill_gaps`
+(now also asserting the live list).
+
 ## 2. Title art from fanart.tv
 
 **Problem.** Banners rely on TMDB's text-free backdrop and title logo. Where
