@@ -755,6 +755,9 @@ impl<'a> WatchHistoryRepository<'a> {
                     SELECT MIN(s.vod_item_id) FROM stream_variants s
                     WHERE s.entity_id = ews.entity_id AND s.vod_item_id IS NOT NULL)
                 WHERE ews.completed = 0
+                  AND NOT EXISTS (SELECT 1 FROM continue_dismissals d
+                                  WHERE d.kind = 'movie' AND d.target = ews.entity_id
+                                    AND d.dismissed_at >= ews.watched_at)
                 UNION ALL
                 SELECT 'episode', e.id, s.position_sec, s.duration_sec, s.watched_at,
                        e.source_id, COALESCE(sm.canonical_title, e.series_title),
@@ -768,6 +771,9 @@ impl<'a> WatchHistoryRepository<'a> {
                 LEFT JOIN series_meta sm
                   ON sm.source_id = e.source_id AND sm.series_title = e.series_title
                 WHERE s.completed = 0
+                  AND NOT EXISTS (SELECT 1 FROM continue_dismissals d
+                                  WHERE d.kind = 'series' AND d.target = s.series_entity_id
+                                    AND d.dismissed_at >= s.watched_at)
             )
             ORDER BY watched_at DESC
             LIMIT ?
@@ -836,6 +842,54 @@ impl<'a> WatchHistoryRepository<'a> {
             .collect())
     }
 
+    /// Remove what `media_kind`/`media_id` plays from Continue Watching: the
+    /// movie, the whole series (for an episode) or the channel. Progress and
+    /// history are kept; the title returns once it is watched again.
+    /// Returns false when the media is unknown.
+    pub async fn dismiss_continue(
+        &self,
+        media_kind: &str,
+        media_id: i64,
+    ) -> Result<bool, StorageError> {
+        let target = match media_kind {
+            "vod" => sqlx::query_scalar!(
+                r#"SELECT entity_id as "entity_id!: String" FROM stream_variants
+                   WHERE vod_item_id = ? LIMIT 1"#,
+                media_id
+            )
+            .fetch_optional(self.pool)
+            .await?
+            .map(|id| ("movie", id)),
+            "episode" => sqlx::query_scalar!(
+                r#"SELECT b.entity_id as "entity_id!: String"
+                   FROM series_episodes e
+                   JOIN series_bindings b
+                     ON b.source_id = e.source_id AND b.series_title = e.series_title
+                   WHERE e.id = ? LIMIT 1"#,
+                media_id
+            )
+            .fetch_optional(self.pool)
+            .await?
+            .map(|id| ("series", id)),
+            "live" => Some(("live", media_id.to_string())),
+            _ => None,
+        };
+        let Some((kind, target)) = target else {
+            return Ok(false);
+        };
+        let now = now_ts();
+        sqlx::query!(
+            "INSERT INTO continue_dismissals (kind, target, dismissed_at) VALUES (?, ?, ?)
+             ON CONFLICT(kind, target) DO UPDATE SET dismissed_at = excluded.dismissed_at",
+            kind,
+            target,
+            now
+        )
+        .execute(self.pool)
+        .await?;
+        Ok(true)
+    }
+
     /// The Continue Watching rail of one browse tab in one source.
     pub async fn continue_watching_section(
         &self,
@@ -872,6 +926,9 @@ impl<'a> WatchHistoryRepository<'a> {
                    WHERE s.entity_id = ews.entity_id AND s.source_id = ?
                      AND s.vod_item_id IS NOT NULL)
                WHERE ews.completed = 0
+                 AND NOT EXISTS (SELECT 1 FROM continue_dismissals d
+                                 WHERE d.kind = 'movie' AND d.target = ews.entity_id
+                                   AND d.dismissed_at >= ews.watched_at)
                ORDER BY ews.watched_at DESC
                LIMIT ?"#,
             source_id,
@@ -932,6 +989,9 @@ impl<'a> WatchHistoryRepository<'a> {
                  ON sm.source_id = b.source_id AND sm.series_title = b.series_title
                WHERE b.source_id = ? AND b.series_title IS NOT NULL
                  AND (? IS NULL OR b.series_title = ?)
+                 AND NOT EXISTS (SELECT 1 FROM continue_dismissals d
+                                 WHERE d.kind = 'series' AND d.target = s.series_entity_id
+                                   AND d.dismissed_at >= s.watched_at)
                ORDER BY s.watched_at DESC, COALESCE(e.season, s.season) DESC,
                         COALESCE(e.episode, s.episode) DESC"#,
             source_id,
@@ -1047,6 +1107,9 @@ impl<'a> WatchHistoryRepository<'a> {
                FROM watch_history wh
                JOIN channels c ON c.id = wh.media_id
                WHERE wh.media_kind = 'live' AND c.source_id = ?
+                 AND NOT EXISTS (SELECT 1 FROM continue_dismissals d
+                                 WHERE d.kind = 'live' AND d.target = CAST(c.id AS TEXT)
+                                   AND d.dismissed_at >= wh.watched_at)
                ORDER BY wh.watched_at DESC
                LIMIT ?"#,
             source_id,

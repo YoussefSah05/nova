@@ -986,6 +986,27 @@ pub async fn list_continue_watching(
         .map_err(Into::into)
 }
 
+/// Remove what `media_kind`/`media_id` plays from Continue Watching (the
+/// movie, the series of an episode, or the channel). Watch progress is kept;
+/// the title reappears once it is watched again.
+#[tauri::command]
+pub async fn dismiss_continue_watching(
+    profile_id: String,
+    media_kind: String,
+    media_id: i64,
+    state: State<'_, AppState>,
+) -> Result<(), ApiError> {
+    let pool = require_profile_pool(&profile_id, &state).await?;
+    let found = WatchHistoryRepository::new(&pool)
+        .dismiss_continue(&media_kind, media_id)
+        .await?;
+    if found {
+        Ok(())
+    } else {
+        Err(ApiError::NotFound(format!("{media_kind} {media_id}")))
+    }
+}
+
 // ── Import worker ─────────────────────────────────────────────────────────────
 
 const BATCH: usize = 1_000;

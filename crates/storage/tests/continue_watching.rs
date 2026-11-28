@@ -193,3 +193,76 @@ async fn live_rail_lists_recent_channels_of_the_source() {
     );
     pool.close().await;
 }
+
+#[tokio::test]
+async fn removed_titles_leave_continue_watching_until_watched_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let pool = init_profile_db(dir.path().join("p.db").to_str().unwrap())
+        .await
+        .unwrap();
+    let src = source(&pool, "a").await;
+    let dark1 = episode(&pool, src, "Dark", 1, 1).await;
+    let dark2 = episode(&pool, src, "Dark", 1, 2).await;
+    let lost = episode(&pool, src, "Lost", 1, 1).await;
+    watched(&pool, "episode", dark1, 2400.0, true, 100).await;
+    watched(&pool, "episode", dark2, 600.0, false, 200).await;
+    watched(&pool, "episode", lost, 300.0, false, 300).await;
+    let channel: i64 = sqlx::query_scalar(
+        "INSERT INTO channels (source_id, name, stream_url) VALUES (?, 'CNN', 'https://example.invalid/cnn') RETURNING id",
+    )
+    .bind(src)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    watched(&pool, "live", channel, 0.0, false, 400).await;
+    nova_storage::CanonicalRepository::new(&pool)
+        .backfill_series()
+        .await
+        .unwrap();
+    let history = WatchHistoryRepository::new(&pool);
+    history.backfill_episode_state().await.unwrap();
+
+    // Removing an episode removes its whole show, but not the other one.
+    assert!(history.dismiss_continue("episode", dark2).await.unwrap());
+    let series = history
+        .continue_watching_section(ContinueSection::Series, src, 10)
+        .await
+        .unwrap();
+    let titles: Vec<&str> = series.iter().map(|c| c.title.as_str()).collect();
+    assert_eq!(titles, vec!["Lost"]);
+
+    // Progress is kept: the episode still knows where it stopped.
+    let progress = history.episode_progress(src, "Dark").await.unwrap();
+    assert_eq!(progress.get(&dark2).map(|p| p.0), Some(600.0));
+    assert_eq!(progress.get(&dark1).map(|p| p.2), Some(true));
+
+    // Channels leave the live rail the same way.
+    assert!(history.dismiss_continue("live", channel).await.unwrap());
+    assert!(history
+        .continue_watching_section(ContinueSection::Live, src, 10)
+        .await
+        .unwrap()
+        .is_empty());
+
+    // Watching again (timestamps have one-second resolution) brings the
+    // show back.
+    tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
+    history
+        .record_progress("episode", dark2, 700.0, Some(2400.0), false, None)
+        .await
+        .unwrap();
+    let series = history
+        .continue_watching_section(ContinueSection::Series, src, 10)
+        .await
+        .unwrap();
+    let back: Vec<(&str, f64)> = series
+        .iter()
+        .map(|c| (c.title.as_str(), c.position_sec))
+        .collect();
+    assert_eq!(back[0], ("Dark", 700.0));
+
+    // Unknown media is reported, not silently stored.
+    assert!(!history.dismiss_continue("vod", 9999).await.unwrap());
+    assert!(!history.dismiss_continue("radio", 1).await.unwrap());
+    pool.close().await;
+}

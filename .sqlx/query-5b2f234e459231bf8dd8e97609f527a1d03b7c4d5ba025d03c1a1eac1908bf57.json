@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO continue_dismissals (kind, target, dismissed_at) VALUES (?, ?, ?)\n             ON CONFLICT(kind, target) DO UPDATE SET dismissed_at = excluded.dismissed_at",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "5b2f234e459231bf8dd8e97609f527a1d03b7c4d5ba025d03c1a1eac1908bf57"
+}

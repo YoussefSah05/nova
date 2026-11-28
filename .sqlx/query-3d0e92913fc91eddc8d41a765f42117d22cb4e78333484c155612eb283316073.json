@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT entity_id as \"entity_id!: String\" FROM stream_variants\n                   WHERE vod_item_id = ? LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "entity_id!: String",
+        "ordinal": 0,
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "3d0e92913fc91eddc8d41a765f42117d22cb4e78333484c155612eb283316073"
+}
