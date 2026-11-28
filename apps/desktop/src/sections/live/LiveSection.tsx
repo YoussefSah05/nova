@@ -12,7 +12,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 
 import type { Channel, Program } from "@/types";
-import { SearchIcon } from "lucide-react";
+import { SearchIcon } from "@/components/icons";
 
 import { useLibraryActions } from "@/app/libraryActions";
 import { useSession } from "@/app/session";

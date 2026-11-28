@@ -5,7 +5,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { PlusIcon, SlidersHorizontal, Check } from "lucide-react";
+import { PlusIcon, SlidersHorizontal, Check } from "@/components/icons";
 import type { Profile, ProfileOverview } from "@/types";
 import { NovaLogo } from "@/components/NovaLogo";
 import { Reveal, Stagger, StaggerItem } from "@/lib/motion";

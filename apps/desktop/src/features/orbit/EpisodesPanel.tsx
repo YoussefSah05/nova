@@ -6,7 +6,7 @@
 //! synopsis and blurs the stills of episodes not watched yet.
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, Play } from "lucide-react";
+import { ArrowLeft, Play } from "@/components/icons";
 
 import type { EpisodeView, SeriesSummary } from "@/types";
 import { usePlayback } from "@/app/playback";
@@ -137,7 +137,7 @@ export function EpisodesPanel({ series, onClose }: { series: SeriesSummary; onCl
                 onClick={() => play(selected)}
                 data-autofocus
               >
-                <Play size={18} fill="currentColor" aria-hidden />
+                <Play size={18} aria-hidden />
                 {selected.positionSec > 0 && !selected.completed
                   ? "Resume episode"
                   : "Play episode"}

@@ -1,7 +1,7 @@
 //! Compact verified stream tags. Unknown tracks stay unknown; provider labels
 //! and subtitle languages never become claims about the available audio.
 
-import { Headphones } from "lucide-react";
+import { Headphones } from "@/components/icons";
 
 import { Button } from "@/components/ui/button";
 import type { CanonicalMediaDetail } from "@/types";

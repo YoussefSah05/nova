@@ -2,7 +2,7 @@
 //! and overlapping its floor. Landscape artwork with how far you got and how
 //! much is left; one press resumes. Hidden when nothing else is in progress.
 
-import { PlayIcon } from "lucide-react";
+import { PlayIcon } from "@/components/icons";
 
 import { Artwork } from "@/components/Artwork";
 import { usePlayback } from "@/app/playback";

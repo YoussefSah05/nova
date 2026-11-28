@@ -4,7 +4,7 @@
 
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { CheckIcon, InfoIcon, PlayIcon, PlusIcon } from "lucide-react";
+import { CheckIcon, InfoIcon, PlayIcon, PlusIcon } from "@/components/icons";
 
 import type { ContinueWatchingItem } from "@/types";
 import { Button } from "@/components/ui/button";

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { HeartIcon } from "lucide-react";
+import { HeartIcon } from "@/components/icons";
 import { cn } from "@/lib/utils";
 
 interface FavoriteButtonProps {

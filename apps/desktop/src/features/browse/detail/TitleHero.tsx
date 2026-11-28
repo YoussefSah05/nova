@@ -4,7 +4,7 @@
 //! overview, the actions, and whatever the page adds below (cast, episodes).
 
 import { useState, type ReactNode } from "react";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft } from "@/components/icons";
 
 import { Artwork } from "@/components/Artwork";
 import { Button } from "@/components/ui/button";

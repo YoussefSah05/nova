@@ -3,7 +3,7 @@
 //! them.
 
 import { useEffect, useState, type ReactNode, type Ref } from "react";
-import { ChevronsRight, Play, X } from "lucide-react";
+import { ChevronsRight, Play, X } from "@/components/icons";
 
 import type { SeriesEpisode } from "@/types";
 import { cn } from "@/lib/utils";

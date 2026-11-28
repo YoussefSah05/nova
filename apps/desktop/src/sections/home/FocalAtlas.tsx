@@ -2,7 +2,7 @@
 
 import { lazy, Suspense, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRight, Bookmark, Check, Info, Play, Radio, RotateCcw } from "lucide-react";
+import { ArrowRight, Bookmark, Check, Info, Play, Radio, RotateCcw } from "@/components/icons";
 import type { ContinueWatchingItem } from "@/types";
 import type { BrowseItem } from "@/features/browse/queries";
 import { movieToItem, seriesToItem } from "@/features/browse/queries";

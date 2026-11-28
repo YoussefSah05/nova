@@ -8,7 +8,7 @@ import type { Profile } from "@/types";
 import { SettingRow, SettingsCard, SettingsButton, TextInput, SettingsError } from "../SettingsUI";
 import { formatBytes } from "../format";
 import { useConfirm } from "@/lib/confirm";
-import { Check } from "lucide-react";
+import { Check } from "@/components/icons";
 import { avatarChoices } from "@/features/profile/avatarPalette";
 
 interface AppInfo {

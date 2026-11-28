@@ -4,7 +4,7 @@
 //! opens the show; its play button plays the episode.
 
 import { memo, useMemo } from "react";
-import { PlayIcon } from "lucide-react";
+import { PlayIcon } from "@/components/icons";
 
 import type { ContinueWatchingItem, SeriesSummary } from "@/types";
 import { Artwork } from "@/components/Artwork";

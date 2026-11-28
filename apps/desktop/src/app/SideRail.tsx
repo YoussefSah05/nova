@@ -25,8 +25,8 @@ import {
   RotateCwIcon,
   SearchIcon,
   SettingsIcon,
-  type LucideIcon,
-} from "lucide-react";
+  type NovaIcon,
+} from "@/components/icons";
 
 import { NovaLogo, NovaMark } from "@/components/NovaLogo";
 import {
@@ -45,7 +45,7 @@ import { useNav } from "./navigation/useNav";
 import { useSession, useSessionStatus } from "./session";
 import { useShell } from "./shell";
 
-const SECTION_ICONS: Record<SectionId, LucideIcon> = {
+const SECTION_ICONS: Record<SectionId, NovaIcon> = {
   home: Compass,
   live: Radio,
   movies: Film,

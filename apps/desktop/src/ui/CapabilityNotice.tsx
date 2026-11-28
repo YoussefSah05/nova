@@ -3,7 +3,7 @@
 //! would run (on this Mac), so nothing reads as a cloud feature.
 
 import { memo, type ReactNode } from "react";
-import { CpuIcon } from "lucide-react";
+import { CpuIcon } from "@/components/icons";
 
 export const CapabilityNotice = memo(function CapabilityNotice({
   title,

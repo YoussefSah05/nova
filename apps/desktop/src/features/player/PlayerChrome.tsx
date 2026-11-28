@@ -1,7 +1,7 @@
 //! Shared control-bar pieces: icon buttons and volume.
 
 import type { ReactNode } from "react";
-import { Volume1, Volume2, VolumeX } from "lucide-react";
+import { Volume1, Volume2, VolumeX } from "@/components/icons";
 
 import { cn } from "@/lib/utils";
 import { Slider } from "@/components/ui/slider";

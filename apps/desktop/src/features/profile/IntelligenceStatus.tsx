@@ -4,7 +4,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { invoke } from "@tauri-apps/api/core";
-import { SparklesIcon } from "lucide-react";
+import { SparklesIcon } from "@/components/icons";
 
 import { cn } from "@/lib/utils";
 import { modelKeys } from "@/features/settings/modelData";

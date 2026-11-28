@@ -12,7 +12,7 @@
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { invoke } from "@tauri-apps/api/core";
-import { Clapperboard, Info, ListVideo, Play, Rows3 } from "lucide-react";
+import { Clapperboard, Info, ListVideo, Play, Rows3 } from "@/components/icons";
 
 import type { ContinueWatchingItem, SeriesEpisode } from "@/types";
 import { useLibraryActions } from "@/app/libraryActions";
@@ -110,7 +110,7 @@ function MovieDetail({ entry, context, eyebrowPrefix }: EntryDetailProps) {
       progress={progress}
       primary={{
         label: progress ? "Resume" : "Play",
-        icon: <Play size={18} fill="currentColor" aria-hidden />,
+        icon: <Play size={18} aria-hidden />,
         onClick: () =>
           progress && resume ? playMedia(continueMedia(resume)) : void playItem(entry.item),
       }}
@@ -231,12 +231,12 @@ function SeriesDetail({ entry, context, onEpisodes, eyebrowPrefix }: EntryDetail
         resume
           ? {
               label: resume.upNext ? `Next · ${code ?? "episode"}` : `Resume ${code ?? ""}`.trim(),
-              icon: <Play size={18} fill="currentColor" aria-hidden />,
+              icon: <Play size={18} aria-hidden />,
               onClick: () => playMedia(continueMedia(resume)),
             }
           : {
               label: starting ? "Opening…" : "Start watching",
-              icon: <Play size={18} fill="currentColor" aria-hidden />,
+              icon: <Play size={18} aria-hidden />,
               onClick: () => void start(),
               busy: starting,
             }
@@ -402,7 +402,7 @@ function LiveDetail({ entry, context, onGuide, eyebrowPrefix }: EntryDetailProps
           ? { label: "Choose a feed", icon: <Rows3 size={18} aria-hidden />, onClick: context.open }
           : {
               label: "Watch live",
-              icon: <Play size={18} fill="currentColor" aria-hidden />,
+              icon: <Play size={18} aria-hidden />,
               onClick: () => void playItem(entry.item),
             }
       }

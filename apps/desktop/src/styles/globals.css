@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./open-geometry.css" layer(components);
 
 @theme {
   /* Typography: SF Pro for interface text (native, optically sized on macOS),

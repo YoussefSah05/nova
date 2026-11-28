@@ -2,7 +2,7 @@
 //! until a playlist fills it. One sentence on what Nova does with it, one
 //! action, and the three worlds the playlist opens (Live, Movies, Series).
 
-import { ArrowUpRight, Clapperboard, Film, Radio } from "lucide-react";
+import { ArrowUpRight, Clapperboard, Film, Radio } from "@/components/icons";
 
 import { useSessionStatus } from "@/app/session";
 import { useShell } from "@/app/shell";

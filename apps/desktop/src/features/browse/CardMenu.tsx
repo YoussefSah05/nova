@@ -6,7 +6,7 @@
 //! `GridContextMenu`, which finds the right-clicked card by `data-card-key`.
 
 import { useMemo, useState, type ReactNode } from "react";
-import { Check, Heart, Info, Play, Plus } from "lucide-react";
+import { Check, Heart, Info, Play, Plus } from "@/components/icons";
 
 import {
   ContextMenu,

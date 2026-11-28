@@ -7,7 +7,7 @@ import { useAudioTrackChoice } from "./detail/useAudioTrackChoice";
 
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown } from "@/components/icons";
 
 import { Button } from "@/components/ui/button";
 import {

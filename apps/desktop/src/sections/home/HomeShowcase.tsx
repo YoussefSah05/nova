@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, Pause, Play } from "lucide-react";
+import { ChevronLeft, ChevronRight, Pause, Play } from "@/components/icons";
 import { Artwork } from "@/components/Artwork";
 import { Button } from "@/components/ui/button";
 import { PosterFallback } from "@/features/browse/PosterFallback";

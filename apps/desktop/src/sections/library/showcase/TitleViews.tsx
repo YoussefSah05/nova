@@ -3,7 +3,7 @@
 //! top; choosing one selects it, View details opens its page.
 
 import { useEffect, useRef, type CSSProperties } from "react";
-import { Info } from "lucide-react";
+import { Info } from "@/components/icons";
 
 import type { BrowseItem } from "@/features/browse/queries";
 import { useReducedMotion } from "@/lib/motion";

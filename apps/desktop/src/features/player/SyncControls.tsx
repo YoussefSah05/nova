@@ -1,6 +1,6 @@
 //! The sync page: audio and subtitle offsets for the item that is playing.
 
-import { Minus, Plus } from "lucide-react";
+import { Minus, Plus } from "@/components/icons";
 
 import { formatDelay, stepDelay } from "./subtitleSync";
 

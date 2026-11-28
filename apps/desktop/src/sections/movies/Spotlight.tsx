@@ -2,7 +2,7 @@
 //! 2.39:1 letterbox — a film on your watchlist when there is one with art,
 //! else the newest film with art.
 
-import { InfoIcon, PlayIcon } from "lucide-react";
+import { InfoIcon, PlayIcon } from "@/components/icons";
 
 import { Button } from "@/components/ui/button";
 import { useArtworkSrc } from "@/lib/artwork";

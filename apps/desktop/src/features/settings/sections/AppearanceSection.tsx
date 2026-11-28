@@ -4,7 +4,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check } from "lucide-react";
+import { Check } from "@/components/icons";
 
 import { cn } from "@/lib/utils";
 import { ACCENT_THEMES, applyAccentTheme } from "@/lib/useAccentTheme";

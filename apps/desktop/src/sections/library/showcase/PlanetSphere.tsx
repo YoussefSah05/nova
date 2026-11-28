@@ -3,7 +3,7 @@
 //! and a designed fallback when this Mac can't draw the scene.
 
 import { Component, lazy, Suspense, useMemo, useState, type ReactNode } from "react";
-import { Pause, RotateCw } from "lucide-react";
+import { Pause, RotateCw } from "@/components/icons";
 
 import { Artwork } from "@/components/Artwork";
 import type { BrowseItem } from "@/features/browse/queries";

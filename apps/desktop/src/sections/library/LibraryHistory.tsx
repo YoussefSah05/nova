@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { FilmIcon, HistoryIcon, PlayIcon } from "lucide-react";
+import { FilmIcon, HistoryIcon, PlayIcon } from "@/components/icons";
 import { usePlayback } from "@/app/playback";
 import { useScreenScroll } from "@/app/screenContext";
 import { useNavActions } from "@/app/navigation/useNav";

@@ -1,0 +1,674 @@
+[
+  {
+    "id": "discover",
+    "category": "navigation",
+    "file": "icons/discover.svg",
+    "label": "Discover"
+  },
+  {
+    "id": "live",
+    "category": "navigation",
+    "file": "icons/live.svg",
+    "label": "Live"
+  },
+  {
+    "id": "movies",
+    "category": "navigation",
+    "file": "icons/movies.svg",
+    "label": "Movies"
+  },
+  {
+    "id": "series",
+    "category": "navigation",
+    "file": "icons/series.svg",
+    "label": "Series"
+  },
+  {
+    "id": "search",
+    "category": "navigation",
+    "file": "icons/search.svg",
+    "label": "Search"
+  },
+  {
+    "id": "universe",
+    "category": "navigation",
+    "file": "icons/universe.svg",
+    "label": "Universe"
+  },
+  {
+    "id": "settings",
+    "category": "navigation",
+    "file": "icons/settings.svg",
+    "label": "Settings"
+  },
+  {
+    "id": "home",
+    "category": "navigation",
+    "file": "icons/home.svg",
+    "label": "Home"
+  },
+  {
+    "id": "back",
+    "category": "navigation",
+    "file": "icons/back.svg",
+    "label": "Back"
+  },
+  {
+    "id": "forward",
+    "category": "navigation",
+    "file": "icons/forward.svg",
+    "label": "Forward"
+  },
+  {
+    "id": "menu",
+    "category": "navigation",
+    "file": "icons/menu.svg",
+    "label": "Menu"
+  },
+  {
+    "id": "close",
+    "category": "navigation",
+    "file": "icons/close.svg",
+    "label": "Close"
+  },
+  {
+    "id": "expand",
+    "category": "navigation",
+    "file": "icons/expand.svg",
+    "label": "Expand"
+  },
+  {
+    "id": "collapse",
+    "category": "navigation",
+    "file": "icons/collapse.svg",
+    "label": "Collapse"
+  },
+  {
+    "id": "play",
+    "category": "media",
+    "file": "icons/play.svg",
+    "label": "Play"
+  },
+  {
+    "id": "resume",
+    "category": "media",
+    "file": "icons/resume.svg",
+    "label": "Resume"
+  },
+  {
+    "id": "trailer",
+    "category": "media",
+    "file": "icons/trailer.svg",
+    "label": "Trailer"
+  },
+  {
+    "id": "save",
+    "category": "media",
+    "file": "icons/save.svg",
+    "label": "Save"
+  },
+  {
+    "id": "saved",
+    "category": "media",
+    "file": "icons/saved.svg",
+    "label": "Saved"
+  },
+  {
+    "id": "remove",
+    "category": "media",
+    "file": "icons/remove.svg",
+    "label": "Remove"
+  },
+  {
+    "id": "share",
+    "category": "media",
+    "file": "icons/share.svg",
+    "label": "Share"
+  },
+  {
+    "id": "details",
+    "category": "media",
+    "file": "icons/details.svg",
+    "label": "Details"
+  },
+  {
+    "id": "download",
+    "category": "media",
+    "file": "icons/download.svg",
+    "label": "Download"
+  },
+  {
+    "id": "like",
+    "category": "media",
+    "file": "icons/like.svg",
+    "label": "Like"
+  },
+  {
+    "id": "dislike",
+    "category": "media",
+    "file": "icons/dislike.svg",
+    "label": "Dislike"
+  },
+  {
+    "id": "rate",
+    "category": "media",
+    "file": "icons/rate.svg",
+    "label": "Rate"
+  },
+  {
+    "id": "explore",
+    "category": "media",
+    "file": "icons/explore.svg",
+    "label": "Explore"
+  },
+  {
+    "id": "queue-add",
+    "category": "media",
+    "file": "icons/queue-add.svg",
+    "label": "Queue Add"
+  },
+  {
+    "id": "queue-next",
+    "category": "media",
+    "file": "icons/queue-next.svg",
+    "label": "Queue Next"
+  },
+  {
+    "id": "reorder",
+    "category": "media",
+    "file": "icons/reorder.svg",
+    "label": "Reorder"
+  },
+  {
+    "id": "repeat",
+    "category": "media",
+    "file": "icons/repeat.svg",
+    "label": "Repeat"
+  },
+  {
+    "id": "shuffle",
+    "category": "media",
+    "file": "icons/shuffle.svg",
+    "label": "Shuffle"
+  },
+  {
+    "id": "pause",
+    "category": "player",
+    "file": "icons/pause.svg",
+    "label": "Pause"
+  },
+  {
+    "id": "stop",
+    "category": "player",
+    "file": "icons/stop.svg",
+    "label": "Stop"
+  },
+  {
+    "id": "previous",
+    "category": "player",
+    "file": "icons/previous.svg",
+    "label": "Previous"
+  },
+  {
+    "id": "next",
+    "category": "player",
+    "file": "icons/next.svg",
+    "label": "Next"
+  },
+  {
+    "id": "rewind",
+    "category": "player",
+    "file": "icons/rewind.svg",
+    "label": "Rewind"
+  },
+  {
+    "id": "fast-forward",
+    "category": "player",
+    "file": "icons/fast-forward.svg",
+    "label": "Fast Forward"
+  },
+  {
+    "id": "skip-back",
+    "category": "player",
+    "file": "icons/skip-back.svg",
+    "label": "Skip Back"
+  },
+  {
+    "id": "skip-forward",
+    "category": "player",
+    "file": "icons/skip-forward.svg",
+    "label": "Skip Forward"
+  },
+  {
+    "id": "volume",
+    "category": "player",
+    "file": "icons/volume.svg",
+    "label": "Volume"
+  },
+  {
+    "id": "mute",
+    "category": "player",
+    "file": "icons/mute.svg",
+    "label": "Mute"
+  },
+  {
+    "id": "subtitles",
+    "category": "player",
+    "file": "icons/subtitles.svg",
+    "label": "Subtitles"
+  },
+  {
+    "id": "audio",
+    "category": "player",
+    "file": "icons/audio.svg",
+    "label": "Audio"
+  },
+  {
+    "id": "quality",
+    "category": "player",
+    "file": "icons/quality.svg",
+    "label": "Quality"
+  },
+  {
+    "id": "pip",
+    "category": "player",
+    "file": "icons/pip.svg",
+    "label": "Pip"
+  },
+  {
+    "id": "cast",
+    "category": "player",
+    "file": "icons/cast.svg",
+    "label": "Cast"
+  },
+  {
+    "id": "speed",
+    "category": "player",
+    "file": "icons/speed.svg",
+    "label": "Speed"
+  },
+  {
+    "id": "lock",
+    "category": "player",
+    "file": "icons/lock.svg",
+    "label": "Lock"
+  },
+  {
+    "id": "unlock",
+    "category": "player",
+    "file": "icons/unlock.svg",
+    "label": "Unlock"
+  },
+  {
+    "id": "watch-live",
+    "category": "broadcast",
+    "file": "icons/watch-live.svg",
+    "label": "Watch Live"
+  },
+  {
+    "id": "restart",
+    "category": "broadcast",
+    "file": "icons/restart.svg",
+    "label": "Restart"
+  },
+  {
+    "id": "record",
+    "category": "broadcast",
+    "file": "icons/record.svg",
+    "label": "Record"
+  },
+  {
+    "id": "guide",
+    "category": "broadcast",
+    "file": "icons/guide.svg",
+    "label": "Guide"
+  },
+  {
+    "id": "channel-up",
+    "category": "broadcast",
+    "file": "icons/channel-up.svg",
+    "label": "Channel Up"
+  },
+  {
+    "id": "channel-down",
+    "category": "broadcast",
+    "file": "icons/channel-down.svg",
+    "label": "Channel Down"
+  },
+  {
+    "id": "favorite",
+    "category": "broadcast",
+    "file": "icons/favorite.svg",
+    "label": "Favourite"
+  },
+  {
+    "id": "reminder",
+    "category": "broadcast",
+    "file": "icons/reminder.svg",
+    "label": "Reminder"
+  },
+  {
+    "id": "schedule",
+    "category": "broadcast",
+    "file": "icons/schedule.svg",
+    "label": "Schedule"
+  },
+  {
+    "id": "trending",
+    "category": "browse",
+    "file": "icons/trending.svg",
+    "label": "Trending"
+  },
+  {
+    "id": "new",
+    "category": "browse",
+    "file": "icons/new.svg",
+    "label": "New"
+  },
+  {
+    "id": "continue",
+    "category": "browse",
+    "file": "icons/continue.svg",
+    "label": "Continue"
+  },
+  {
+    "id": "collection",
+    "category": "browse",
+    "file": "icons/collection.svg",
+    "label": "Collection"
+  },
+  {
+    "id": "filter",
+    "category": "browse",
+    "file": "icons/filter.svg",
+    "label": "Filter"
+  },
+  {
+    "id": "sort",
+    "category": "browse",
+    "file": "icons/sort.svg",
+    "label": "Sort"
+  },
+  {
+    "id": "view-grid",
+    "category": "browse",
+    "file": "icons/view-grid.svg",
+    "label": "View Grid"
+  },
+  {
+    "id": "view-list",
+    "category": "browse",
+    "file": "icons/view-list.svg",
+    "label": "View List"
+  },
+  {
+    "id": "genre",
+    "category": "browse",
+    "file": "icons/genre.svg",
+    "label": "Genre"
+  },
+  {
+    "id": "year",
+    "category": "browse",
+    "file": "icons/year.svg",
+    "label": "Year"
+  },
+  {
+    "id": "chevron-down",
+    "category": "browse",
+    "file": "icons/chevron-down.svg",
+    "label": "Chevron Down"
+  },
+  {
+    "id": "chevron-up",
+    "category": "browse",
+    "file": "icons/chevron-up.svg",
+    "label": "Chevron Up"
+  },
+  {
+    "id": "chevron-left",
+    "category": "browse",
+    "file": "icons/chevron-left.svg",
+    "label": "Chevron Left"
+  },
+  {
+    "id": "chevron-right",
+    "category": "browse",
+    "file": "icons/chevron-right.svg",
+    "label": "Chevron Right"
+  },
+  {
+    "id": "refresh",
+    "category": "browse",
+    "file": "icons/refresh.svg",
+    "label": "Refresh"
+  },
+  {
+    "id": "profile",
+    "category": "account",
+    "file": "icons/profile.svg",
+    "label": "Profile"
+  },
+  {
+    "id": "switch-profile",
+    "category": "account",
+    "file": "icons/switch-profile.svg",
+    "label": "Switch Profile"
+  },
+  {
+    "id": "notifications",
+    "category": "account",
+    "file": "icons/notifications.svg",
+    "label": "Notifications"
+  },
+  {
+    "id": "sign-out",
+    "category": "account",
+    "file": "icons/sign-out.svg",
+    "label": "Sign Out"
+  },
+  {
+    "id": "language",
+    "category": "account",
+    "file": "icons/language.svg",
+    "label": "Language"
+  },
+  {
+    "id": "membership",
+    "category": "account",
+    "file": "icons/membership.svg",
+    "label": "Membership"
+  },
+  {
+    "id": "text-size",
+    "category": "account",
+    "file": "icons/text-size.svg",
+    "label": "Text Size"
+  },
+  {
+    "id": "contrast",
+    "category": "account",
+    "file": "icons/contrast.svg",
+    "label": "Contrast"
+  },
+  {
+    "id": "reduced-motion",
+    "category": "account",
+    "file": "icons/reduced-motion.svg",
+    "label": "Reduced Motion"
+  },
+  {
+    "id": "help",
+    "category": "account",
+    "file": "icons/help.svg",
+    "label": "Help"
+  },
+  {
+    "id": "check",
+    "category": "system",
+    "file": "icons/check.svg",
+    "label": "Check"
+  },
+  {
+    "id": "error",
+    "category": "system",
+    "file": "icons/error.svg",
+    "label": "Error"
+  },
+  {
+    "id": "warning",
+    "category": "system",
+    "file": "icons/warning.svg",
+    "label": "Warning"
+  },
+  {
+    "id": "loading",
+    "category": "system",
+    "file": "icons/loading.svg",
+    "label": "Loading"
+  },
+  {
+    "id": "offline",
+    "category": "system",
+    "file": "icons/offline.svg",
+    "label": "Offline"
+  },
+  {
+    "id": "retry",
+    "category": "system",
+    "file": "icons/retry.svg",
+    "label": "Retry"
+  },
+  {
+    "id": "unavailable",
+    "category": "system",
+    "file": "icons/unavailable.svg",
+    "label": "Unavailable"
+  },
+  {
+    "id": "edit",
+    "category": "system",
+    "file": "icons/edit.svg",
+    "label": "Edit"
+  },
+  {
+    "id": "trash",
+    "category": "system",
+    "file": "icons/trash.svg",
+    "label": "Trash"
+  },
+  {
+    "id": "more",
+    "category": "system",
+    "file": "icons/more.svg",
+    "label": "More"
+  },
+  {
+    "id": "toggle-on",
+    "category": "system",
+    "file": "icons/toggle-on.svg",
+    "label": "Toggle On"
+  },
+  {
+    "id": "toggle-off",
+    "category": "system",
+    "file": "icons/toggle-off.svg",
+    "label": "Toggle Off"
+  },
+  {
+    "id": "info",
+    "category": "system",
+    "file": "icons/info.svg",
+    "label": "Information"
+  },
+  {
+    "id": "add",
+    "category": "system",
+    "file": "icons/add.svg",
+    "label": "Add"
+  },
+  {
+    "id": "history",
+    "category": "browse",
+    "file": "icons/history.svg",
+    "label": "History"
+  },
+  {
+    "id": "cpu",
+    "category": "system",
+    "file": "icons/cpu.svg",
+    "label": "Processor"
+  },
+  {
+    "id": "storage",
+    "category": "system",
+    "file": "icons/storage.svg",
+    "label": "Storage"
+  },
+  {
+    "id": "palette",
+    "category": "account",
+    "file": "icons/palette.svg",
+    "label": "Appearance"
+  },
+  {
+    "id": "shield",
+    "category": "account",
+    "file": "icons/shield.svg",
+    "label": "Privacy"
+  },
+  {
+    "id": "sidebar-open",
+    "category": "navigation",
+    "file": "icons/sidebar-open.svg",
+    "label": "Open sidebar"
+  },
+  {
+    "id": "sidebar-close",
+    "category": "navigation",
+    "file": "icons/sidebar-close.svg",
+    "label": "Close sidebar"
+  },
+  {
+    "id": "airplay",
+    "category": "player",
+    "file": "icons/airplay.svg",
+    "label": "AirPlay"
+  },
+  {
+    "id": "search-clear",
+    "category": "system",
+    "file": "icons/search-clear.svg",
+    "label": "No results"
+  },
+  {
+    "id": "headphones",
+    "category": "player",
+    "file": "icons/headphones.svg",
+    "label": "Audio track"
+  },
+  {
+    "id": "layout",
+    "category": "account",
+    "file": "icons/layout.svg",
+    "label": "Layout"
+  },
+  {
+    "id": "quote",
+    "category": "player",
+    "file": "icons/quote.svg",
+    "label": "Transcript"
+  },
+  {
+    "id": "focus",
+    "category": "player",
+    "file": "icons/focus.svg",
+    "label": "Focus"
+  },
+  {
+    "id": "users",
+    "category": "account",
+    "file": "icons/users.svg",
+    "label": "Profiles"
+  }
+]

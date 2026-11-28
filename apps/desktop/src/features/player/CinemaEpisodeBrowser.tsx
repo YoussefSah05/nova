@@ -6,7 +6,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Play } from "lucide-react";
+import { Play } from "@/components/icons";
 
 import { cn } from "@/lib/utils";
 import type { SeriesEpisode } from "@/types";

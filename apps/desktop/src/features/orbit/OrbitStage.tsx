@@ -27,7 +27,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { ChevronLeft, ChevronRight, LayoutGrid } from "lucide-react";
+import { ChevronLeft, ChevronRight, LayoutGrid } from "@/components/icons";
 
 import { usePlaying } from "@/app/playback";
 import { Artwork } from "@/components/Artwork";

@@ -1,7 +1,7 @@
 //! The keyboard shortcut sheet, opened with "?" or the keyboard button.
 
 import { useEffect, useRef } from "react";
-import { X } from "lucide-react";
+import { X } from "@/components/icons";
 
 import { cn } from "@/lib/utils";
 

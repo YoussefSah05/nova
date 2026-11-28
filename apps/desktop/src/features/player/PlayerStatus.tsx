@@ -1,7 +1,7 @@
 //! What shows over the video while it opens or after it fails: the backdrop
 //! behind the native surface, the startup/buffering ring and the error state.
 
-import { RotateCw } from "lucide-react";
+import { RotateCw } from "@/components/icons";
 
 import { Artwork } from "@/components/Artwork";
 import "@/features/orbit/orbit.css";

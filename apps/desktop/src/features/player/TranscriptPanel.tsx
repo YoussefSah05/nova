@@ -9,7 +9,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Search, X } from "lucide-react";
+import { Search, X } from "@/components/icons";
 
 import { cn } from "@/lib/utils";
 import { useReducedMotion } from "@/lib/motion";

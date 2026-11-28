@@ -2,7 +2,7 @@
 //! grid tree shows a retry card instead of silently blanking the whole window.
 
 import { Component, type ReactNode } from "react";
-import { AlertTriangleIcon, RotateCwIcon } from "lucide-react";
+import { AlertTriangleIcon, RotateCwIcon } from "@/components/icons";
 
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";

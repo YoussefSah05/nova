@@ -5,7 +5,7 @@
 import { useEffect } from "react";
 
 import { cn } from "@/lib/utils";
-import { Airplay } from "lucide-react";
+import { Airplay } from "@/components/icons";
 
 import { RemotePlaybackScreen, type RemoteCaptions, type RemoteNext } from "./RemotePlayback";
 import type { RemoteStore } from "./remoteStore";

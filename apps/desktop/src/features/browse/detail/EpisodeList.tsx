@@ -1,7 +1,7 @@
 //! A season's episodes on a series page: still, number and title, runtime and
 //! air date, overview, progress and a watched check. Click plays.
 
-import { Check, Play } from "lucide-react";
+import { Check, Play } from "@/components/icons";
 
 import { Artwork } from "@/components/Artwork";
 import { Skeleton } from "@/components/ui/skeleton";

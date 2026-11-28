@@ -4,7 +4,7 @@
 //! guide says so plainly.
 
 import { memo } from "react";
-import { PlayIcon } from "lucide-react";
+import { PlayIcon } from "@/components/icons";
 
 import type { Channel, Program } from "@/types";
 import { Button } from "@/components/ui/button";

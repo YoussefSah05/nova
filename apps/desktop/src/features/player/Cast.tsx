@@ -2,7 +2,7 @@
 //! "Playing on …" screen while a TV plays. The hand-off is `useCast`'s.
 
 import { useEffect, useRef, useState } from "react";
-import { Cast, Loader2, Tv } from "lucide-react";
+import { Cast, Loader2, Tv } from "@/components/icons";
 
 import { cn } from "@/lib/utils";
 import { RemotePlaybackScreen, type RemoteNext } from "./RemotePlayback";

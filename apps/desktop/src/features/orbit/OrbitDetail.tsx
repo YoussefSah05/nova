@@ -6,7 +6,7 @@
 //! The hidden block is `inert`, so focus order only ever holds what shows.
 
 import { useEffect, useState, type ReactNode } from "react";
-import { Check, Plus, Star } from "lucide-react";
+import { Check, Plus, Star } from "@/components/icons";
 
 import { Artwork } from "@/components/Artwork";
 import { cn } from "@/lib/utils";
@@ -176,7 +176,7 @@ function Progress({ pct, label }: { pct: number; label: string }) {
 export function RatingFact({ rating, source }: { rating: number; source?: string | null }) {
   return (
     <span className="orbit-rating" title={source === "tmdb" ? "TMDB rating" : "Provider rating"}>
-      <Star size={14} fill="currentColor" aria-hidden /> {rating.toFixed(1)}
+      <Star size={14} aria-hidden /> {rating.toFixed(1)}
       <span className="sr-only"> out of 10</span>
     </span>
   );

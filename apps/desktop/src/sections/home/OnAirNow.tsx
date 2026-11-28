@@ -3,7 +3,7 @@
 //! into one request by `useChannelGuide`.
 
 import { memo } from "react";
-import { ArrowRightIcon } from "lucide-react";
+import { ArrowRightIcon } from "@/components/icons";
 
 import type { ContinueWatchingItem } from "@/types";
 import { ChannelTile } from "@/features/browse/ChannelTile";

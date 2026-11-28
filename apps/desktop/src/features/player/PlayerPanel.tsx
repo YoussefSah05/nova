@@ -7,7 +7,7 @@
 //! the bar button on close.
 
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight } from "@/components/icons";
 
 import { cn } from "@/lib/utils";
 

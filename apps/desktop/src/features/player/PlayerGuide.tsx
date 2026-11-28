@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { invoke } from "@tauri-apps/api/core";
-import { X } from "lucide-react";
+import { X } from "@/components/icons";
 
 import type { Channel, LiveChannelSummary } from "@/types";
 import { useMinute } from "@/features/browse/guide";

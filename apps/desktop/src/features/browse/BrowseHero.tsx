@@ -3,7 +3,7 @@
 //! backdrop. Movies/series get a full-bleed poster backdrop; live gets a clean
 //! gradient with the channel logo (channel "posters" are logos, not artwork).
 
-import { InfoIcon, PlayIcon, PlusIcon, CheckIcon, Tv2Icon } from "lucide-react";
+import { InfoIcon, PlayIcon, PlusIcon, CheckIcon, Tv2Icon } from "@/components/icons";
 
 import { cn } from "@/lib/utils";
 import { motion, Stagger, StaggerItem, useReducedMotion } from "@/lib/motion";

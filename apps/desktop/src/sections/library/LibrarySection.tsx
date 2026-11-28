@@ -3,7 +3,7 @@
 //! an optional spatial journey through the saved films and series.
 
 import { useCallback, useDeferredValue, useMemo, useState } from "react";
-import { BookmarkIcon, HeartIcon, HistoryIcon, Search } from "lucide-react";
+import { BookmarkIcon, HeartIcon, HistoryIcon, Search } from "@/components/icons";
 
 import { useSession } from "@/app/session";
 import { useActivate } from "@/app/useActivate";

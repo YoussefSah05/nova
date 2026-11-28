@@ -36,7 +36,7 @@ import {
   Volume2,
   VolumeX,
   X,
-} from "lucide-react";
+} from "@/components/icons";
 
 import {
   DropdownMenu,

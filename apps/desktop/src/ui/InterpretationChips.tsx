@@ -3,7 +3,7 @@
 //! so neutral and dashed — never amber, which marks the user's own choices.
 
 import { memo } from "react";
-import { SparklesIcon, XIcon } from "lucide-react";
+import { SparklesIcon, XIcon } from "@/components/icons";
 
 import { FACET_LABELS, type Facet } from "./facets";
 import { facetId } from "./interpret";

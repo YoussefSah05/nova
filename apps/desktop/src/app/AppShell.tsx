@@ -17,7 +17,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { AlertCircleIcon, ChevronLeftIcon, XIcon } from "lucide-react";
+import { AlertCircleIcon, ChevronLeftIcon, XIcon } from "@/components/icons";
 
 import type { Profile } from "@/types";
 import { BrowseBoundary } from "@/features/browse/BrowseBoundary";

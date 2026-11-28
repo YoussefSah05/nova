@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { BookmarkIcon } from "lucide-react";
+import { BookmarkIcon } from "@/components/icons";
 import { cn } from "@/lib/utils";
 
 interface WatchlistButtonProps {

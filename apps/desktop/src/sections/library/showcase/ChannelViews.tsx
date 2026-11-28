@@ -2,7 +2,7 @@
 //! a logo selects it (never tunes in by accident); Watch live plays it.
 
 import { useEffect, useRef, type CSSProperties } from "react";
-import { Play } from "lucide-react";
+import { Play } from "@/components/icons";
 
 import type { BrowseItem } from "@/features/browse/queries";
 import { useReducedMotion } from "@/lib/motion";

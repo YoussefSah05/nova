@@ -2,7 +2,7 @@
 //! amber: it explains Nova's choice, it is not an action. Later the local
 //! personalization model fills the reason; today it is the factual source.
 
-import { InfoIcon } from "lucide-react";
+import { InfoIcon } from "@/components/icons";
 
 export function WhyChip({ reason }: { reason: string }) {
   return (

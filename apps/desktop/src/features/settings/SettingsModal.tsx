@@ -2,7 +2,7 @@
 import { useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import "@/features/browse/palette.css";
-import { Captions, Cpu, HardDrive, Palette, Sparkles, Tv, UserCog, X } from "lucide-react";
+import { Captions, Cpu, HardDrive, Palette, Sparkles, Tv, UserCog, X } from "@/components/icons";
 import { cn } from "@/lib/utils";
 import { Reveal } from "@/lib/motion";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";

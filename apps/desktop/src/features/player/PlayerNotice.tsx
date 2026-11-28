@@ -2,7 +2,7 @@
 //! speed, captions or audio track, so the change is visible even when the
 //! controls are hidden.
 
-import { X } from "lucide-react";
+import { X } from "@/components/icons";
 import { usePlayerOverlayFocus } from "./playerOverlayFocus";
 import { cn } from "@/lib/utils";
 

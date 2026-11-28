@@ -3,7 +3,7 @@
 //! both show this.
 
 import { useCallback, useMemo, useState } from "react";
-import { TvIcon } from "lucide-react";
+import { TvIcon } from "@/components/icons";
 
 import { Button } from "@/components/ui/button";
 import type { Channel } from "@/types";

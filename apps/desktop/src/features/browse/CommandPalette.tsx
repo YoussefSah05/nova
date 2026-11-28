@@ -27,7 +27,7 @@ import {
   Settings,
   Tv,
   Users,
-} from "lucide-react";
+} from "@/components/icons";
 import type { CanonicalMediaSummary, ChannelGroup, SeriesSummary } from "@/types";
 import { cn } from "@/lib/utils";
 import {

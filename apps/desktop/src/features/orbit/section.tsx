@@ -3,7 +3,7 @@
 //! layout. Their hooks live in `hooks.tsx`.
 
 import type { ReactNode } from "react";
-import { Orbit, Rows3, SearchIcon } from "lucide-react";
+import { Orbit, Rows3, SearchIcon } from "@/components/icons";
 
 import { SimpleSelect } from "@/components/ui/select";
 import { cn } from "@/lib/utils";

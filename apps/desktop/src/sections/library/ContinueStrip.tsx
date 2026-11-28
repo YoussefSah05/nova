@@ -7,7 +7,7 @@
 import { useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { invoke } from "@tauri-apps/api/core";
-import { Play, Radio, X } from "lucide-react";
+import { Play, Radio, X } from "@/components/icons";
 
 import type { ContinueWatchingItem } from "@/types";
 import { usePlayback } from "@/app/playback";
@@ -166,7 +166,7 @@ function ContinueCard({
           />
           <span className="absolute bottom-3 left-3 flex items-center gap-2 text-[13px] font-medium text-[var(--nova-text)]">
             <span className="grid h-8 w-8 place-items-center rounded-full bg-[var(--nova-starlight)] text-[#1a1206]">
-              <Play size={14} fill="currentColor" aria-hidden />
+              <Play size={14} aria-hidden />
             </span>
             {live ? "Watch" : item.upNext ? "Play next" : "Resume"}
           </span>

@@ -5,7 +5,7 @@
 //! meaning-based search is off, a note says exact search still works.
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { MessageSquareQuoteIcon, PlayIcon, SearchIcon } from "lucide-react";
+import { MessageSquareQuoteIcon, PlayIcon, SearchIcon } from "@/components/icons";
 
 import type { MomentHit } from "@/types";
 import { Artwork } from "@/components/Artwork";

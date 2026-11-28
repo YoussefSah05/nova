@@ -12,7 +12,7 @@ import {
   Orbit,
   PanelTop,
   Rows3,
-} from "lucide-react";
+} from "@/components/icons";
 
 import { Artwork } from "@/components/Artwork";
 import type { BrowseItem, BrowseTab } from "@/features/browse/queries";

@@ -4,7 +4,7 @@
 //! so the grid stays smooth across tens of thousands of results.
 
 import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
-import { RotateCwIcon, SearchXIcon } from "lucide-react";
+import { RotateCwIcon, SearchXIcon } from "@/components/icons";
 
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";

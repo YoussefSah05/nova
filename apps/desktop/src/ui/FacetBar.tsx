@@ -4,7 +4,7 @@
 //! every scroll frame.
 
 import { memo, type ReactNode } from "react";
-import { SearchIcon, XIcon } from "lucide-react";
+import { SearchIcon, XIcon } from "@/components/icons";
 
 import { SimpleSelect } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
