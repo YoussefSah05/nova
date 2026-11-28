@@ -720,6 +720,12 @@ pub struct ProfileSettings {
     /// the public iptv-org channel directory (downloaded whole about once a
     /// week and matched on device). Off by default: offline-first.
     pub logo_directory_enabled: bool,
+    /// User-supplied fanart.tv project API key. When set (and TMDB matched
+    /// the title), fanart.tv fills a title logo or text-free backdrop TMDB
+    /// lacks. Write-only towards the webview, like the TMDB credential.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(skip))]
+    pub fanart_api_key: Option<String>,
     /// UI accent theme id: `amber` | `teal` | `rose` | `violet` | `blue`.
     /// `#[serde(default)]` on the container → old blobs without it load fine.
     pub accent_color: String,
@@ -740,6 +746,7 @@ impl Default for ProfileSettings {
             tmdb_api_key: None,
             metadata_language: DEFAULT_METADATA_LANGUAGE.to_string(),
             logo_directory_enabled: false,
+            fanart_api_key: None,
             accent_color: "amber".to_string(),
             spoiler_safe: false,
         }

@@ -23,7 +23,8 @@ open. Contract, reconciliation and measurements:
 Stability, navigation, feature integration and performance work on
 `feat/nova-cohesion`, recorded in
 [`implementation/nova-cohesion-2026-11.md`](implementation/nova-cohesion-2026-11.md).
-Done so far: confident iptv-org channel logos replace unreliable provider logos.
+Done so far: confident iptv-org channel logos replace unreliable provider logos;
+fanart.tv (user key) fills title logos and text-free backdrops TMDB lacks.
 
 ### NOVA Spatial 2.0 — 2026-11-28
 

@@ -439,6 +439,8 @@ export const DEFAULT_PROFILE_SETTINGS: ProfileSettings = {
   logoDirectoryEnabled: false,
   tmdbCredentialConfigured: false,
   tmdbCredentialHint: null,
+  fanartCredentialConfigured: false,
+  fanartCredentialHint: null,
   accentColor: "amber",
   spoilerSafe: false,
 };

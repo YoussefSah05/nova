@@ -16,6 +16,7 @@ const TOKEN = "eyJhbGciOiJIUzI1NiJ9.eyJhdWQiOiJzZWNyZXQifQ.c2lnbmF0dXJlWXYZ";
 /// A fake backend with the real contract: the credential is write-only.
 function backend(initial: Partial<ProfileSettings> = {}) {
   let stored: string | null = null;
+  let fanartKey: string | null = null;
   let settings: ProfileSettings = { ...DEFAULT_PROFILE_SETTINGS, ...initial };
   mockInvoke.mockImplementation(async (command, args) => {
     const a = args as Record<string, unknown> | undefined;
@@ -27,6 +28,8 @@ function backend(initial: Partial<ProfileSettings> = {}) {
           ...settings,
           tmdbCredentialConfigured: stored !== null,
           tmdbCredentialHint: stored ? stored.slice(-4) : null,
+          fanartCredentialConfigured: fanartKey !== null,
+          fanartCredentialHint: fanartKey ? fanartKey.slice(-4) : null,
         };
       case "set_profile_settings":
         settings = a?.settings as ProfileSettings;
@@ -37,12 +40,21 @@ function backend(initial: Partial<ProfileSettings> = {}) {
       case "clear_tmdb_credential":
         stored = null;
         return undefined;
+      case "set_fanart_credential":
+        fanartKey = (a?.credential as string).trim();
+        return undefined;
+      case "clear_fanart_credential":
+        fanartKey = null;
+        return undefined;
       default:
         return undefined;
     }
   });
-  return { stored: () => stored };
+  return { stored: () => stored, fanart: () => fanartKey };
 }
+
+const tmdb = () => within(screen.getByRole("group", { name: "TMDB credential" }));
+const fanart = () => within(screen.getByRole("group", { name: "fanart.tv credential" }));
 
 async function renderSection() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -68,7 +80,7 @@ describe("TMDB credential in settings", () => {
 
     fireEvent.change(input, { target: { value: TOKEN } });
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      fireEvent.click(tmdb().getByRole("button", { name: "Save" }));
     });
 
     expect(api.stored()).toBe(TOKEN);
@@ -77,7 +89,7 @@ describe("TMDB credential in settings", () => {
       credential: TOKEN,
     });
     // Only the hint is rendered; the token is nowhere in the page.
-    expect(screen.getByLabelText("Saved TMDB token").textContent).toContain("••••WXYZ");
+    expect((await screen.findByLabelText("Saved TMDB token")).textContent).toContain("••••WXYZ");
     expect(document.body.innerHTML).not.toContain(TOKEN.slice(0, 20));
     expect(screen.queryByLabelText("TMDB API Read Access Token")).toBeNull();
   });
@@ -100,22 +112,48 @@ describe("TMDB credential in settings", () => {
       target: { value: TOKEN },
     });
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      fireEvent.click(tmdb().getByRole("button", { name: "Save" }));
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Replace" }));
+    fireEvent.click(await tmdb().findByRole("button", { name: "Replace" }));
     const input = screen.getByLabelText("TMDB API Read Access Token") as HTMLInputElement;
     // The replace field starts empty: the saved token is never pre-filled.
     expect(input.value).toBe("");
 
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    fireEvent.click(tmdb().getByRole("button", { name: "Cancel" }));
+    fireEvent.click(tmdb().getByRole("button", { name: "Remove" }));
     const dialog = await screen.findByRole("alertdialog");
     expect(dialog).toHaveTextContent("Remove the TMDB token?");
     await act(async () => {
       fireEvent.click(within(dialog).getByRole("button", { name: "Remove token" }));
     });
     expect(api.stored()).toBeNull();
+    expect(await screen.findByLabelText("TMDB API Read Access Token")).toBeTruthy();
+  });
+
+  it("keeps the fanart.tv key separate and write-only", async () => {
+    const api = backend();
+    await renderSection();
+    const key = "0123456789abcdef0123456789abcdef";
+    fireEvent.change(screen.getByLabelText("fanart.tv Project API key"), {
+      target: { value: key },
+    });
+    await act(async () => {
+      fireEvent.click(fanart().getByRole("button", { name: "Save" }));
+    });
+    expect(api.fanart()).toBe(key);
+    expect(api.stored()).toBeNull();
+    expect((await screen.findByLabelText("Saved fanart.tv key")).textContent).toContain("••••cdef");
+    expect(document.body.innerHTML).not.toContain(key.slice(0, 16));
+    // TMDB is still asking for its own token.
     expect(screen.getByLabelText("TMDB API Read Access Token")).toBeTruthy();
+
+    fireEvent.click(fanart().getByRole("button", { name: "Remove" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent("Remove the fanart.tv key?");
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "Remove key" }));
+    });
+    expect(api.fanart()).toBeNull();
   });
 });

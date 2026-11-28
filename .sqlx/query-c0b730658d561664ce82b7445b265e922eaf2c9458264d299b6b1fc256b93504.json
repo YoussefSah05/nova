@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT language as \"language!: String\", logo_url, logo_language,\n                      logo_width, logo_height, backdrop_url,\n                      artwork_version as \"artwork_version!: i64\"\n               FROM tmdb_title_art WHERE media_type = ? AND tmdb_id = ?",
+  "query": "SELECT language as \"language!: String\", logo_url, logo_language,\n                      logo_width, logo_height, backdrop_url,\n                      artwork_version as \"artwork_version!: i64\",\n                      fanart_checked as \"fanart_checked!: bool\"\n               FROM tmdb_title_art WHERE media_type = ? AND tmdb_id = ?",
   "describe": {
     "columns": [
       {
@@ -37,6 +37,11 @@
         "name": "artwork_version!: i64",
         "ordinal": 6,
         "type_info": "Integer"
+      },
+      {
+        "name": "fanart_checked!: bool",
+        "ordinal": 7,
+        "type_info": "Integer"
       }
     ],
     "parameters": {
@@ -49,8 +54,9 @@
       true,
       true,
       true,
+      false,
       false
     ]
   },
-  "hash": "77ee7c72cd408893d404efa8a5d4961a916b89d399b882c470bad9e88ab431d5"
+  "hash": "c0b730658d561664ce82b7445b265e922eaf2c9458264d299b6b1fc256b93504"
 }

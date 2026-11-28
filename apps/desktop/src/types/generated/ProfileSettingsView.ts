@@ -7,4 +7,4 @@ export type ProfileSettingsView = { tmdbCredentialConfigured: boolean,
 /**
  * Last 4 characters, so the user can tell which token is saved.
  */
-tmdbCredentialHint: string | null, };
+tmdbCredentialHint: string | null, fanartCredentialConfigured: boolean, fanartCredentialHint: string | null, };

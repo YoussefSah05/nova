@@ -32,6 +32,8 @@ pub struct StoredTitleArt {
     pub logo_height: Option<i64>,
     pub backdrop_url: Option<String>,
     pub artwork_version: i64,
+    /// fanart.tv was consulted for what TMDB lacked (see migration 0048).
+    pub fanart_checked: bool,
 }
 
 pub struct TitleArtRepository<'a> {
@@ -83,7 +85,8 @@ impl<'a> TitleArtRepository<'a> {
             StoredTitleArt,
             r#"SELECT language as "language!: String", logo_url, logo_language,
                       logo_width, logo_height, backdrop_url,
-                      artwork_version as "artwork_version!: i64"
+                      artwork_version as "artwork_version!: i64",
+                      fanart_checked as "fanart_checked!: bool"
                FROM tmdb_title_art WHERE media_type = ? AND tmdb_id = ?"#,
             media,
             tmdb_id
@@ -104,8 +107,8 @@ impl<'a> TitleArtRepository<'a> {
         sqlx::query!(
             "INSERT INTO tmdb_title_art
                  (media_type, tmdb_id, language, logo_url, logo_language, logo_width,
-                  logo_height, backdrop_url, artwork_version, fetched_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                  logo_height, backdrop_url, artwork_version, fetched_at, fanart_checked)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
              ON CONFLICT(media_type, tmdb_id) DO UPDATE SET
                  language = excluded.language,
                  logo_url = excluded.logo_url,
@@ -114,7 +117,8 @@ impl<'a> TitleArtRepository<'a> {
                  logo_height = excluded.logo_height,
                  backdrop_url = excluded.backdrop_url,
                  artwork_version = excluded.artwork_version,
-                 fetched_at = excluded.fetched_at",
+                 fetched_at = excluded.fetched_at,
+                 fanart_checked = excluded.fanart_checked",
             media,
             tmdb_id,
             art.language,
@@ -125,6 +129,7 @@ impl<'a> TitleArtRepository<'a> {
             art.backdrop_url,
             art.artwork_version,
             now,
+            art.fanart_checked,
         )
         .execute(self.pool)
         .await?;

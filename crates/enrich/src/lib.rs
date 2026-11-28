@@ -5,6 +5,7 @@
 
 mod dedup;
 mod embed;
+pub mod fanart;
 mod taxonomy;
 pub mod tmdb;
 pub mod tmdb_art;

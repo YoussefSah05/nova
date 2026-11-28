@@ -13,11 +13,10 @@ import {
   SettingsCard,
   SettingsButton,
   SettingsError,
-  TextInput,
   Toggle,
 } from "../SettingsUI";
 import { ChannelLogoDirectoryCard } from "./ChannelLogoDirectoryCard";
-import { useConfirm } from "@/lib/confirm";
+import { CredentialField } from "./CredentialField";
 
 const METADATA_LANGUAGES = [
   { value: "en-US", label: "English" },
@@ -38,7 +37,6 @@ export function EnrichmentSection({
   profileId: string;
   onOpenModels?: () => void;
 }) {
-  const confirm = useConfirm();
   const { settings, saveSettings, loaded } = useProfileSettings(profileId);
   const credential = useQuery({
     queryKey: ["settings-credential", profileId],
@@ -50,48 +48,9 @@ export function EnrichmentSection({
     staleTime: 0,
     queryFn: () => invoke<EnrichModelStatus>("get_enrich_model_status"),
   });
-  const [tokenDraft, setTokenDraft] = useState("");
-  const [editingToken, setEditingToken] = useState(false);
-  const [tokenBusy, setTokenBusy] = useState(false);
-  const [tokenError, setTokenError] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [runError, setRunError] = useState<string | null>(null);
-  const saveToken = async () => {
-    setTokenBusy(true);
-    setTokenError(null);
-    try {
-      await invoke("set_tmdb_credential", { profileId, credential: tokenDraft });
-      setTokenDraft("");
-      setEditingToken(false);
-      await credential.refetch();
-    } catch {
-      setTokenError("The token could not be saved. Try again.");
-    } finally {
-      setTokenBusy(false);
-    }
-  };
-  const removeToken = async () => {
-    const yes = await confirm({
-      title: "Remove the TMDB token?",
-      description: "TMDB matching, artwork and facts stop updating until a new token is set.",
-      confirmLabel: "Remove token",
-      destructive: true,
-    });
-    if (!yes) return;
-    setTokenBusy(true);
-    setTokenError(null);
-    try {
-      await invoke("clear_tmdb_credential", { profileId });
-      setTokenDraft("");
-      setEditingToken(false);
-      await credential.refetch();
-    } catch {
-      setTokenError("The token could not be removed. Try again.");
-    } finally {
-      setTokenBusy(false);
-    }
-  };
   const run = async () => {
     setRunning(true);
     setMessage(null);
@@ -118,7 +77,6 @@ export function EnrichmentSection({
       setRunning(false);
     }
   };
-  const showTokenInput = !credential.data?.tmdbCredentialConfigured || editingToken;
   if (credential.isError)
     return (
       <SettingsError
@@ -188,63 +146,44 @@ export function EnrichmentSection({
             ariaLabel="TMDB title language"
           />
         </SettingRow>
-        <div className="py-3">
-          <p className="mb-1.5 text-sm font-medium text-white">API Read Access Token</p>
-          {showTokenInput ? (
-            <div className="flex items-center gap-2">
-              <TextInput
-                secret
-                value={tokenDraft}
-                onChange={setTokenDraft}
-                placeholder="Read Access Token (or legacy API key)"
-                ariaLabel="TMDB API Read Access Token"
-              />
-              <SettingsButton
-                variant="primary"
-                onClick={() => void saveToken()}
-                disabled={tokenDraft.trim() === "" || tokenBusy}
-              >
-                Save
-              </SettingsButton>
-              {credential.data?.tmdbCredentialConfigured && (
-                <SettingsButton
-                  onClick={() => {
-                    setTokenDraft("");
-                    setTokenError(null);
-                    setEditingToken(false);
-                  }}
-                >
-                  Cancel
-                </SettingsButton>
-              )}
-            </div>
-          ) : (
-            <div className="flex items-center gap-2">
-              <span
-                className="flex-1 font-mono text-sm text-white/70"
-                aria-label="Saved TMDB token"
-              >
-                Token saved ••••{credential.data?.tmdbCredentialHint}
-              </span>
-              <SettingsButton disabled={tokenBusy} onClick={() => setEditingToken(true)}>
-                Replace
-              </SettingsButton>
-              <SettingsButton
-                variant="danger"
-                disabled={tokenBusy}
-                onClick={() => void removeToken()}
-              >
-                Remove
-              </SettingsButton>
-            </div>
-          )}
-          {tokenError && <p className="mt-1.5 text-xs text-rose-300">{tokenError}</p>}
-          <p className="mt-1.5 text-xs text-muted-foreground">
-            Free at themoviedb.org → Settings → API: copy the “API Read Access Token” (a legacy “API
-            Key” also works). Stored only in this profile on this Mac and never shown again after
-            saving; nothing is sent to TMDB unless this is enabled and a token is set.
-          </p>
-        </div>
+        <CredentialField
+          label="API Read Access Token"
+          service="TMDB"
+          noun="token"
+          placeholder="Read Access Token (or legacy API key)"
+          configured={credential.data?.tmdbCredentialConfigured ?? false}
+          hint={credential.data?.tmdbCredentialHint ?? null}
+          onSave={async (value) => {
+            await invoke("set_tmdb_credential", { profileId, credential: value });
+            await credential.refetch();
+          }}
+          onRemove={async () => {
+            await invoke("clear_tmdb_credential", { profileId });
+            await credential.refetch();
+          }}
+          removeDescription="TMDB matching, artwork and facts stop updating until a new token is set."
+          help="Free at themoviedb.org → Settings → API: copy the “API Read Access Token” (a legacy “API Key” also works). Stored only in this profile on this Mac and never shown again after saving; nothing is sent to TMDB unless this is enabled and a token is set."
+        />
+      </SettingsCard>
+
+      <SettingsCard title="fanart.tv artwork (optional)">
+        <CredentialField
+          label="Project API key"
+          service="fanart.tv"
+          placeholder="fanart.tv API key"
+          configured={credential.data?.fanartCredentialConfigured ?? false}
+          hint={credential.data?.fanartCredentialHint ?? null}
+          onSave={async (value) => {
+            await invoke("set_fanart_credential", { profileId, credential: value });
+            await credential.refetch();
+          }}
+          onRemove={async () => {
+            await invoke("clear_fanart_credential", { profileId });
+            await credential.refetch();
+          }}
+          removeDescription="Titles keep the artwork already found; new titles use TMDB artwork only."
+          help="Fills a title logo or a text-free backdrop when TMDB has none, for titles TMDB matched. Free at fanart.tv → sign in → API. Only the title’s TMDB or TheTVDB id is sent, once per title; the key is stored only in this profile on this Mac."
+        />
       </SettingsCard>
 
       <ChannelLogoDirectoryCard
