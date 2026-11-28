@@ -26,7 +26,10 @@ export function ShaderBackdrop({
   const allowed = useEffectsAllowed();
   const [a, b, c] = colors;
   return (
-    <div aria-hidden className={cn("pointer-events-none absolute inset-0 overflow-hidden", className)}>
+    <div
+      aria-hidden
+      className={cn("pointer-events-none absolute inset-0 overflow-hidden", className)}
+    >
       <div
         className="absolute inset-0"
         style={{

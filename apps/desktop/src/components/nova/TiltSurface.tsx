@@ -79,8 +79,16 @@ export function TiltSurface({
         {children}
         {allowed && (
           <>
-            <span aria-hidden className="pointer-events-none absolute inset-0 z-[2]" style={{ ...GLARE, borderRadius: radius }} />
-            <span aria-hidden className="pointer-events-none absolute inset-0 z-[2]" style={{ ...EDGE, borderRadius: radius }} />
+            <span
+              aria-hidden
+              className="pointer-events-none absolute inset-0 z-[2]"
+              style={{ ...GLARE, borderRadius: radius }}
+            />
+            <span
+              aria-hidden
+              className="pointer-events-none absolute inset-0 z-[2]"
+              style={{ ...EDGE, borderRadius: radius }}
+            />
           </>
         )}
       </div>

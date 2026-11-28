@@ -3,20 +3,22 @@
 
 /** Cleans up the input image by turning it into a black and white mask with a beveled edge */
 
-export function parseLogoImage(file: File | string): Promise<{ imageData: ImageData; pngBlob: Blob }> {
-  const canvas = document.createElement('canvas');
-  const ctx = canvas.getContext('2d');
+export function parseLogoImage(
+  file: File | string
+): Promise<{ imageData: ImageData; pngBlob: Blob }> {
+  const canvas = document.createElement("canvas");
+  const ctx = canvas.getContext("2d");
 
   return new Promise((resolve, reject) => {
     if (!file || !ctx) {
-      reject(new Error('Invalid file or context'));
+      reject(new Error("Invalid file or context"));
       return;
     }
 
     const img = new Image();
     img.onload = function () {
       // Force SVG to load at a high fidelity size if it's an SVG
-      if (typeof file === 'string' ? file.endsWith('.svg') : file.type === 'image/svg+xml') {
+      if (typeof file === "string" ? file.endsWith(".svg") : file.type === "image/svg+xml") {
         img.width = 1000; // or whatever base size you prefer
         img.height = 1000;
       }
@@ -51,10 +53,10 @@ export function parseLogoImage(file: File | string): Promise<{ imageData: ImageD
       canvas.height = height;
 
       // Draw the user image on an offscreen canvas.
-      const shapeCanvas = document.createElement('canvas');
+      const shapeCanvas = document.createElement("canvas");
       shapeCanvas.width = width;
       shapeCanvas.height = height;
-      const shapeCtx = shapeCanvas.getContext('2d')!;
+      const shapeCtx = shapeCanvas.getContext("2d")!;
       shapeCtx.drawImage(img, 0, 0, width, height);
 
       // 1) Build the inside/outside mask:
@@ -123,7 +125,8 @@ export function parseLogoImage(file: File | string): Promise<{ imageData: ImageD
               newU[idx] = 0;
               continue;
             }
-            var sumN = getU(x + 1, y, u) + getU(x - 1, y, u) + getU(x, y + 1, u) + getU(x, y - 1, u);
+            var sumN =
+              getU(x + 1, y, u) + getU(x - 1, y, u) + getU(x, y + 1, u) + getU(x, y - 1, u);
             newU[idx] = (C + sumN) / 4;
           }
         }
@@ -164,17 +167,17 @@ export function parseLogoImage(file: File | string): Promise<{ imageData: ImageD
       ctx.putImageData(outImg, 0, 0);
       canvas.toBlob((blob) => {
         if (!blob) {
-          reject(new Error('Failed to create PNG blob'));
+          reject(new Error("Failed to create PNG blob"));
           return;
         }
         resolve({
           imageData: outImg,
           pngBlob: blob,
         });
-      }, 'image/png');
+      }, "image/png");
     };
 
-    img.onerror = () => reject(new Error('Failed to load image'));
-    img.src = typeof file === 'string' ? file : URL.createObjectURL(file);
+    img.onerror = () => reject(new Error("Failed to load image"));
+    img.src = typeof file === "string" ? file : URL.createObjectURL(file);
   });
 }

@@ -10,7 +10,10 @@ import { listen } from "@tauri-apps/api/event";
 import { setLowPower } from "@/lib/effects";
 import type { WindowEnvironment, WindowGeometry } from "@/types";
 
-export function applyGeometry(geometry: WindowGeometry, root: HTMLElement = document.documentElement) {
+export function applyGeometry(
+  geometry: WindowGeometry,
+  root: HTMLElement = document.documentElement
+) {
   root.style.setProperty("--safe-top", `${geometry.safeTop}px`);
   root.style.setProperty("--notch-left", `${geometry.notchLeft}px`);
   root.style.setProperty("--notch-right", `${geometry.notchRight}px`);

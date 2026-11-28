@@ -56,7 +56,11 @@ export function usePrefersReducedTransparency(): boolean {
 }
 
 export function useLowPower(): boolean {
-  return useSyncExternalStore(subscribeLowPower, () => lowPower, () => false);
+  return useSyncExternalStore(
+    subscribeLowPower,
+    () => lowPower,
+    () => false
+  );
 }
 
 /// Whether this engine can draw WebGL2 at all (not, for example, jsdom).

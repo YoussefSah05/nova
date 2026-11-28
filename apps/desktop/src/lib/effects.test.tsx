@@ -61,7 +61,12 @@ describe("useEffectsAllowed", () => {
   it("stays off where WebGL2 is unavailable", () => {
     vi.stubGlobal(
       "matchMedia",
-      () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) as unknown as MediaQueryList
+      () =>
+        ({
+          matches: false,
+          addEventListener() {},
+          removeEventListener() {},
+        }) as unknown as MediaQueryList
     );
     expect(renderHook(useEffectsAllowed, { wrapper: wrapper({}) }).result.current).toBe(false);
   });

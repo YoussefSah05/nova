@@ -14,7 +14,8 @@ const badgeVariants = cva(
         muted: "border-transparent bg-muted text-muted-foreground",
         live: "border-transparent bg-live text-white",
         glass: "border-white/15 bg-black/45 text-white backdrop-blur-md",
-        intelligence: "border-transparent bg-[color-mix(in_srgb,var(--color-intelligence)_20%,transparent)] text-[#d9a6f7]",
+        intelligence:
+          "border-transparent bg-[color-mix(in_srgb,var(--color-intelligence)_20%,transparent)] text-[#d9a6f7]",
       },
     },
     defaultVariants: { variant: "default" },
