@@ -27,6 +27,45 @@ pub struct OwnedPlayback {
     _guard: PlaybackActivityGuard,
 }
 
+/// Search vectors (`(key, vector)` pairs) of one table, by `(source, kind:model)`,
+/// each with the table revision it was read at.
+type VectorMap<K> = HashMap<(i64, String), (i64, Arc<Vec<(K, Vec<f32>)>>)>;
+
+/// Search vectors kept in memory for one profile at a time (opening another
+/// profile's search drops them). An entry is used only while its table's
+/// revision (`vector_revisions`) is unchanged, so it is exactly what the
+/// database holds: a refresh or re-enrichment shows up on the next search.
+#[derive(Default)]
+struct VectorCache {
+    profile_id: String,
+    catalog: VectorMap<i64>,
+    series: VectorMap<String>,
+}
+
+impl VectorCache {
+    fn for_profile(&mut self, profile_id: &str) -> &mut Self {
+        if self.profile_id != profile_id {
+            *self = Self {
+                profile_id: profile_id.to_string(),
+                ..Self::default()
+            };
+        }
+        self
+    }
+}
+
+/// Which table's vectors a cached search reads.
+#[derive(Clone, Copy)]
+pub struct VectorScope<'a> {
+    pub profile_id: &'a str,
+    pub source_id: i64,
+    /// `"movie"` / `"live"` for the catalog; `"series"` for shows.
+    pub kind: &'a str,
+    pub model: &'a str,
+    /// The table's revision, read before loading.
+    pub revision: i64,
+}
+
 pub struct AppState {
     /// Pool for app.db (profiles, app_settings).
     pub pool: Arc<SqlitePool>,
@@ -81,6 +120,8 @@ pub struct AppState {
     /// Bumped whenever the webview starts loading a page: playback opened for
     /// an older page has no owner left and is released (see `lifecycle`).
     page_epoch: AtomicU64,
+    /// Search vectors of the profile being searched (see [`VectorCache`]).
+    vector_cache: Mutex<VectorCache>,
 }
 
 impl AppState {
@@ -112,6 +153,7 @@ impl AppState {
             casting: Arc::new(crate::cast_session::CastManager::new()),
             cast_activity: Mutex::new(None),
             page_epoch: AtomicU64::new(0),
+            vector_cache: Mutex::new(VectorCache::default()),
         }
     }
 
@@ -211,18 +253,61 @@ impl AppState {
         self.stream_activity.lock().await.remove(token);
     }
 
-    /// Load from the caller's profile on every search. Row counts are not a
-    /// revision: refresh and re-enrichment can replace every vector at the same
-    /// count, and source IDs are local to each profile database.
+    /// Film or channel vectors for a search: the cached copy while the
+    /// catalog revision is unchanged, else `load` (and cache it).
     pub async fn catalog_vectors<F, Fut>(
         &self,
+        scope: VectorScope<'_>,
         load: F,
     ) -> Result<Arc<Vec<(i64, Vec<f32>)>>, String>
     where
         F: FnOnce() -> Fut,
         Fut: std::future::Future<Output = Result<Vec<(i64, Vec<f32>)>, String>>,
     {
-        Ok(Arc::new(load().await?))
+        self.cached_vectors(scope, |c| &mut c.catalog, load).await
+    }
+
+    /// Show vectors for a search, cached like [`Self::catalog_vectors`].
+    pub async fn series_vectors<F, Fut>(
+        &self,
+        scope: VectorScope<'_>,
+        load: F,
+    ) -> Result<Arc<Vec<(String, Vec<f32>)>>, String>
+    where
+        F: FnOnce() -> Fut,
+        Fut: std::future::Future<Output = Result<Vec<(String, Vec<f32>)>, String>>,
+    {
+        self.cached_vectors(scope, |c| &mut c.series, load).await
+    }
+
+    async fn cached_vectors<K, F, Fut>(
+        &self,
+        scope: VectorScope<'_>,
+        table: fn(&mut VectorCache) -> &mut VectorMap<K>,
+        load: F,
+    ) -> Result<Arc<Vec<(K, Vec<f32>)>>, String>
+    where
+        F: FnOnce() -> Fut,
+        Fut: std::future::Future<Output = Result<Vec<(K, Vec<f32>)>, String>>,
+    {
+        let key = (scope.source_id, format!("{}:{}", scope.kind, scope.model));
+        {
+            let mut cache = self.vector_cache.lock().await;
+            if let Some((revision, vectors)) = table(cache.for_profile(scope.profile_id)).get(&key)
+            {
+                if *revision == scope.revision {
+                    return Ok(Arc::clone(vectors));
+                }
+            }
+        }
+        // Loaded without the lock, so other searches aren't held up. The
+        // revision was read before loading: if a write lands in between, the
+        // next search sees a newer revision and reloads.
+        let vectors = Arc::new(load().await?);
+        let mut cache = self.vector_cache.lock().await;
+        table(cache.for_profile(scope.profile_id))
+            .insert(key, (scope.revision, Arc::clone(&vectors)));
+        Ok(vectors)
     }
 }
 
@@ -231,26 +316,61 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn catalog_vectors_do_not_reuse_another_profiles_or_replaced_rows() {
+    async fn search_vectors_are_reused_only_for_the_same_profile_source_and_revision() {
         let dir = tempfile::tempdir().unwrap();
         let pool = nova_storage::init_app_db(dir.path().join("app.db").to_str().unwrap())
             .await
             .unwrap();
         let state = AppState::new(pool, 0, SessionRegistry::default());
-        let first = state
-            .catalog_vectors(|| async { Ok(vec![(1, vec![1.0, 0.0])]) })
+        let loads = std::sync::atomic::AtomicUsize::new(0);
+        let scope = |profile_id, source_id, revision| VectorScope {
+            profile_id,
+            source_id,
+            kind: "movie",
+            model: "m",
+            revision,
+        };
+        let read = |scope: VectorScope<'static>, id: i64| {
+            let loads = &loads;
+            let state = &state;
+            async move {
+                state
+                    .catalog_vectors(scope, || async move {
+                        loads.fetch_add(1, Ordering::SeqCst);
+                        Ok(vec![(id, vec![1.0, 0.0])])
+                    })
+                    .await
+                    .unwrap()
+            }
+        };
+
+        assert_eq!(read(scope("a", 1, 5), 1).await[0].0, 1);
+        // Same profile, source and revision: the cached copy, no reload.
+        assert_eq!(read(scope("a", 1, 5), 99).await[0].0, 1);
+        assert_eq!(loads.load(Ordering::SeqCst), 1);
+        // A new revision (refresh, re-enrichment, even at the same count) reloads.
+        assert_eq!(read(scope("a", 1, 6), 2).await[0].0, 2);
+        // Another source of the same profile has its own vectors.
+        assert_eq!(read(scope("a", 2, 6), 3).await[0].0, 3);
+        // Source ids are per profile: another profile never sees these.
+        assert_eq!(read(scope("b", 1, 6), 4).await[0].0, 4);
+        // Switching back reloads (one profile is kept at a time).
+        assert_eq!(read(scope("a", 1, 6), 5).await[0].0, 5);
+        assert_eq!(loads.load(Ordering::SeqCst), 5);
+
+        // Shows are cached on their own.
+        let shows = state
+            .series_vectors(
+                VectorScope {
+                    kind: "series",
+                    ..scope("a", 1, 6)
+                },
+                || async { Ok(vec![("Dark".to_string(), vec![0.0, 1.0])]) },
+            )
             .await
             .unwrap();
-        let other_profile = state
-            .catalog_vectors(|| async { Ok(vec![(1, vec![0.0, 1.0])]) })
-            .await
-            .unwrap();
-        assert_ne!(*first, *other_profile);
-        let refreshed = state
-            .catalog_vectors(|| async { Ok(vec![(2, vec![0.0, 1.0])]) })
-            .await
-            .unwrap();
-        assert_eq!(refreshed[0].0, 2);
+        assert_eq!(shows[0].0, "Dark");
+        assert_eq!(read(scope("a", 1, 6), 6).await[0].0, 5);
     }
 
     #[tokio::test]

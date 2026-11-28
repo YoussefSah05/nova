@@ -28,7 +28,7 @@ use crate::commands::transcription::app_data_dir;
 use crate::ipc::ApiError;
 use crate::model_runtime::{ModelLease, RuntimeCancellation};
 use crate::resource_policy::WorkClass;
-use crate::state::AppState;
+use crate::state::{AppState, VectorScope};
 
 use super::require_profile_pool;
 
@@ -412,8 +412,16 @@ pub async fn semantic_search_catalog(
     let lexical_ids = dedup_preserve_order(lexical.iter().map(|v| v.id));
 
     // Semantic leg (optional).
-    let sem_ids =
-        semantic_movie_rows(&app, &state, &pool, source_id, &q, (limit as usize).max(60)).await;
+    let sem_ids = semantic_movie_rows(
+        &app,
+        &state,
+        &pool,
+        &profile_id,
+        source_id,
+        &q,
+        (limit as usize).max(60),
+    )
+    .await;
 
     let ordered: Vec<i64> = if sem_ids.is_empty() {
         lexical_ids
@@ -452,13 +460,14 @@ async fn semantic_movie_rows(
     app: &AppHandle,
     state: &State<'_, AppState>,
     pool: &std::sync::Arc<SqlitePool>,
+    profile_id: &str,
     source_id: i64,
     query: &str,
     k: usize,
 ) -> Vec<i64> {
     semantic_leg(
         "catalog",
-        try_semantic_movie_rows(app, state, pool, source_id, query, k),
+        try_semantic_movie_rows(app, state, pool, profile_id, source_id, query, k),
     )
     .await
 }
@@ -467,6 +476,7 @@ async fn try_semantic_movie_rows(
     app: &AppHandle,
     state: &State<'_, AppState>,
     pool: &std::sync::Arc<SqlitePool>,
+    profile_id: &str,
     source_id: i64,
     query: &str,
     k: usize,
@@ -474,16 +484,20 @@ async fn try_semantic_movie_rows(
     let Some(embedder) = semantic_embedder(app, state).await else {
         return Ok(Vec::new());
     };
-    let count = EmbeddingRepository::new(pool)
-        .count_catalog(source_id, "movie", MODEL_ID)
+    let revision = EmbeddingRepository::new(pool)
+        .revision("catalog")
         .await
         .map_err(|e| ApiError::Internal(e.to_string()))?;
-    if count == 0 {
-        return Ok(Vec::new());
-    }
     let pool2 = pool.clone();
+    let scope = VectorScope {
+        profile_id,
+        source_id,
+        kind: "movie",
+        model: MODEL_ID,
+        revision,
+    };
     let vectors = state
-        .catalog_vectors(|| async move {
+        .catalog_vectors(scope, || async move {
             EmbeddingRepository::new(&pool2)
                 .load_catalog(source_id, "movie", MODEL_ID)
                 .await
@@ -491,6 +505,9 @@ async fn try_semantic_movie_rows(
         })
         .await
         .map_err(ApiError::Internal)?;
+    if vectors.is_empty() {
+        return Ok(Vec::new());
+    }
     let qvec = embed_query_vec(embedder, query.to_string()).await?;
     Ok(nova_search::top_k(&qvec, &vectors, k)
         .into_iter()
@@ -563,7 +580,16 @@ pub async fn search_movies(
     }
     let limit = limit.unwrap_or(60).clamp(1, 200) as usize;
     let pool = require_profile_pool(&profile_id, &state).await?;
-    let semantic = semantic_movie_entities(&app, &state, &pool, source_id, &q, limit.max(60)).await;
+    let semantic = semantic_movie_entities(
+        &app,
+        &state,
+        &pool,
+        &profile_id,
+        source_id,
+        &q,
+        limit.max(60),
+    )
+    .await;
     rank_movie_search(&pool, source_id, &q, limit, &semantic).await
 }
 
@@ -572,13 +598,14 @@ async fn semantic_movie_entities(
     app: &AppHandle,
     state: &State<'_, AppState>,
     pool: &std::sync::Arc<SqlitePool>,
+    profile_id: &str,
     source_id: i64,
     query: &str,
     k: usize,
 ) -> Vec<EntityId> {
     semantic_leg(
         "movies",
-        try_semantic_movie_entities(app, state, pool, source_id, query, k),
+        try_semantic_movie_entities(app, state, pool, profile_id, source_id, query, k),
     )
     .await
 }
@@ -587,21 +614,16 @@ async fn try_semantic_movie_entities(
     app: &AppHandle,
     state: &State<'_, AppState>,
     pool: &std::sync::Arc<SqlitePool>,
+    profile_id: &str,
     source_id: i64,
     query: &str,
     k: usize,
 ) -> Result<Vec<EntityId>, ApiError> {
-    let rows = try_semantic_movie_rows(app, state, pool, source_id, query, k).await?;
-    let canonical = CanonicalRepository::new(pool);
-    let mut semantic: Vec<EntityId> = Vec::with_capacity(rows.len());
-    for row in rows {
-        if let Some(entity) = canonical.entity_for_vod(row).await? {
-            if !semantic.contains(&entity) {
-                semantic.push(entity);
-            }
-        }
-    }
-    Ok(semantic)
+    let rows = try_semantic_movie_rows(app, state, pool, profile_id, source_id, query, k).await?;
+    let entities = CanonicalRepository::new(pool)
+        .entities_for_vods(&rows)
+        .await?;
+    Ok(dedup_preserve_order(entities.into_iter().flatten()))
 }
 
 /// Hybrid live-channel search. Channel vectors are keyed by raw channel id, but
@@ -643,8 +665,16 @@ pub async fn semantic_search_channels(
     let lexical_keys = dedup_preserve_order(lexical.iter().map(|g| g.group.clone()));
 
     // Semantic leg (optional) → map channel-id hits to their group keys.
-    let sem_keys =
-        semantic_channel_keys(&app, &state, &pool, source_id, &q, (limit as usize).max(60)).await;
+    let sem_keys = semantic_channel_keys(
+        &app,
+        &state,
+        &pool,
+        &profile_id,
+        source_id,
+        &q,
+        (limit as usize).max(60),
+    )
+    .await;
 
     let ordered: Vec<String> = if sem_keys.is_empty() {
         lexical_keys
@@ -679,13 +709,14 @@ async fn semantic_channel_keys(
     app: &AppHandle,
     state: &State<'_, AppState>,
     pool: &std::sync::Arc<SqlitePool>,
+    profile_id: &str,
     source_id: i64,
     query: &str,
     k: usize,
 ) -> Vec<String> {
     semantic_leg(
         "channels",
-        try_semantic_channel_keys(app, state, pool, source_id, query, k),
+        try_semantic_channel_keys(app, state, pool, profile_id, source_id, query, k),
     )
     .await
 }
@@ -694,6 +725,7 @@ async fn try_semantic_channel_keys(
     app: &AppHandle,
     state: &State<'_, AppState>,
     pool: &std::sync::Arc<SqlitePool>,
+    profile_id: &str,
     source_id: i64,
     query: &str,
     k: usize,
@@ -701,16 +733,20 @@ async fn try_semantic_channel_keys(
     let Some(embedder) = semantic_embedder(app, state).await else {
         return Ok(Vec::new());
     };
-    let count = EmbeddingRepository::new(pool)
-        .count_catalog(source_id, "live", MODEL_ID)
+    let revision = EmbeddingRepository::new(pool)
+        .revision("catalog")
         .await
         .map_err(|e| ApiError::Internal(e.to_string()))?;
-    if count == 0 {
-        return Ok(Vec::new());
-    }
     let pool2 = pool.clone();
+    let scope = VectorScope {
+        profile_id,
+        source_id,
+        kind: "live",
+        model: MODEL_ID,
+        revision,
+    };
     let vectors = state
-        .catalog_vectors(|| async move {
+        .catalog_vectors(scope, || async move {
             EmbeddingRepository::new(&pool2)
                 .load_catalog(source_id, "live", MODEL_ID)
                 .await
@@ -718,6 +754,9 @@ async fn try_semantic_channel_keys(
         })
         .await
         .map_err(ApiError::Internal)?;
+    if vectors.is_empty() {
+        return Ok(Vec::new());
+    }
     let qvec = embed_query_vec(embedder, query.to_string()).await?;
     let ids: Vec<i64> = nova_search::top_k(&qvec, &vectors, k)
         .into_iter()
@@ -737,7 +776,7 @@ async fn try_semantic_channel_keys(
 /// Hybrid series search. Series are title-keyed, so vectors live in
 /// `series_embeddings` and fusion is on the `series_title` string. Returns
 /// `SeriesSummary`s (same shape as `list_series`). The series corpus is small,
-/// so its vectors load per search (no AppState cache). Lexical-only when no
+/// so its vectors are cached like the catalog's (`AppState::series_vectors`). Lexical-only when no
 /// model/vectors.
 #[tauri::command]
 pub async fn semantic_search_series(
@@ -773,8 +812,16 @@ pub async fn semantic_search_series(
     let lexical_keys = dedup_preserve_order(lexical.iter().map(|s| s.series_title.clone()));
 
     // Semantic leg (optional).
-    let sem_keys =
-        semantic_series_titles(&app, &state, &pool, source_id, &q, (limit as usize).max(60)).await;
+    let sem_keys = semantic_series_titles(
+        &app,
+        &state,
+        &pool,
+        &profile_id,
+        source_id,
+        &q,
+        (limit as usize).max(60),
+    )
+    .await;
 
     let ordered: Vec<String> = if sem_keys.is_empty() {
         lexical_keys
@@ -814,13 +861,14 @@ async fn semantic_series_titles(
     app: &AppHandle,
     state: &State<'_, AppState>,
     pool: &SqlitePool,
+    profile_id: &str,
     source_id: i64,
     query: &str,
     k: usize,
 ) -> Vec<String> {
     semantic_leg(
         "series",
-        try_semantic_series_titles(app, state, pool, source_id, query, k),
+        try_semantic_series_titles(app, state, pool, profile_id, source_id, query, k),
     )
     .await
 }
@@ -829,6 +877,7 @@ async fn try_semantic_series_titles(
     app: &AppHandle,
     state: &State<'_, AppState>,
     pool: &SqlitePool,
+    profile_id: &str,
     source_id: i64,
     query: &str,
     k: usize,
@@ -836,10 +885,26 @@ async fn try_semantic_series_titles(
     let Some(embedder) = semantic_embedder(app, state).await else {
         return Ok(Vec::new());
     };
-    let vectors = SeriesRepository::new(pool)
-        .load_embeddings(source_id, MODEL_ID)
+    let revision = EmbeddingRepository::new(pool)
+        .revision("series")
         .await
         .map_err(|e| ApiError::Internal(e.to_string()))?;
+    let scope = VectorScope {
+        profile_id,
+        source_id,
+        kind: "series",
+        model: MODEL_ID,
+        revision,
+    };
+    let vectors = state
+        .series_vectors(scope, || async move {
+            SeriesRepository::new(pool)
+                .load_embeddings(source_id, MODEL_ID)
+                .await
+                .map_err(|e| e.to_string())
+        })
+        .await
+        .map_err(ApiError::Internal)?;
     if vectors.is_empty() {
         return Ok(Vec::new());
     }

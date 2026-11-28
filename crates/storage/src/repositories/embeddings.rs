@@ -37,6 +37,19 @@ pub fn from_blob(bytes: &[u8]) -> Vec<f32> {
 }
 
 impl<'a> EmbeddingRepository<'a> {
+    /// The revision of a search-vector table (`"catalog"` or `"series"`):
+    /// it changes whenever any of its vectors is written or deleted, so a
+    /// cached copy with the same revision is exactly what the table holds.
+    pub async fn revision(&self, name: &str) -> Result<i64, StorageError> {
+        let revision = sqlx::query_scalar!(
+            r#"SELECT revision as "revision!: i64" FROM vector_revisions WHERE name = ?"#,
+            name,
+        )
+        .fetch_optional(self.pool)
+        .await?;
+        Ok(revision.unwrap_or(0))
+    }
+
     pub fn new(pool: &'a SqlitePool) -> Self {
         Self { pool }
     }
@@ -148,44 +161,6 @@ impl<'a> EmbeddingRepository<'a> {
         Ok(())
     }
 
-    /// How many catalog vectors exist for a source + kind + model. Cheap enough
-    /// to call before every search as a cache-invalidation signal (the in-memory
-    /// index reloads only when this count changes — e.g. after a re-enrichment).
-    pub async fn count_catalog(
-        &self,
-        source_id: i64,
-        kind: &str,
-        model: &str,
-    ) -> Result<i64, StorageError> {
-        // `movie` joins vod_items, `live` joins channels — both filter by source.
-        let row = if kind == "live" {
-            sqlx::query!(
-                r#"SELECT COUNT(*) as "n!: i64"
-                   FROM catalog_embeddings ce
-                   JOIN channels c ON c.id = ce.content_id
-                   WHERE ce.content_kind = 'live' AND ce.model = ? AND c.source_id = ?"#,
-                model,
-                source_id,
-            )
-            .fetch_one(self.pool)
-            .await?
-            .n
-        } else {
-            sqlx::query!(
-                r#"SELECT COUNT(*) as "n!: i64"
-                   FROM catalog_embeddings ce
-                   JOIN vod_items v ON v.id = ce.content_id
-                   WHERE ce.content_kind = 'movie' AND ce.model = ? AND v.source_id = ?"#,
-                model,
-                source_id,
-            )
-            .fetch_one(self.pool)
-            .await?
-            .n
-        };
-        Ok(row)
-    }
-
     /// Load every catalog vector for a source + kind + model as `(id, vector)`.
     pub async fn load_catalog(
         &self,
@@ -284,6 +259,70 @@ mod tests {
         let path = dir.path().join("profile.db");
         let pool = init_profile_db(path.to_str().unwrap()).await.unwrap();
         (dir, pool)
+    }
+
+    #[tokio::test]
+    async fn revisions_track_every_change_to_cached_vectors() {
+        let (_dir, pool) = temp_pool().await;
+        let repo = EmbeddingRepository::new(&pool);
+        let catalog = || async {
+            EmbeddingRepository::new(&pool)
+                .revision("catalog")
+                .await
+                .unwrap()
+        };
+        let series = || async {
+            EmbeddingRepository::new(&pool)
+                .revision("series")
+                .await
+                .unwrap()
+        };
+
+        let r0 = catalog().await;
+        repo.upsert_many("movie", "m", &[(1, vec![1.0, 0.0])])
+            .await
+            .unwrap();
+        let r1 = catalog().await;
+        assert!(r1 > r0, "a new film vector is a new revision");
+        // Same row count, different vector: still a new revision.
+        repo.upsert_many("movie", "m", &[(1, vec![0.0, 1.0])])
+            .await
+            .unwrap();
+        let r2 = catalog().await;
+        assert!(r2 > r1);
+        repo.upsert_many("live", "m", &[(7, vec![1.0, 1.0])])
+            .await
+            .unwrap();
+        let r3 = catalog().await;
+        assert!(r3 > r2);
+        // Dialogue vectors are never cached: they leave the revision alone.
+        repo.upsert_many("segment", "m", &[(9, vec![1.0, 0.0])])
+            .await
+            .unwrap();
+        assert_eq!(catalog().await, r3);
+        sqlx::query("DELETE FROM catalog_embeddings WHERE content_kind = 'movie'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let r4 = catalog().await;
+        assert!(r4 > r3, "a deleted vector is a new revision");
+
+        let source = crate::SourceRepository::new(&pool)
+            .create("m3u", "fixture", "https://example.invalid/list")
+            .await
+            .unwrap()
+            .id;
+        let s0 = series().await;
+        crate::SeriesRepository::new(&pool)
+            .apply_embeddings(source, "m", &[("Dark".into(), vec![1.0, 0.0])])
+            .await
+            .unwrap_or_else(|e| panic!("series vectors: {e}"));
+        assert!(series().await > s0);
+        assert_eq!(
+            catalog().await,
+            r4,
+            "series vectors don't touch the catalog revision"
+        );
     }
 
     #[test]

@@ -683,6 +683,20 @@ impl<'a> CanonicalRepository<'a> {
 
     /// The entity of a legacy movie row: through its bound variant, or the
     /// variant sharing its binding key (duplicate rows of one provider item).
+    /// [`Self::entity_for_vod`] for several rows on one connection (search
+    /// maps its nearest provider rows to films this way), aligned with `ids`.
+    pub async fn entities_for_vods(
+        &self,
+        vod_item_ids: &[i64],
+    ) -> Result<Vec<Option<EntityId>>, StorageError> {
+        let mut conn = self.pool.acquire().await?;
+        let mut out = Vec::with_capacity(vod_item_ids.len());
+        for &id in vod_item_ids {
+            out.push(Self::entity_for_vod_conn(&mut conn, id).await?);
+        }
+        Ok(out)
+    }
+
     pub async fn entity_for_vod(&self, vod_item_id: i64) -> Result<Option<EntityId>, StorageError> {
         let mut conn = self.pool.acquire().await?;
         Self::entity_for_vod_conn(&mut conn, vod_item_id).await

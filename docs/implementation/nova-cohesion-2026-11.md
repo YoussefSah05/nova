@@ -130,3 +130,68 @@ Discover. Result: no errors, no exceptions, no rejections. The only output
 was three `THREE.Clock` deprecation warnings from `@react-three/fiber`'s own
 internals on three.js 0.187: harmless, and outside Nova's code (they go away
 with a fiber release that uses `THREE.Timer`).
+
+## 5. Performance (measured)
+
+**Method.** The production frontend build (`vite build`, served by `vite
+preview`) in the validation window, on a read-only copy of a real library:
+8,658 channels, 28,597 film vectors, 8,658 channel vectors and 7,150 show
+vectors. An in-page probe counts the app's own animation-frame requests and
+WebGL draw calls (separately from its sampler), times each action from click
+to painted frame, and samples frame gaps. The Rust side is the **debug** build
+(the validation binary). Absolute times are higher than in a release build,
+but before and after use the same build. A release build was not measured:
+the machine had about 2.5 GB free, too little for a full-LTO build.
+
+**Baseline: already efficient (no change needed).**
+
+| Measure | Result |
+|---|---|
+| Idle, every screen | 0 animation frames/s, 0 WebGL draws/s (scenes draw on demand, paused when hidden) |
+| Section switch, click → painted | 16–41 ms, no frame over 50 ms in the next second |
+| Live guide: filter 8,658 channels ("nick") | 326 ms |
+| Open a title page / back | 355 ms / 67 ms |
+| DOM size | 1,049 (Discover) · 1,665 (Live) · 2,635 (title page open) |
+
+**Search was slow.** `catalog_vectors` cached nothing: every search, after
+every typing pause, re-read and decoded all film vectors (about 44 MB) and
+channel vectors, and ran a `COUNT` join first. Show vectors were also reloaded
+each time. Mapping the 60 nearest films to entities took 60 separate pool
+connections. (An older count-keyed cache had been removed because a count is
+not a revision and source ids are per profile.)
+
+**Fix.**
+- Migration 0049: `vector_revisions`, bumped by triggers on every insert,
+  update and delete of film/channel vectors (`catalog`) and show vectors
+  (`series`). Dialogue vectors don't touch it. Rows deleted with their channel
+  or film bump it too, so a reused row id never meets a cached vector.
+- `AppState::catalog_vectors` / `series_vectors`: cached per profile, source,
+  kind and model, valid only for the revision read before loading. One profile
+  is kept at a time.
+- `CanonicalRepository::entities_for_vods`: one connection for the lookups.
+- Removed the dead `count_catalog` / `count_embeddings`.
+
+**After (same debug build, same library).**
+
+| Command | Before (warm) | After (warm) |
+|---|---|---|
+| `search_movies` "dexter" | 1,614 ms (3,678 cold) | 444 ms |
+| `search_movies` "nickelodeon" | 1,591 ms (3,005 cold) | 619 ms |
+| `semantic_search_series` "dexter" | 443 ms (833 cold) | 209 ms |
+| `semantic_search_channels` "dexter" | 218 ms (916 cold) | 254 ms |
+| All four in parallel, as the page runs them | 1,828 ms | 873 ms |
+
+The page's first search after launch still takes about 2.5 s: it loads the
+vectors once and starts the embedding model. Later searches take 1.5–1.9 s
+on the page, including the 250 ms typing debounce and the debug-build cosine
+scan. Tests: `search_vectors_are_reused_only_for_the_same_profile_source_and_revision`
+(state) and `revisions_track_every_change_to_cached_vectors` (storage).
+
+**Open.**
+- Warm the vectors and the model when Search opens, so the first query is
+  as fast as later ones.
+- Each result group embeds the query separately; embed it once per search.
+- **Relevance:** semantic hits have no minimum similarity, so a name query
+  ("dexter") fills Films with unrelated neighbours (Candy 2, The Jester). A
+  floor needs measured score distributions for multilingual-e5-small, whose
+  cosine scores are compressed. Measure that before choosing a value.

@@ -777,20 +777,6 @@ impl<'a> SeriesRepository<'a> {
         Ok(())
     }
 
-    /// How many series vectors exist for a source + model (cache-invalidation
-    /// signal for the in-memory index).
-    pub async fn count_embeddings(&self, source_id: i64, model: &str) -> Result<i64, StorageError> {
-        let row = sqlx::query!(
-            r#"SELECT COUNT(*) as "n!: i64" FROM series_embeddings
-               WHERE source_id = ? AND model = ?"#,
-            source_id,
-            model,
-        )
-        .fetch_one(self.pool)
-        .await?;
-        Ok(row.n)
-    }
-
     /// Load series vectors for a source + model as `(series_title, vector)`.
     pub async fn load_embeddings(
         &self,
