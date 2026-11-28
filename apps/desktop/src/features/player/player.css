@@ -1,0 +1,252 @@
+/* NOVA player in the Spatial language: the video is the stage, the HUD is
+   quiet DOM over it. Round 44px controls, one starlight primary (play),
+   wide-tracked eyebrow, light title, red only for verified live. */
+
+.player-eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 10px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.32em;
+  text-transform: uppercase;
+  color: var(--nova-starlight);
+}
+.player-title {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: clamp(22px, 2.2vw, 32px);
+  font-weight: 300;
+  letter-spacing: 0.02em;
+  color: var(--nova-text);
+  text-shadow: 0 2px 18px rgba(0, 0, 0, 0.6);
+}
+.player-subtitle {
+  margin: 4px 0 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  color: var(--nova-muted);
+}
+
+/* Round controls. */
+.player-round {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: 50%;
+  background: transparent;
+  color: rgba(245, 243, 240, 0.88);
+  cursor: pointer;
+  transition:
+    background var(--nova-fast) var(--nova-ease),
+    border-color var(--nova-fast) var(--nova-ease),
+    color var(--nova-fast) var(--nova-ease),
+    transform var(--nova-fast) var(--nova-ease);
+}
+.player-round:hover {
+  border-color: rgba(245, 243, 240, 0.32);
+  background: rgba(245, 243, 240, 0.08);
+  color: var(--nova-text);
+}
+.player-round:active {
+  transform: scale(0.94);
+}
+.player-round:focus-visible {
+  outline: 2px solid var(--nova-focus);
+  outline-offset: 2px;
+}
+.player-round[aria-pressed="true"] {
+  border-color: rgba(255, 193, 138, 0.55);
+  background: rgba(255, 193, 138, 0.12);
+  color: var(--nova-starlight);
+}
+.player-round.is-framed {
+  border-color: rgba(245, 243, 240, 0.28);
+  background: rgba(9, 10, 15, 0.45);
+}
+.player-round.is-primary {
+  width: 52px;
+  height: 52px;
+  border-color: transparent;
+  background: linear-gradient(180deg, #ffd2a8, var(--nova-starlight) 55%, #f0a96b);
+  color: #1a1206;
+  box-shadow:
+    0 8px 26px rgba(255, 193, 138, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+.player-round.is-primary:hover {
+  background: linear-gradient(180deg, #ffe0c4, #ffc895 55%, #f4b27a);
+  color: #1a1206;
+}
+
+.player-companion {
+  display: inline-flex;
+  min-height: 44px;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+  padding: 0 18px;
+  border: 1px solid rgba(255, 193, 138, 0.45);
+  border-radius: 999px;
+  background: rgba(9, 10, 15, 0.5);
+  color: var(--nova-starlight);
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background var(--nova-fast) var(--nova-ease),
+    border-color var(--nova-fast) var(--nova-ease);
+}
+.player-companion:hover {
+  border-color: rgba(255, 193, 138, 0.85);
+  background: rgba(255, 193, 138, 0.1);
+}
+.player-companion:focus-visible {
+  outline: 2px solid var(--nova-focus);
+  outline-offset: 2px;
+}
+
+/* Paused: a large starlight ring in the centre. */
+.player-center-play {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  display: grid;
+  width: 92px;
+  height: 92px;
+  place-items: center;
+  border: 1px solid rgba(255, 193, 138, 0.7);
+  border-radius: 50%;
+  background: rgba(9, 10, 15, 0.45);
+  color: var(--nova-text);
+  box-shadow:
+    0 0 48px rgba(255, 193, 138, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  transform: translate(-50%, -50%);
+  cursor: pointer;
+  transition:
+    transform var(--nova-reveal) var(--nova-ease),
+    box-shadow var(--nova-reveal) var(--nova-ease);
+}
+.player-center-play:hover {
+  transform: translate(-50%, -50%) scale(1.05);
+  box-shadow:
+    0 0 64px rgba(255, 193, 138, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+.player-center-play:focus-visible {
+  outline: 2px solid var(--nova-focus);
+  outline-offset: 4px;
+}
+
+/* Startup and buffering: an orbital ring, the step under it. */
+.player-loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+  text-align: center;
+}
+.player-loading-ring {
+  position: relative;
+  display: grid;
+  width: 96px;
+  height: 96px;
+  place-items: center;
+}
+.player-loading-ring svg {
+  position: absolute;
+  inset: 0;
+  transform: rotate(-90deg);
+}
+.player-loading-ring .is-orbit {
+  transform-origin: 50% 50%;
+  animation: player-orbit 1.6s linear infinite;
+}
+@keyframes player-orbit {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.player-loading-ring strong {
+  font-size: 15px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--nova-text);
+}
+.player-loading-title {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+  color: var(--nova-starlight);
+}
+.player-loading-detail {
+  margin: 0;
+  max-width: 26rem;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--nova-muted);
+}
+
+/* A stream that failed: what happened, why, and what to do. */
+.player-error {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 0 var(--nova-safe);
+  background:
+    radial-gradient(50% 40% at 50% 50%, rgba(255, 193, 138, 0.07), transparent 70%),
+    rgba(9, 10, 15, 0.9);
+  text-align: center;
+}
+.player-error h2 {
+  margin: 0;
+  font-size: clamp(26px, 2.6vw, 38px);
+  font-weight: 300;
+  letter-spacing: 0.04em;
+  color: var(--nova-text);
+}
+.player-error p {
+  margin: 0;
+  max-width: 34rem;
+  font-size: 16px;
+  line-height: 1.55;
+  color: var(--nova-muted);
+}
+.player-error .player-error-detail {
+  font-size: 12px;
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  color: rgba(182, 184, 194, 0.7);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .player-loading-ring .is-orbit {
+    animation: none;
+  }
+  .player-center-play,
+  .player-center-play:hover {
+    transform: translate(-50%, -50%);
+  }
+  .player-round:active {
+    transform: none;
+  }
+}
+
+.player-error .player-eyebrow {
+  color: var(--nova-starlight);
+}

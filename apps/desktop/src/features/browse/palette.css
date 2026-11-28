@@ -1,0 +1,96 @@
+/* Search palette in the Spatial language: an obsidian slab with a starlight
+   rim, a large light query line, wide-tracked group labels and a starlight
+   selection rail. */
+
+.nova-palette-scrim {
+  background:
+    radial-gradient(60% 50% at 50% 20%, rgba(255, 193, 138, 0.06), transparent 70%),
+    rgba(5, 6, 10, 0.72);
+  backdrop-filter: blur(10px);
+}
+.nova-palette {
+  border: 1px solid rgba(255, 193, 138, 0.22);
+  border-radius: 22px;
+  background: linear-gradient(180deg, rgba(26, 29, 39, 0.96), rgba(12, 13, 19, 0.97));
+  box-shadow:
+    0 40px 120px rgba(0, 0, 0, 0.6),
+    0 0 60px rgba(255, 193, 138, 0.06),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+.nova-palette-field {
+  border-bottom: 1px solid rgba(245, 243, 240, 0.08);
+}
+.nova-palette-esc {
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid rgba(245, 243, 240, 0.22);
+  border-radius: 999px;
+  color: var(--nova-muted);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  transition:
+    border-color var(--nova-fast) var(--nova-ease),
+    color var(--nova-fast) var(--nova-ease);
+}
+.nova-palette-esc:hover {
+  border-color: rgba(245, 243, 240, 0.5);
+  color: var(--nova-text);
+}
+.nova-palette-esc:focus-visible {
+  outline: 2px solid var(--nova-focus);
+  outline-offset: 2px;
+}
+.nova-palette-group [cmdk-group-heading] {
+  padding: 12px 12px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+  color: var(--nova-starlight);
+}
+.nova-palette-item {
+  position: relative;
+  display: flex;
+  min-height: 44px;
+  cursor: pointer;
+  user-select: none;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 12px 6px 16px;
+  border-radius: 12px;
+  color: var(--nova-text);
+  font-size: 15px;
+  outline: none;
+  transition: background var(--nova-fast) var(--nova-ease);
+}
+.nova-palette-item svg {
+  color: var(--nova-muted);
+  transition: color var(--nova-fast) var(--nova-ease);
+}
+.nova-palette-item::before {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: 50%;
+  width: 2px;
+  height: 0;
+  border-radius: 2px;
+  background: var(--nova-starlight);
+  box-shadow: 0 0 10px rgba(255, 193, 138, 0.6);
+  transform: translateY(-50%);
+  transition: height var(--nova-fast) var(--nova-ease);
+}
+.nova-palette-item[data-selected="true"] {
+  background: rgba(255, 193, 138, 0.08);
+}
+.nova-palette-item[data-selected="true"]::before {
+  height: 22px;
+}
+.nova-palette-item[data-selected="true"] svg {
+  color: var(--nova-starlight);
+}
+@media (prefers-reduced-motion: reduce) {
+  .nova-palette-item::before {
+    transition: none;
+  }
+}

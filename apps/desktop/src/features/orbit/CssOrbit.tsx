@@ -8,14 +8,14 @@
 //! the focused title is drawn and positions change instantly.
 
 import { memo, useEffect, useRef, useState, type MutableRefObject } from "react";
-import { Radio } from "lucide-react";
 
 import { Artwork } from "@/components/Artwork";
+import { placeholderUrl } from "./placeholder";
 import { tmdbSized } from "@/lib/artwork";
 import { cn } from "@/lib/utils";
 import type { OrbitEntry } from "./entries";
 import type { OrbitMotion } from "./motion";
-import { CAMERA_Z, FOV, PLANE, damp, orbitPose, orbitWindow, PRELOAD_AHEAD } from "./pose";
+import { CAMERA_Z, FOV, PLANE, damp, orbitPose, orbitWindow } from "./pose";
 
 /// Scene units visible vertically at the focal plane.
 const VISIBLE_HEIGHT = 2 * Math.tan(((FOV / 2) * Math.PI) / 180) * CAMERA_Z;
@@ -104,8 +104,8 @@ export const CssOrbit = memo(function CssOrbit({
     return () => cancelAnimationFrame(frame);
   }, [entries, motion, size, still, register]);
 
-  const [first, last] = orbitWindow(active, entries.length);
-  const shown = still ? [active] : range(first, Math.min(entries.length - 1, last - PRELOAD_AHEAD));
+  const { first, last } = orbitWindow(active, entries.length);
+  const shown = still ? [active] : range(first, last);
   const unit = size.height / VISIBLE_HEIGHT;
 
   return (
@@ -147,28 +147,25 @@ export const CssOrbit = memo(function CssOrbit({
 });
 
 function PlaneArt({ entry }: { entry: OrbitEntry }) {
+  const card = <img src={placeholderUrl(entry)} alt="" className="h-full w-full object-cover" />;
   if (entry.artUrl) {
     return (
       <Artwork
         src={tmdbSized(entry.artUrl, entry.shape === "landscape" ? "w1280" : "w780")}
         alt=""
         className="h-full w-full object-contain"
+        fallback={card}
       />
     );
   }
+  if (!entry.logoUrl) return card;
   return (
     <div className="grid h-full w-full place-items-center p-[18%]">
       <Artwork
         src={entry.logoUrl}
         alt=""
         className="max-h-full max-w-full object-contain"
-        fallback={
-          entry.kind === "live" ? (
-            <Radio className="h-10 w-10 text-[var(--nova-muted)]" aria-hidden />
-          ) : (
-            <span className="font-display text-2xl text-[var(--nova-text)]">{entry.title}</span>
-          )
-        }
+        fallback={card}
       />
     </div>
   );

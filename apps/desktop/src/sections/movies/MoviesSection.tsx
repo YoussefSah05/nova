@@ -90,7 +90,9 @@ export function MoviesSection() {
   const toolbar = (
     <CatalogToolbar
       heading="Movies"
-      count={total === undefined ? null : `${total.toLocaleString()} films`}
+      count={
+        total === undefined ? null : `${total.toLocaleString()} ${total === 1 ? "film" : "films"}`
+      }
       chips={[
         { value: ANY, label: "All" },
         ...(genres ?? []).slice(0, GENRE_CHIPS).map((g) => ({ value: g.name, label: g.name })),

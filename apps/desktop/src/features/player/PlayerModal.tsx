@@ -63,7 +63,7 @@ import { useChannelGuide } from "@/features/browse/guide";
 import { GuideSummary } from "@/features/browse/GuideViews";
 import { CinemaPanel } from "./CinemaPanel";
 import { IconButton, VolumeControl } from "./PlayerChrome";
-import { LoadingBanner, NativePlaybackBackdrop } from "./PlayerStatus";
+import { LoadingBanner, NativePlaybackBackdrop, PlaybackErrorView } from "./PlayerStatus";
 import { LiveBar, PlaybackTimeLabel } from "./SeekBar";
 import { createPlaybackClock, usePlaybackClock, type PlaybackClock } from "./playbackClock";
 import { useControlsAutoHide } from "./useControlsAutoHide";
@@ -73,6 +73,7 @@ import { ThumbnailSeekBar } from "./ThumbnailSeekBar";
 import { ChannelSwitchError, PlayerNotice } from "./PlayerNotice";
 import { usePlayerNotice } from "./usePlayerNotice";
 import { PlayerShortcutsSheet } from "./PlayerShortcutsSheet";
+import "./player.css";
 import { PlayerGuide } from "./PlayerGuide";
 import { SHORTCUT_HINT } from "./playerShortcuts";
 import {
@@ -802,7 +803,8 @@ export function PlayerModal({
         void invoke("stop_playback", { token: activeToken }).catch(() => undefined);
       }
     };
-  }, [profileId, media.kind, media.id, activeRouteOverride, clock]);
+    // `reopenNonce`: Try again on a failed stream reopens it.
+  }, [profileId, media.kind, media.id, activeRouteOverride, clock, reopenNonce]);
 
   const requestPlaybackFallback = useCallback(
     (reason: string): boolean => {
@@ -1235,6 +1237,15 @@ export function PlayerModal({
   }, [cinema, companionOpen, nativeEmbedded]);
 
   // -- Imperative actions -------------------------------------------------
+  /// Try again after a failure: reopen the same title from the start of its
+  /// resolution (both engines' open effects depend on the nonce).
+  const retryPlayback = useCallback(() => {
+    recoveringRef.current = false;
+    setRecoveryNote(null);
+    setError(null);
+    setReopenNonce((n) => n + 1);
+  }, []);
+
   const togglePlay = useCallback(() => {
     if (USE_MPV_ENGINE) {
       if (nativeToken)
@@ -2263,25 +2274,15 @@ export function PlayerModal({
             <button
               data-controls
               onClick={togglePlay}
-              className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 flex h-20 w-20 items-center justify-center rounded-full bg-white/15 backdrop-blur-md text-white transition-all hover:bg-white/25 hover:scale-105 active:scale-95"
+              className="player-center-play"
               aria-label="Play"
             >
-              <Play className="h-9 w-9 fill-current ml-1" />
+              <Play className="ml-1 h-9 w-9 fill-current" />
             </button>
           )}
 
-          {/* Error overlay */}
-          {error && (
-            <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-black/85 text-white">
-              <p className="text-sm text-white/80">{error}</p>
-              <button
-                onClick={onClose}
-                className="rounded-lg bg-white/10 px-4 py-1.5 text-xs font-medium transition-colors hover:bg-white/20"
-              >
-                Close
-              </button>
-            </div>
-          )}
+          {/* A stream that failed: what happened, why, and what to do. */}
+          {error && <PlaybackErrorView message={error} onRetry={retryPlayback} onClose={onClose} />}
 
           {/* Top chrome: gradient + title + close (also the window drag handle) */}
           <div
@@ -2295,17 +2296,11 @@ export function PlayerModal({
             )}
           >
             <div className="min-w-0 flex-1">
-              <p className="mb-2 text-xs tracking-[0.16em] text-primary">
-                NOVA · {isLive ? "LIVE TV" : media.kind === "episode" ? "SERIES" : "PLAYER"}
+              <p className="player-eyebrow">
+                {isLive ? "Live TV" : media.kind === "episode" ? "Series" : "Movie"}
               </p>
-              <p className="truncate font-display text-xl font-medium text-white drop-shadow-md">
-                {media.title}
-              </p>
-              {media.subtitle && (
-                <p className="truncate text-xs text-white/65 mt-0.5 drop-shadow-md">
-                  {media.subtitle}
-                </p>
-              )}
+              <p className="player-title">{media.title}</p>
+              {media.subtitle && <p className="player-subtitle">{media.subtitle}</p>}
               {isLive && (
                 <GuideSummary
                   guide={guide}
@@ -2329,16 +2324,12 @@ export function PlayerModal({
               aria-label="Nova companion"
               aria-expanded={companionOpen}
               onClick={() => setCompanionTab(companionOpen ? null : "now")}
-              className="flex shrink-0 items-center gap-2 rounded-full border border-primary/30 bg-background/80 px-3 py-2 text-sm text-primary transition-colors hover:bg-primary/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="player-companion"
             >
               <Sparkles className="h-4 w-4" strokeWidth={1.5} /> Nova
             </button>
-            <button
-              onClick={onClose}
-              className="shrink-0 rounded-full bg-white/10 p-2 text-white/85 backdrop-blur-sm transition-all hover:bg-white/20 hover:text-white hover:scale-105"
-              aria-label="Close player"
-            >
-              <X className="h-4 w-4" />
+            <button onClick={onClose} className="player-round is-framed" aria-label="Close player">
+              <X className="h-5 w-5" />
             </button>
           </div>
 
@@ -2374,11 +2365,12 @@ export function PlayerModal({
               </div>
             )}
 
-            <div className="mt-2 flex flex-wrap items-center gap-2 text-white">
+            <div className="mt-3 flex flex-wrap items-center gap-2 text-white">
               <IconButton
                 onClick={togglePlay}
                 label={playing ? "Pause" : "Play"}
                 shortcut={SHORTCUT_HINT.playPause}
+                primary
               >
                 {playing ? (
                   <Pause className="h-5 w-5 fill-current" />

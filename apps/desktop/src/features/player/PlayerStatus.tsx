@@ -1,7 +1,11 @@
-//! What shows over the video while it opens: the backdrop behind the native
-//! surface and the startup/buffering banner.
+//! What shows over the video while it opens or after it fails: the backdrop
+//! behind the native surface, the startup/buffering ring and the error state.
+
+import { RotateCw } from "lucide-react";
 
 import { Artwork } from "@/components/Artwork";
+import "@/features/orbit/orbit.css";
+import { describePlaybackError } from "./playbackError";
 import { cn } from "@/lib/utils";
 
 export function NativePlaybackBackdrop({
@@ -63,7 +67,7 @@ export function LoadingBanner({
   title: string;
   detail: string;
 }) {
-  const radius = 28;
+  const radius = 44;
   const circumference = 2 * Math.PI * radius;
   const clamped = Math.max(0, Math.min(100, percent));
   const strokeOffset = circumference - (clamped / 100) * circumference;
@@ -73,42 +77,71 @@ export function LoadingBanner({
       <div
         role="status"
         aria-label={`${title}: ${Math.round(clamped)}%. ${detail}`}
-        className={cn(
-          "nova-glass flex min-h-24 w-full max-w-sm items-center gap-4 rounded-xl",
-          "px-5 py-4 text-foreground"
-        )}
+        className="player-loading"
       >
-        <div className="relative flex h-20 w-20 shrink-0 items-center justify-center">
-          <svg className="h-20 w-20 -rotate-90" viewBox="0 0 72 72" aria-hidden="true">
+        <div className="player-loading-ring">
+          <svg viewBox="0 0 96 96" aria-hidden="true">
             <circle
-              cx="36"
-              cy="36"
+              cx="48"
+              cy="48"
               r={radius}
               fill="none"
-              stroke="rgba(255,255,255,0.16)"
-              strokeWidth="5"
+              stroke="rgba(245,243,240,0.12)"
+              strokeWidth="1.5"
             />
             <circle
-              cx="36"
-              cy="36"
+              cx="48"
+              cy="48"
               r={radius}
               fill="none"
-              stroke="var(--color-primary)"
+              stroke="var(--nova-starlight)"
               strokeLinecap="round"
-              strokeWidth="5"
+              strokeWidth="2"
               strokeDasharray={circumference}
               strokeDashoffset={strokeOffset}
               className="transition-[stroke-dashoffset] duration-300 ease-out"
             />
+            {/* A small light travelling the orbit: something is happening even
+                while the percentage holds. */}
+            <g className="is-orbit">
+              <circle cx="92" cy="48" r="2.6" fill="#ffe9d4" />
+            </g>
           </svg>
-          <span className="absolute text-sm font-semibold tabular-nums">
-            {Math.round(clamped)}%
-          </span>
+          <strong>{Math.round(clamped)}%</strong>
         </div>
-        <div className="min-w-0">
-          <p className="truncate text-sm font-medium">{title}</p>
-          <p className="mt-1 text-xs leading-5 text-text-secondary">{detail}</p>
-        </div>
+        <p className="player-loading-title">{title}</p>
+        <p className="player-loading-detail">{detail}</p>
+      </div>
+    </div>
+  );
+}
+
+/// A stream that failed to open or stopped: what happened in plain words, the
+/// engine's own message as detail, Try again (primary) and Close.
+export function PlaybackErrorView({
+  message,
+  onRetry,
+  onClose,
+}: {
+  message: string;
+  onRetry: () => void;
+  onClose: () => void;
+}) {
+  const copy = describePlaybackError(message);
+  return (
+    <div className="player-error" role="alert">
+      <p className="player-eyebrow">Playback stopped</p>
+      <h2>{copy.title}</h2>
+      <p>{copy.reason}</p>
+      {copy.detail && <p className="player-error-detail">{copy.detail}</p>}
+      <div className="mt-4 flex flex-wrap justify-center gap-3">
+        <button type="button" className="orbit-button is-primary" onClick={onRetry} autoFocus>
+          <RotateCw size={18} strokeWidth={1.6} aria-hidden />
+          Try again
+        </button>
+        <button type="button" className="orbit-button" onClick={onClose}>
+          Close
+        </button>
       </div>
     </div>
   );

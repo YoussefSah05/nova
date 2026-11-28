@@ -309,7 +309,15 @@ function LiveDetail({ entry, context, onGuide, eyebrowPrefix }: EntryDetailProps
         </>
       )}
       {now ? <span className="is-live">LIVE</span> : null}
-      <span>{entry.title}</span>
+      <span>
+        {channel?.category ?? "Live TV"}
+        {programs !== undefined && !now && (
+          <>
+            {" "}
+            <span aria-hidden>·</span> {programs.length === 0 ? "Schedule unavailable" : "Off air"}
+          </>
+        )}
+      </span>
     </>
   );
 

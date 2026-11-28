@@ -620,7 +620,7 @@ describe("AppShell", () => {
     setupInvoke(() => [], [], []);
     renderShell();
     expect(
-      await screen.findByRole("heading", { name: "Your library starts with a playlist" })
+      await screen.findByRole("heading", { name: "Starts with a playlist" })
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Add a playlist" })).toBeInTheDocument();
   });

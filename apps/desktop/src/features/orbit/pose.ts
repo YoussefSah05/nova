@@ -126,11 +126,23 @@ export function commitIndex(p: number, current: number, count: number): number {
 }
 
 /// Indices rendered around a position (`[first, last]`, inclusive).
-export function orbitWindow(active: number, count: number): [number, number] {
-  return [
-    Math.max(0, active - WINDOW_BEHIND),
-    Math.min(count - 1, active + WINDOW_AHEAD + PRELOAD_AHEAD),
-  ];
+export interface OrbitWindow {
+  /// First and last index drawn (two behind, four ahead of the focus).
+  first: number;
+  last: number;
+  /// Indices whose artwork is fetched ahead of the camera (may be empty).
+  preload: number[];
+}
+
+export function orbitWindow(active: number, count: number): OrbitWindow {
+  if (count <= 0) return { first: 0, last: -1, preload: [] };
+  const focus = Math.min(Math.max(0, active), count - 1);
+  const last = Math.min(count - 1, focus + WINDOW_AHEAD);
+  const preload: number[] = [];
+  for (let index = last + 1; index <= Math.min(count - 1, last + PRELOAD_AHEAD); index++) {
+    preload.push(index);
+  }
+  return { first: Math.max(0, focus - WINDOW_BEHIND), last, preload };
 }
 
 /// Frame-rate independent damping toward a target.

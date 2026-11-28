@@ -31,6 +31,7 @@ import { ChevronLeft, ChevronRight, LayoutGrid } from "lucide-react";
 
 import { usePlaying } from "@/app/playback";
 import { Artwork } from "@/components/Artwork";
+import { placeholderUrl } from "./placeholder";
 import { useAmbientColor } from "@/lib/ambient";
 import {
   hasWebGL2,
@@ -568,7 +569,11 @@ function AmbientBackdrop({ color }: { color: string | null }) {
 function StaticFocus({ entry }: { entry: OrbitEntry }) {
   return (
     <div className={cn("orbit-static", entry.shape === "landscape" && "is-landscape")} aria-hidden>
-      <Artwork src={entry.artUrl ?? entry.logoUrl} alt="" />
+      <Artwork
+        src={entry.artUrl ?? entry.logoUrl}
+        alt=""
+        fallback={<img src={placeholderUrl(entry)} alt="" />}
+      />
     </div>
   );
 }

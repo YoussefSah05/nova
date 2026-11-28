@@ -105,7 +105,7 @@ export function SeriesSection() {
       count={
         total === undefined
           ? null
-          : `${total.toLocaleString()} shows${airing.length ? ` · ${airing.length} new this week` : ""}`
+          : `${total.toLocaleString()} ${total === 1 ? "show" : "shows"}${airing.length ? ` · ${airing.length} new this week` : ""}`
       }
       chips={[
         { value: ANY, label: "All" },

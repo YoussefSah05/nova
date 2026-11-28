@@ -20,16 +20,8 @@ import {
 import { tmdbSized } from "@/lib/artwork";
 import type { OrbitEntry } from "./entries";
 import type { OrbitMotion } from "./motion";
-import {
-  CAMERA_Z,
-  FOV,
-  MAX_PARALLAX,
-  PLANE,
-  PRELOAD_AHEAD,
-  damp,
-  orbitPose,
-  orbitWindow,
-} from "./pose";
+import { CAMERA_Z, FOV, MAX_PARALLAX, PLANE, damp, orbitPose, orbitWindow } from "./pose";
+import { placeholderTexture } from "./placeholder";
 import { acquirePosterTexture, preloadPosterTexture } from "./textures";
 
 const OBSIDIAN = new Color("#161922");
@@ -103,7 +95,9 @@ const GLOW_FRAGMENT = /* glsl */ `
   void main() {
     vec2 p = (vUv - 0.5) * 2.0;
     float falloff = 1.0 - smoothstep(0.15, 1.0, length(p * vec2(1.0, 0.85)));
-    gl_FragColor = vec4(tint * falloff * falloff * strength, 1.0);
+    // Intensity rides in alpha: additive blending (src·α + dst) lights the
+    // stage without making the canvas opaque over the DOM Aura behind it.
+    gl_FragColor = vec4(tint, falloff * falloff * strength);
     #include <colorspace_fragment>
   }
 `;
@@ -120,7 +114,7 @@ const ARC_FRAGMENT = /* glsl */ `
     float line = 1.0 - smoothstep(0.0, 0.012, abs(r - 0.96));
     // The plane lies flat: its -y half faces the camera.
     float front = smoothstep(-0.2, 1.0, -p.y);
-    gl_FragColor = vec4(tint * line * front * strength, 1.0);
+    gl_FragColor = vec4(tint, line * front * strength);
     #include <colorspace_fragment>
   }
 `;
@@ -204,14 +198,28 @@ const TitlePlane = memo(function TitlePlane({
 
   useEffect(() => () => material.dispose(), [material]);
 
+  const { title, kind, shape } = entry;
   useEffect(() => {
-    material.uniforms.map.value = null;
-    material.uniforms.hasMap.value = 0;
+    // Until (or unless) the artwork arrives, the plane shows the designed
+    // card for this title, never a blank slab.
+    const showPlaceholder = () => {
+      const { width, height } = PLANE[shape];
+      material.uniforms.map.value = placeholderTexture({ title, kind, shape });
+      material.uniforms.hasMap.value = 1;
+      material.uniforms.imageAspect.value = width / height;
+      material.uniforms.inset.value = 0;
+      invalidate();
+    };
+    showPlaceholder();
     if (!url) return;
     return acquirePosterTexture(url, (texture: Texture | null) => {
-      const image = texture?.image as { width?: number; height?: number } | undefined;
+      if (!texture) {
+        showPlaceholder();
+        return;
+      }
+      const image = texture.image as { width?: number; height?: number } | undefined;
       material.uniforms.map.value = texture;
-      material.uniforms.hasMap.value = texture ? 1 : 0;
+      material.uniforms.hasMap.value = 1;
       if (image?.width && image.height) {
         material.uniforms.imageAspect.value = image.width / image.height;
       }
@@ -219,7 +227,7 @@ const TitlePlane = memo(function TitlePlane({
       material.uniforms.inset.value = logo ? 0.22 : 0;
       invalidate();
     });
-  }, [url, logo, material, invalidate]);
+  }, [url, logo, material, invalidate, title, kind, shape]);
 
   useFrame((_, delta) => {
     const object = mesh.current;
@@ -331,7 +339,10 @@ function FocusLight({
     glow.current.scale.set(width * 2.1, height * 1.55, 1);
     glowMaterial.uniforms.strength.value = strength.current * 0.42;
     arc.current.position.set(pose.x, -height / 2 - 0.05, pose.z);
-    arc.current.scale.set(width * 2.3, width * 1.05, 1);
+    // The ring hugs the surface: a portrait poster's ring is wider than the
+    // poster, a wide broadcast surface's only slightly wider than itself.
+    const ring = entry.shape === "portrait" ? width * 2.3 : width * 1.35;
+    arc.current.scale.set(ring, ring * 0.46, 1);
     arcMaterial.uniforms.strength.value = strength.current * 0.75;
     if (Math.abs(strength.current - want) > EPSILON) invalidate();
   });
@@ -389,18 +400,19 @@ function CameraRig({ motion }: { motion: MutableRefObject<OrbitMotion> }) {
 function Scene({ entries, motion, active, tint, onSelect, onHover }: SceneProps) {
   const { invalidate } = useThree();
   useEffect(() => invalidate(), [active, entries, invalidate]);
-  const [first, last] = orbitWindow(active, entries.length);
-  const drawn = entries.slice(first, Math.min(entries.length, last - PRELOAD_AHEAD + 1));
+  const { first, last, preload } = orbitWindow(active, entries.length);
+  const drawn = entries.slice(first, last + 1);
+  const preloadKey = preload.join(",");
 
   // Artwork just beyond the drawn window is fetched ahead of the camera.
   useEffect(() => {
-    for (let index = last - PRELOAD_AHEAD + 1; index <= last; index++) {
+    for (const index of preloadKey ? preloadKey.split(",").map(Number) : []) {
       const entry = entries[index];
       if (!entry) continue;
       const { url } = planeUrl(entry);
       if (url) preloadPosterTexture(url);
     }
-  }, [entries, last]);
+  }, [entries, preloadKey]);
 
   return (
     <>

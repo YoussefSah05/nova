@@ -24,6 +24,15 @@ The first pass (an `OrbitCatalog` over 20-title chapters, a Live surface above t
 - **Warp**: title and series pages enter with a 560 ms forward depth ease (`--nova-warp`), plain fade under reduced motion.
 - **Backend**: `continue_dismissals` (profile migration 0047) and `dismiss_continue_watching`; dismissal hides a title from every Continue Watching read until it is watched again (one-second timestamp resolution). Tested in `crates/storage/tests/continue_watching.rs`.
 
+## Second pass — launch, player and fixes
+
+- **Launch and profile picker**: obsidian space, a profile-coloured aura and one SVG orbit with a travelling light (`LaunchBackdrop`, `launch.css`); profiles are lit worlds (globe, name, what to continue); Manage is a pill toggle. First launch and the unavailable state use the same composition.
+- **Empty library** (`NoPlaylist`): the same backdrop, one primary action, and the three worlds a playlist opens.
+- **Search palette**: obsidian slab with a starlight rim, light query line, tracked group labels and a starlight selection rail (`palette.css`).
+- **Player visual layer** (`player.css`): tracked kind eyebrow and light title; round 44 px controls with a starlight play primary; framed close; Nova companion pill; a starlight centre ring when paused; an orbital loading ring; and a failed-stream state that explains the failure in plain words (`playbackError.ts`, tested), keeps the engine's message as detail and offers Try again (reopens the title on both engines via `reopenNonce`) and Close. Player logic is unchanged.
+- **Orbit fixes**: additive glow and arc shaders carry intensity in alpha (they turned opaque over the DOM aura); designed placeholder cards (`placeholder.ts`) for titles without artwork in WebGL, CSS 3D and still renderers; `orbitWindow` no longer drops planes in catalogs under eight titles (tested); the floor ring is shape-aware; the Live eyebrow shows category and schedule state instead of repeating the channel name; singular/plural counts.
+- **Verified** with the snapshot harness against the fixture provider: launch, picker, empty library, all five sections, film page, palette, and the player's failed-stream state (the fixture stream fails to open). Playing video, buffering ring and paused ring were not seen with real media.
+
 ## Not done / not verified
 
 - Optional muted preview video on focus: not implemented (spec marks it optional; needs a cheap preview source per title).

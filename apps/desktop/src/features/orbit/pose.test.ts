@@ -65,9 +65,19 @@ describe("commitIndex", () => {
 });
 
 describe("orbitWindow", () => {
-  it("keeps two behind and four ahead plus two preloads", () => {
-    expect(orbitWindow(5, 20)).toEqual([3, 11]);
-    expect(orbitWindow(0, 3)).toEqual([0, 2]);
+  it("draws two behind and four ahead, and preloads the next two", () => {
+    expect(orbitWindow(5, 20)).toEqual({ first: 3, last: 9, preload: [10, 11] });
+  });
+
+  it("draws every title of a small catalog", () => {
+    expect(orbitWindow(0, 1)).toEqual({ first: 0, last: 0, preload: [] });
+    expect(orbitWindow(0, 2)).toEqual({ first: 0, last: 1, preload: [] });
+    expect(orbitWindow(0, 5)).toEqual({ first: 0, last: 4, preload: [] });
+    expect(orbitWindow(3, 7)).toEqual({ first: 1, last: 6, preload: [] });
+  });
+
+  it("is empty without titles", () => {
+    expect(orbitWindow(0, 0)).toEqual({ first: 0, last: -1, preload: [] });
   });
 });
 

@@ -7,6 +7,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
+import "./palette.css";
 import { invoke } from "@tauri-apps/api/core";
 import {
   Command,
@@ -138,7 +139,7 @@ export function CommandPalette(props: CommandPaletteProps) {
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Overlay className="nova-fade-in fixed inset-0 z-[80] bg-background/80 backdrop-blur-sm" />
+        <Dialog.Overlay className="nova-fade-in nova-palette-scrim fixed inset-0 z-[80]" />
         <Dialog.Content
           onOpenAutoFocus={() => {
             returnFocus.current =
@@ -148,7 +149,7 @@ export function CommandPalette(props: CommandPaletteProps) {
             event.preventDefault();
             if (!handoff.current && returnFocus.current?.isConnected) returnFocus.current.focus();
           }}
-          className="nova-glass nova-fade-in fixed left-1/2 top-[12vh] z-[80] w-[calc(100vw-32px)] max-w-xl -translate-x-1/2 overflow-hidden rounded-2xl outline-none"
+          className="nova-palette nova-fade-in fixed left-1/2 top-[12vh] z-[80] w-[calc(100vw-32px)] max-w-2xl -translate-x-1/2 overflow-hidden outline-none"
         >
           <Dialog.Title className="sr-only">Search Nova</Dialog.Title>
           <Dialog.Description className="sr-only">
@@ -162,18 +163,15 @@ export function CommandPalette(props: CommandPaletteProps) {
               if (e.key === "Escape") onOpenChange(false);
             }}
           >
-            <div className="flex items-center gap-2 border-b border-white/10 px-4">
+            <div className="nova-palette-field flex items-center gap-3 px-5">
               <SearchGlyph />
               <CommandInput
                 value={query}
                 onValueChange={setQuery}
                 placeholder="Search content or jump to…"
-                className="h-16 w-full bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground"
+                className="h-[68px] w-full bg-transparent text-[17px] font-light tracking-[0.01em] text-[var(--nova-text)] outline-none placeholder:text-[var(--nova-muted)]"
               />
-              <Dialog.Close
-                aria-label="Close command palette"
-                className="rounded-md border border-border px-2 py-1 text-xs text-text-secondary transition-colors hover:bg-white/10"
-              >
+              <Dialog.Close aria-label="Close command palette" className="nova-palette-esc">
                 Esc
               </Dialog.Close>
             </div>
@@ -377,10 +375,7 @@ function Thumb({ item }: { item: BrowseItem }) {
 
 function Group({ heading, children }: { heading: string; children: React.ReactNode }) {
   return (
-    <CommandGroup
-      heading={heading}
-      className="[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-wide [&_[cmdk-group-heading]]:text-muted-foreground"
-    >
+    <CommandGroup heading={heading} className="nova-palette-group">
       {children}
     </CommandGroup>
   );
@@ -396,11 +391,7 @@ function Row({
   children: React.ReactNode;
 }) {
   return (
-    <CommandItem
-      value={value}
-      onSelect={onSelect}
-      className="flex cursor-pointer select-none items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-foreground outline-none transition-colors data-[selected=true]:bg-white/10"
-    >
+    <CommandItem value={value} onSelect={onSelect} className="nova-palette-item">
       {children}
     </CommandItem>
   );
@@ -409,7 +400,7 @@ function Row({
 function SearchGlyph() {
   return (
     <svg
-      className="h-4 w-4 shrink-0 text-muted-foreground"
+      className="h-5 w-5 shrink-0 text-[var(--nova-starlight)]"
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"

@@ -25,6 +25,9 @@ and My Universe: one Orbit engine (WebGL scene, CSS 3D fallback, reduced-motion 
 header, Warp into title pages, in-stage episodes, live schedule truth, browse-position memory and
 Continue Watching removal (profile migration 0047, `dismiss_continue_watching`). Lint, typecheck
 and the full test suites pass. No provider, device or frame-time verification is claimed.
+Second pass: launch screen and profile picker, the empty-library page, the search palette and
+the player's visual layer (header, controls, loading, paused and failed states with Try again)
+follow the same language; titles without artwork get designed cards in every Orbit renderer.
 Details and open items:
 [`implementation/nova-spatial-rewrite-2026-11.md`](implementation/nova-spatial-rewrite-2026-11.md).
 

@@ -13,11 +13,14 @@ export function IconButton({
   label,
   active = false,
   shortcut,
+  primary = false,
 }: {
   children: ReactNode;
   onClick: () => void;
   label: string;
   active?: boolean;
+  /// The one starlight control of the bar (play/pause).
+  primary?: boolean;
   /// Key shown in the tooltip, e.g. "K" gives "Play (K)".
   shortcut?: string;
 }) {
@@ -30,12 +33,7 @@ export function IconButton({
             aria-label={label}
             aria-keyshortcuts={shortcut}
             aria-pressed={active || undefined}
-            className={cn(
-              "nova-player-control flex h-10 w-10 items-center justify-center rounded-xl text-white/85",
-              "transition-[color,background-color,transform] hover:bg-white/15 hover:text-white active:scale-95 motion-reduce:transform-none",
-              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              active && "bg-white/15 text-white"
-            )}
+            className={cn("nova-player-control player-round", primary && "is-primary")}
           >
             {children}
           </button>

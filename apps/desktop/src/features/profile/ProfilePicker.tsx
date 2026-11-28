@@ -1,10 +1,13 @@
+//! The NOVA launch: who's watching, in the Spatial language. Profiles are lit
+//! worlds on one orbital arc; the tagline lives here (onboarding), not on
+//! every screen. Loading, empty, unreadable, opening and manage states are
+//! all designed; the model status sits quietly at the foot.
+
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { LiquidMark } from "@/components/nova/LiquidMark";
-import { SplitTitle } from "@/components/nova/SplitTitle";
 import { PlusIcon, SlidersHorizontal, Check } from "lucide-react";
 import type { Profile, ProfileOverview } from "@/types";
-import { Button } from "@/components/ui/button";
+import { NovaLogo } from "@/components/NovaLogo";
 import { Reveal, Stagger, StaggerItem } from "@/lib/motion";
 import { ProfileCard } from "./ProfileCard";
 import { CreateProfileModal } from "./CreateProfileModal";
@@ -13,6 +16,8 @@ import { LaunchBackdrop } from "./LaunchBackdrop";
 import { ProfileRecoveryDialog } from "./ProfileRecoveryDialog";
 import { greeting } from "./launch";
 import { useConfirm } from "@/lib/confirm";
+import "@/features/orbit/orbit.css";
+import "./launch.css";
 
 interface ProfilePickerProps {
   onSelect: (profile: Profile) => void;
@@ -131,95 +136,88 @@ export function ProfilePicker({ onSelect }: ProfilePickerProps) {
   const empty = profiles !== null && profiles.length === 0;
 
   return (
-    <div className="relative isolate flex h-screen flex-col overflow-hidden">
+    <div className="launch">
       <LaunchBackdrop color={lit?.avatarColor} />
 
-      <header
-        data-tauri-drag-region="deep"
-        className="relative z-10 flex h-[72px] shrink-0 items-center gap-3 pl-[var(--traffic-inset)] pr-6"
-      >
+      <header data-tauri-drag-region="deep" className="launch-header">
+        <NovaLogo height={34} />
+        <span className="launch-tagline">Beyond watching.</span>
         <div className="flex-1" />
         {profiles && profiles.length > 0 && (
-          <Button
-            size="sm"
-            variant={managing ? "primary" : "glass"}
+          <button
+            type="button"
+            className={managing ? "orbit-button is-primary is-small" : "orbit-button is-small"}
             disabled={openingId !== null}
+            aria-pressed={managing}
             onClick={() => {
               setNotice(null);
               setManaging((m) => !m);
             }}
           >
             {managing ? (
-              <Check className="h-4 w-4" strokeWidth={1.5} />
+              <Check className="h-4 w-4" strokeWidth={1.6} aria-hidden />
             ) : (
-              <SlidersHorizontal className="h-4 w-4" strokeWidth={1.5} />
+              <SlidersHorizontal className="h-4 w-4" strokeWidth={1.6} aria-hidden />
             )}
             {managing ? "Done" : "Manage profiles"}
-          </Button>
+          </button>
         )}
       </header>
 
-      <main className="flex min-h-0 flex-1 flex-col items-center justify-center gap-12 overflow-y-auto px-[var(--page-gutter)] pb-8">
+      <main className="launch-main">
         {empty ? (
-          <Reveal className="flex max-w-xl flex-col items-center gap-5 text-center">
-            <LiquidMark size={112} once={4} label="Nova" className="mb-2" />
-            <SplitTitle
-              text="Welcome to Nova"
-              className="nova-hero-title text-[length:var(--text-display)]"
-            />
-            <p className="max-w-md text-[15px] leading-relaxed text-text-secondary">
+          <Reveal className="launch-intro">
+            <p className="launch-eyebrow">{loadFailed ? "Profiles unavailable" : "First launch"}</p>
+            <h1 className="launch-title">Welcome to Nova</h1>
+            <p className="launch-lede">
               {loadFailed
                 ? "Your profiles couldn’t be read. You can still create a new one."
                 : "Create a profile to bring your playlists, progress and on-device intelligence together."}
             </p>
             {loadFailed ? (
-              <div className="mt-2 flex gap-3">
-                <Button size="lg" onClick={retryLoad}>
+              <div className="mt-4 flex flex-wrap justify-center gap-3">
+                <button type="button" className="orbit-button is-primary" onClick={retryLoad}>
                   Try again
-                </Button>
-                <Button variant="secondary" onClick={() => setShowCreate(true)}>
-                  <PlusIcon className="h-4 w-4" strokeWidth={1.5} />
+                </button>
+                <button type="button" className="orbit-button" onClick={() => setShowCreate(true)}>
+                  <PlusIcon className="h-4 w-4" strokeWidth={1.6} aria-hidden />
                   Create a new profile
-                </Button>
+                </button>
               </div>
             ) : (
-              <Button size="lg" className="mt-2" onClick={() => setShowCreate(true)}>
-                <PlusIcon className="h-4 w-4" strokeWidth={1.5} />
+              <button
+                type="button"
+                className="orbit-button is-primary mt-4"
+                onClick={() => setShowCreate(true)}
+              >
+                <PlusIcon className="h-4 w-4" strokeWidth={1.6} aria-hidden />
                 Create your profile
-              </Button>
+              </button>
             )}
           </Reveal>
         ) : (
           <>
-            <Reveal className="flex flex-col items-center gap-4 text-center">
-              <LiquidMark size={96} once={4} label="Nova" />
-              <SplitTitle
-                text={managing ? "Manage profiles" : "Who’s watching?"}
-                className="nova-hero-title text-[length:var(--text-display)]"
-              />
-              <p className="text-[15px] text-text-secondary">
-                {managing
-                  ? "Choose a profile to edit or remove."
-                  : `${greeting()}. Pick up where you left off.`}
+            <Reveal className="launch-intro">
+              <p className="launch-eyebrow">{managing ? "Profiles" : greeting()}</p>
+              <h1 className="launch-title">{managing ? "Manage profiles" : "Who’s watching?"}</h1>
+              <p className="launch-lede">
+                {managing ? "Choose a profile to edit or remove." : "Pick up where you left off."}
               </p>
               {notice && (
-                <p role="alert" className="text-sm text-rose-300">
+                <p role="alert" className="text-sm text-[#ff8a94]">
                   {notice}
                 </p>
               )}
             </Reveal>
 
             {profiles === null ? (
-              <div className="flex gap-10" aria-label="Loading profiles" role="status">
-                {[0, 1].map((i) => (
-                  <div
-                    key={i}
-                    className="nova-shimmer h-[168px] w-[168px] rounded-[32px] bg-white/[0.06]"
-                  />
+              <div className="flex gap-11" aria-label="Loading profiles" role="status">
+                {[0, 1, 2].map((i) => (
+                  <div key={i} className="launch-skeleton nova-shimmer" />
                 ))}
               </div>
             ) : (
-              <Stagger className="-mx-12 -mb-16 -mt-12 flex max-w-full gap-10 overflow-x-auto px-12 pb-16 pt-12">
+              <Stagger className="launch-worlds">
                 {profiles.map((p) => (
                   <StaggerItem key={p.id} className="shrink-0">
                     <ProfileCard
@@ -238,19 +236,19 @@ export function ProfilePicker({ onSelect }: ProfilePickerProps) {
                 ))}
                 {!managing && (
                   <StaggerItem className="shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => setShowCreate(true)}
-                      disabled={openingId !== null}
-                      className="group flex w-[184px] flex-col items-center gap-4 rounded-[28px] text-center focus-visible:outline-none disabled:opacity-40"
-                    >
-                      <span className="nova-glass-control relative flex h-[168px] w-[168px] items-center justify-center rounded-[32px] text-white/70 transition-[transform,color] duration-300 ease-[var(--ease-enter)] group-hover:-translate-y-1.5 group-hover:text-white group-focus-visible:-translate-y-1.5 group-focus-visible:ring-2 group-focus-visible:ring-white/90 group-focus-visible:ring-offset-4 group-focus-visible:ring-offset-[var(--color-ink-0)] motion-reduce:transform-none">
-                        <PlusIcon className="h-10 w-10" strokeWidth={1.25} aria-hidden />
-                      </span>
-                      <span className="text-[17px] font-semibold text-text-secondary transition-colors group-hover:text-foreground">
-                        Add profile
-                      </span>
-                    </button>
+                    <div className="launch-world launch-add">
+                      <button
+                        type="button"
+                        onClick={() => setShowCreate(true)}
+                        disabled={openingId !== null}
+                        className="launch-world-button disabled:opacity-40"
+                      >
+                        <span className="launch-globe" aria-hidden>
+                          <PlusIcon className="h-10 w-10" strokeWidth={1.2} />
+                        </span>
+                        <span className="launch-name text-[var(--nova-muted)]">Add profile</span>
+                      </button>
+                    </div>
                   </StaggerItem>
                 )}
               </Stagger>
@@ -259,7 +257,7 @@ export function ProfilePicker({ onSelect }: ProfilePickerProps) {
         )}
       </main>
 
-      <footer className="relative flex shrink-0 justify-center px-[var(--page-gutter)] pb-10">
+      <footer className="launch-footer">
         <IntelligenceStatus />
       </footer>
 
