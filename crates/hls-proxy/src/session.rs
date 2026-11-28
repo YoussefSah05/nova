@@ -98,11 +98,17 @@ pub(crate) struct Session {
 #[derive(Clone, Default)]
 pub struct SessionRegistry {
     sessions: Arc<Mutex<HashMap<String, Arc<Mutex<Session>>>>>,
+    dubs: crate::dub_audio::DubRegistry,
 }
 
 impl SessionRegistry {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// The dub tracks played on the Mac as they are made.
+    pub fn dubs(&self) -> &crate::dub_audio::DubRegistry {
+        &self.dubs
     }
 
     /// Probe `upstream_url`, optionally start a remuxer, and remember the

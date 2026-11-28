@@ -72,6 +72,7 @@ import { useSeekPreview } from "./useSeekPreview";
 import { ThumbnailSeekBar } from "./ThumbnailSeekBar";
 import { ChannelSwitchError, PlayerNotice } from "./PlayerNotice";
 import { usePlayerNotice } from "./usePlayerNotice";
+import { useDub } from "./useDub";
 import { PlayerShortcutsSheet } from "./PlayerShortcutsSheet";
 import "./player.css";
 import { PlayerGuide } from "./PlayerGuide";
@@ -86,6 +87,7 @@ import {
 } from "./playerGestures";
 import { SKIP_SECONDS, usePlayerKeyboard } from "./usePlayerKeyboard";
 import {
+  dubNote,
   errorMessage,
   formatHlsError,
   loadingCap,
@@ -321,6 +323,18 @@ export function PlayerModal({
   const [subDelay, setSubDelay] = useState(0);
   const [audioDelay, setAudioDelay] = useState(0);
   const audioTracks = tracks.filter((t) => t.kind === "audio");
+  // The title's own audio tracks: not an added one (the AI dub).
+  const fileAudioTracks = useMemo(
+    () => tracks.filter((t) => t.kind === "audio" && !t.external),
+    [tracks]
+  );
+  // The own track last selected: what captions and the dub are made from, also
+  // while the dub plays.
+  const [lastFileAudioId, setLastFileAudioId] = useState<number | null>(null);
+  const audioIsFile = fileAudioTracks.some((t) => t.id === audioTrackId);
+  useEffect(() => {
+    if (audioIsFile) setLastFileAudioId(audioTrackId);
+  }, [audioIsFile, audioTrackId]);
   const videoTracks = tracks.filter((t) => t.kind === "video");
   const playingRef = useRef(false);
   // Mirror the caption selection into a ref so the watch-progress interval
@@ -368,17 +382,32 @@ export function PlayerModal({
   // The selected audio track as a 0-based index among audio tracks (ffmpeg
   // `0:a:<index>`) + its language, so captions transcribe the track the viewer
   // is hearing and re-target when they switch it.
+  const fileAudioId = audioIsFile ? audioTrackId : lastFileAudioId;
   const selectedAudioTrack = useMemo(() => {
-    const idx = audioTracks.findIndex((t) => t.id === audioTrackId);
+    const idx = fileAudioTracks.findIndex((t) => t.id === fileAudioId);
     const i = idx >= 0 ? idx : 0;
-    return { index: i, lang: audioTracks[i]?.lang ?? null };
-  }, [audioTracks, audioTrackId]);
+    return { index: i, lang: fileAudioTracks[i]?.lang ?? null };
+  }, [fileAudioTracks, fileAudioId]);
 
   // The source-caption session is active whenever captions are on (the hook
   // ignores live).
   // While a TV plays the title, captions follow the TV, not the paused
   // local player (set once `airplay` exists, below).
   const tvPositionRef = useRef<(() => number | null) | null>(null);
+  // The AI dub: films and episodes on the native player, from the title's own track.
+  const dub = useDub(
+    USE_MPV_ENGINE && !isLive && !!nativeToken && audioStartup.settled && audioStartup.hasAudio,
+    {
+      token: nativeToken,
+      profileId,
+      mediaKind: media.kind,
+      mediaId: media.id,
+      audioTrackIndex: selectedAudioTrack.index,
+      trackLang: selectedAudioTrack.lang,
+    },
+    useCallback(() => clock.get().durationSec, [clock])
+  );
+
   const sourceCaptions = useSourceCaptions(
     profileId,
     { kind: media.kind, id: media.id },
@@ -1506,6 +1535,11 @@ export function PlayerModal({
     },
     [captionMode, showNotice]
   );
+  // A dub that stops says why; the track then plays the original audio.
+  const dubFailure = dub.status?.phase === "failed" ? (dub.status.error ?? "unknown error") : null;
+  useEffect(() => {
+    if (dubFailure) showNotice(`The dub stopped: ${dubFailure}. The original audio plays`);
+  }, [dubFailure, showNotice]);
   const selectAudioTrackWithNotice = useCallback(
     (id: number) => {
       selectAudioTrack(id);
@@ -1879,23 +1913,45 @@ export function PlayerModal({
       ),
     },
   ];
-  if (audioTracks.length >= 2) {
+  // Dub languages not yet added to the player (an added dub is one of its
+  // tracks, under the same name).
+  const dubOffers = dub.languages.filter(
+    (l) => !audioTracks.some((t) => t.external && t.title === l.name)
+  );
+  if (audioTracks.length >= 2 || dubOffers.length > 0) {
     const current = audioTracks.find((t) => t.id === audioTrackId);
+    const dubbing = current?.external ? dubNote(dub.status) : null;
     audioRows.push({
       id: "audio",
       label: "Audio",
-      value: current ? trackLabel(current) : undefined,
+      value: current ? trackLabel(current) + (dubbing ? ` · ${dubbing}` : "") : undefined,
       page: ({ back }) => (
         <PanelOptions
           label="Audio track"
-          options={audioTracks.map((t) => ({
-            key: String(t.id),
-            label: trackLabel(t),
-            checked: audioTrackId === t.id,
-          }))}
+          options={[
+            ...audioTracks.map((t) => ({
+              key: String(t.id),
+              label: trackLabel(t),
+              checked: audioTrackId === t.id,
+            })),
+            ...dubOffers.map((l) => ({
+              key: `dub:${l.code}`,
+              label: l.name,
+              checked: false,
+            })),
+          ]}
           onSelect={(key) => {
-            selectAudioTrackWithNotice(Number(key));
             back();
+            if (key.startsWith("dub:")) {
+              dub
+                .start(key.slice(4))
+                .then((name) =>
+                  showNotice(`Audio: ${name}. The original plays until the dub is ready`)
+                )
+                .catch((e: unknown) => showNotice(`The dub could not start: ${errorMessage(e)}`));
+              return;
+            }
+            selectAudioTrackWithNotice(Number(key));
           }}
         />
       ),

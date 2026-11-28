@@ -91,6 +91,7 @@ pub async fn mpv_open_stream(
 pub async fn mpv_close(token: String, state: State<'_, AppState>) -> Result<(), ApiError> {
     // Final progress write while the position is still known.
     state.playback.finish(Some(&token)).await;
+    state.dub_sessions.stop(&state.hls_sessions).await;
     let closed = state.mpv_engine.close(&token);
     // A stale token belongs to a replaced session: the live session keeps its
     // playback guard. Any other outcome ends native playback for resource

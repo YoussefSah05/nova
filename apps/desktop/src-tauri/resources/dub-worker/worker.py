@@ -88,24 +88,32 @@ GB = 1 << 30
 
 
 class Worker:
-    """Holds at most one loaded model, keyed by (kind, name)."""
+    """Holds one loaded model per kind (separator, diarizer, speaker embedder, voice,
+    LLM), so a dub made window by window does not reload them for every window. A
+    different model of a kind replaces the one loaded."""
 
     def __init__(self) -> None:
-        self.key: tuple[str, str] | None = None
-        self.model: Any = None
+        self.models: dict[str, tuple[str, Any]] = {}
 
     def use(self, kind: str, name: str, load: Callable[[], Any]) -> Any:
-        if self.key != (kind, name):
-            self.unload()
-            self.model = load()
-            self.key = (kind, name)
-        return self.model
+        held = self.models.get(kind)
+        if held is not None and held[0] == name:
+            return held[1]
+        if held is not None:
+            del self.models[kind]
+            self.release()
+        model = load()
+        self.models[kind] = (name, model)
+        return model
 
     def unload(self) -> None:
-        if self.model is None:
+        if not self.models:
             return
-        self.model = None
-        self.key = None
+        self.models.clear()
+        self.release()
+
+    @staticmethod
+    def release() -> None:
         gc.collect()
         try:
             import mlx.core as mx
@@ -120,6 +128,12 @@ class Worker:
                 torch.mps.empty_cache()
         except ImportError:
             pass
+
+
+# Overlapping prediction windows per sample for Mel-RoFormer (the library's
+# default is 8). Measured on a 66 s window of Tears of Steel: 2 is 3.8x faster
+# than 8, and its dialogue differs from 8's by 34.6 dB SDR (inaudible).
+SEPARATION_OVERLAP = 2
 
 
 def separate(worker: Worker, req: dict) -> dict:
@@ -140,12 +154,23 @@ def separate(worker: Worker, req: dict) -> dict:
             output_dir=str(out_dir),
             output_format="WAV",
             output_single_stem="Vocals",
+            mdxc_params={
+                "segment_size": 256,
+                "override_model_segment_size": False,
+                "batch_size": None,
+                "overlap": SEPARATION_OVERLAP,
+                "pitch_shift": 0,
+            },
         )
         sep.load_model(model_filename=model)
         return sep
 
-    # The separator writes into the folder it was loaded with.
-    sep = worker.use("separator", f"{model}|{out_dir}", load)
+    sep = worker.use("separator", model, load)
+    # It writes into its output folder; point it at this request's (as the library
+    # does itself for its temporary folders).
+    sep.output_dir = str(out_dir)
+    if getattr(sep, "model_instance", None) is not None:
+        sep.model_instance.output_dir = str(out_dir)
     produced = sep.separate(req["input"], {"Vocals": "dialogue"})
     dialogue_path = out_dir / Path(produced[0]).name
 

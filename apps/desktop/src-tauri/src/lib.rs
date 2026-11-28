@@ -11,6 +11,7 @@ pub mod commands;
 pub mod desktop_jobs;
 #[cfg(target_os = "macos")]
 pub mod display_refresh;
+pub mod dub_session;
 pub mod ipc;
 pub mod lifecycle;
 pub mod live_captions;
@@ -268,6 +269,10 @@ pub fn run() {
             commands::playback::mpv_set_volume,
             commands::playback::mpv_set_mute,
             commands::playback::mpv_set_audio_track,
+            commands::dub::dub_languages,
+            commands::dub::start_dub,
+            commands::dub::stop_dub,
+            commands::dub::dub_status,
             commands::playback::mpv_set_subtitle_track,
             commands::playback::mpv_set_audio_delay,
             commands::playback::mpv_set_sub_delay,

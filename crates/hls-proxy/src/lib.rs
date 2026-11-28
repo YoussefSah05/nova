@@ -24,6 +24,7 @@
 
 mod captions;
 mod cast;
+mod dub_audio;
 mod manifest;
 mod resources;
 mod routes;
@@ -42,6 +43,9 @@ pub use captions::{
     LiveStarts,
 };
 pub use cast::{CastError, CastLink};
+pub use dub_audio::{
+    playlist_path as dub_playlist_path, DubAudio, DubAudioSource, DubRegistry, DubSegmentFuture,
+};
 pub use manifest::{inject_subtitles, rewrite_manifest, SubtitleTrack};
 pub use nova_media::PlaybackRoute;
 pub use session::{PlaybackKind, SessionError, SessionInfo, SessionRegistry};
@@ -227,6 +231,8 @@ async fn start_with(allow_loopback_upstream: bool) -> Result<ProxyHandle, ProxyE
         // Axum forbids two `{}` captures in one segment, so the split lives
         // inside the handler.
         .route("/captions/{token}/{spec}", get(routes::captions_stub))
+        .route("/dub/{token}/audio.m3u8", get(routes::dub_playlist))
+        .route("/dub/{token}/{segment}", get(routes::dub_segment))
         .with_state(state);
 
     let (tx, rx) = oneshot::channel::<()>();

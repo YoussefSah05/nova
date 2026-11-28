@@ -82,6 +82,8 @@ pub struct MpvTrack {
     pub forced: bool,
     /// Codec name, e.g. "subrip" or "hdmv_pgs_subtitle".
     pub codec: Option<String>,
+    /// Added from another file or URL (`audio-add`), not part of the title's own.
+    pub external: bool,
 }
 
 /// One chapter mark from the file's `chapter-list`.
@@ -370,6 +372,25 @@ impl MpvEngine {
     pub fn set_audio_track(self: &Arc<Self>, token: &str, id: &str) -> Result<(), MpvError> {
         let mut guard = self.inner.lock().map_err(|_| MpvError::Poisoned)?;
         active_session(&mut guard, token)?.set_property("aid", id)
+    }
+
+    /// Add an audio track from `url` (an HLS playlist or a file) and switch to
+    /// it. It joins the track list as an external track titled `title`.
+    pub fn add_audio_track(
+        self: &Arc<Self>,
+        token: &str,
+        url: &str,
+        title: &str,
+        lang: &str,
+    ) -> Result<(), MpvError> {
+        let mut guard = self.inner.lock().map_err(|_| MpvError::Poisoned)?;
+        active_session(&mut guard, token)?.command(&["audio-add", url, "select", title, lang])
+    }
+
+    /// Remove an external audio track added with [`Self::add_audio_track`].
+    pub fn remove_audio_track(self: &Arc<Self>, token: &str, id: &str) -> Result<(), MpvError> {
+        let mut guard = self.inner.lock().map_err(|_| MpvError::Poisoned)?;
+        active_session(&mut guard, token)?.command(&["audio-remove", id])
     }
 
     pub fn set_subtitle_track(self: &Arc<Self>, token: &str, id: &str) -> Result<(), MpvError> {
@@ -719,6 +740,7 @@ impl MpvSession {
                 default: flag("default"),
                 forced: flag("forced"),
                 codec: self.property_string(&format!("track-list/{i}/codec")),
+                external: flag("external"),
             });
         }
         tracks

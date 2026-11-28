@@ -19,6 +19,7 @@ use nova_core::intelligence::{TranslateBatch, Translator};
 use nova_dub::pipeline::{self, Route, Settings, SpeakerMethod};
 use nova_dub::plan::{self, SourceLine};
 use nova_dub::speakers::DEFAULT_THRESHOLD;
+use nova_dub::window;
 use nova_dub::worker::Worker;
 use nova_media::pcm::{self, DubTrack};
 use nova_storage::TranscriptRepository;
@@ -84,6 +85,13 @@ struct Args {
     /// Dub only the first N lines (quick checks); the rest keep the original.
     #[arg(long)]
     max_lines: Option<usize>,
+    /// Dub window by window, as the player does (about this many seconds each),
+    /// instead of the whole title at once; reports how long each window took.
+    #[arg(long)]
+    window_sec: Option<f64>,
+    /// Length of the first window in windowed mode.
+    #[arg(long, default_value_t = 20.0)]
+    first_window_sec: f64,
 }
 
 #[tokio::main]
@@ -129,6 +137,19 @@ async fn main() -> Result<()> {
         speaker_threshold: args.speaker_threshold,
         line_delivery: !args.speaker_reference_only,
     };
+    if let Some(window_sec) = args.window_sec {
+        let result = windowed(
+            &args,
+            &mut worker,
+            &settings,
+            &source_lang,
+            &lines,
+            window_sec,
+        )
+        .await;
+        worker.shutdown(Duration::from_secs(30)).await;
+        return result;
+    }
     tracing::info!("separating, grouping speakers, cutting references");
     let prepared =
         pipeline::prepare(&mut worker, &args.media, &args.out, &lines, &settings).await?;
@@ -210,6 +231,127 @@ async fn main() -> Result<()> {
     .await?;
     tracing::info!(output = %movie.display(), "done");
     Ok(())
+}
+
+/// Dub window by window, as the player does, and write the joined tracks and a
+/// per-window account (`windows-{lang}.json`) of how long each window took.
+async fn windowed(
+    args: &Args,
+    worker: &mut Worker,
+    settings: &Settings,
+    source_lang: &str,
+    lines: &[plan::Line],
+    window_sec: f64,
+) -> Result<()> {
+    let media_end = media_seconds(&args.media)?;
+    let cuts = window::windows(lines, media_end, args.first_window_sec, window_sec);
+    tracing::info!(windows = cuts.len(), media_end, "windowed dub");
+    let title = window::Title {
+        media: args.media.as_os_str(),
+        track: 0,
+        media_end,
+        settings,
+    };
+    let mut tracks = Vec::new();
+    for lang in &args.targets {
+        let route = match lang.as_str() {
+            "fr" if args.french_voice.is_some() => voice(args.french_voice.as_deref())?,
+            "ar" if args.arabic_voice.is_some() => voice(args.arabic_voice.as_deref())?,
+            other => Route::vod(other).with_context(|| format!("no dub route for {other}"))?,
+        };
+        let texts: Vec<String> = lines.iter().map(|line| line.text.clone()).collect();
+        let translations = translate(&args.opus, source_lang, lang, texts).await?;
+        let mut bank = window::SpeakerBank::new(
+            args.speaker_threshold,
+            &args.out.join(format!("windows/{lang}/bank")),
+        );
+        let mut samples = Vec::new();
+        let mut reports = Vec::new();
+        let started = std::time::Instant::now();
+        for (k, cut) in cuts.iter().enumerate() {
+            let inside: Vec<usize> = (0..lines.len())
+                .filter(|&i| lines[i].start >= cut.from && lines[i].start < cut.to)
+                .collect();
+            let these: Vec<plan::Line> = inside.iter().map(|&i| lines[i].clone()).collect();
+            let texts: Vec<Option<String>> =
+                inside.iter().map(|&i| translations[i].clone()).collect();
+            let dir = args.out.join(format!("windows/{lang}/{k:03}"));
+            let done = window::dub_window(
+                worker,
+                &title,
+                *cut,
+                &these,
+                &texts,
+                lang,
+                &route,
+                !args.no_fit,
+                &mut bank,
+                &dir,
+            )
+            .await?;
+            tracing::info!(
+                %lang,
+                window = k,
+                from = cut.from,
+                to = cut.to,
+                lines = these.len(),
+                wall_sec = done.report.wall_sec,
+                since_start = started.elapsed().as_secs_f64(),
+                "window dubbed"
+            );
+            samples.extend_from_slice(&done.track.samples);
+            reports.push(json!({
+                "report": done.report,
+                "ready_after_sec": started.elapsed().as_secs_f64(),
+            }));
+        }
+        let track = pcm::Pcm {
+            samples,
+            rate: window::TRACK_RATE,
+            channels: 2,
+        };
+        let path = args.out.join(format!("dub-{lang}.wav"));
+        pcm::write_wav(&path, &track).await?;
+        tokio::fs::write(
+            args.out.join(format!("windows-{lang}.json")),
+            serde_json::to_vec_pretty(&json!({ "windows": reports, "bank": bank }))?,
+        )
+        .await?;
+        let (language, label) = track_label(lang);
+        tracks.push(DubTrack {
+            audio: path,
+            language: language.into(),
+            title: label.into(),
+        });
+    }
+    let stem = args
+        .media
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "title".into());
+    let movie = args.out.join(format!("{stem}.dub.mkv"));
+    pcm::mux_dub(&args.media, &tracks, &movie, Duration::from_secs(3600)).await?;
+    tracing::info!(output = %movie.display(), "done");
+    Ok(())
+}
+
+/// The media's duration, from ffprobe.
+fn media_seconds(media: &Path) -> Result<f64> {
+    let out = std::process::Command::new(nova_media::ffprobe_bin())
+        .args([
+            "-v",
+            "error",
+            "-show_entries",
+            "format=duration",
+            "-of",
+            "csv=p=0",
+        ])
+        .arg(media)
+        .output()?;
+    String::from_utf8_lossy(&out.stdout)
+        .trim()
+        .parse()
+        .context("media duration")
 }
 
 async fn read_transcript(db: &Path, transcript_id: i64) -> Result<(String, Vec<SourceLine>)> {

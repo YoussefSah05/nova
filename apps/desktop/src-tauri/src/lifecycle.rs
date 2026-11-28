@@ -138,6 +138,7 @@ pub async fn release_for_page(state: &AppState, app: Option<&AppHandle>, epoch: 
     if released {
         state.ai_jobs.stop();
         state.caption_sessions.stop().await;
+        state.dub_sessions.stop(&state.hls_sessions).await;
     }
     // Thumbnails only serve the old page's player; stopping is cheap.
     state.seek_thumbnails.stop().await;
@@ -162,6 +163,7 @@ pub async fn release_for_exit(state: &AppState) {
     state.hls_sessions.release_all().await;
     state.ai_jobs.stop();
     state.caption_sessions.stop().await;
+    state.dub_sessions.stop(&state.hls_sessions).await;
     state.seek_thumbnails.stop().await;
 }
 

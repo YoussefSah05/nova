@@ -3269,6 +3269,7 @@ dependencies = [
  "nova-artwork",
  "nova-cast",
  "nova-core",
+ "nova-dub",
  "nova-engine",
  "nova-enrich",
  "nova-epg",

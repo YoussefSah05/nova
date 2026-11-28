@@ -71,24 +71,43 @@ Source: [`evaluations/dub-emotion-lipsync-2026-11.md`](../evaluations/dub-emotio
    inside them (gaps of 0.15 s or more), because the line plan already splits at the actor's
    pauses. Voicing those few in phrases is not worth the work; the earlier "40% of lines"
    figure was a loose measure, since corrected.
-4. **Windowed pipeline** (`crates/dub`):
-   - the dub is made window by window, from the resume point onward;
-   - speakers are matched across windows by embedding;
-   - the windowed result must match the whole-film run (sync, scores).
-5. **Dub session in the app:**
-   - a session from the playhead, a sibling of the caption session, rendering windows ahead
-     of playback and caching them per title, language and route;
-   - it uses the same cold start as captions: prepare on the title page, adopt on Play;
-   - peak memory is measured with the app and playback running.
-6. **Delivery to the player:**
-   - the HLS proxy serves the dub as a seekable audio-only HLS rendition covering the whole
-     title, in fixed AAC segments;
-   - mpv adds it as an audio track (`audio-add`), and the player selects it;
-   - a segment the dub has rendered is served from the cache, and a segment not yet
-     rendered is served from the original audio, so playback never waits on the dub.
-7. **UI:**
-   - the audio picker lists "Français (AI dub)" with the progress of the preparation;
-   - errors fall back to the original audio plus translated captions.
+4. **Windowed pipeline** (`crates/dub`, built):
+   - `window::windows` / `next_window` cut the title in pauses (no line's speech or room
+     within 0.4 s of a cut), from a short first window (20 s) then about 60 s each; a window
+     waits until the transcript reaches a pause past it;
+   - `window::dub_window` cuts the window with 3 s of context either side, runs `prepare`
+     and `dub` on it and crops the track back;
+   - `window::SpeakerBank` matches each window's speakers by WavLM embedding; a speaker
+     whose reference in the window is shorter is cloned from the longer banked one;
+   - the worker keeps one model per kind loaded between windows;
+   - `nova-dub-offline --window-sec` runs it end to end and records each window's time.
+5. **Dub session in the app** (`dub_session.rs`, built; not yet checked in the running app):
+   - started from the audio menu; renders windows ahead of the playhead, from the stored
+     transcript (it starts the caption session's transcription when captions are off);
+   - a run (start or seek) begins one measured window time ahead of the playhead, since a
+     window started at the playhead would be behind it once made;
+   - rendered windows are kept per title, audio track, language and voice
+     (`rendered::Rendered`, raw f32 files), so a title is dubbed once;
+   - merged lines are translated with `translate_texts`, outside the caption cache (whose
+     rows belong to stored segments and feed dialogue search);
+   - the dub environment is a folder (`NOVA_DUB_ROOT`, else `<app data>/dub`) laid out as
+     `tools/dub-bench/env.sh` makes it; without it no dub is offered. Installing it from
+     the app is not built yet.
+6. **Delivery to the player** (built; not yet checked in the running app):
+   - the proxy serves `/dub/{token}/audio.m3u8`, a VOD playlist of 4 s segments for the
+     whole title; mpv adds it with `audio-add` and selects it;
+   - segments are PCM in MPEG-TS (SMPTE 302M), not AAC: AAC segments encoded one at a time
+     each carry encoder priming, measured in mpv as a −33 dB dip and a click at every
+     joint; PCM segments came out of mpv identical to the source, in sync after seeks;
+   - a segment is the dub where windows cover it and the original audio elsewhere; a
+     segment read ahead waits for its window (at most 40 s, under mpv's 60 s read
+     timeout) and is served as it stands once the playhead is within 6 s, so playback
+     never waits on the dub.
+7. **UI** (built; not yet checked in the running app):
+   - the audio menu lists "Français (AI dub)" (and Arabic, English) when the environment
+     is installed, with the dub's progress beside the selected dub track;
+   - captions keep following the title's own track while the dub plays;
+   - a dub that stops says why, and the original audio plays.
 
 ## Gates
 

@@ -160,6 +160,41 @@ pub(crate) async fn translate_lines(
     .await
 }
 
+/// Translate `texts` from `source` into `target` with the local models, one
+/// output per input, without the caption cache (its rows belong to stored
+/// transcript segments, and feed dialogue search). The dub uses it for lines
+/// merged from several segments.
+pub(crate) async fn translate_texts(
+    ctx: &TranslateContext<'_>,
+    texts: Vec<String>,
+    source: &str,
+    target: &str,
+) -> Result<Vec<String>, ApiError> {
+    if source == target || texts.is_empty() {
+        return Ok(texts);
+    }
+    if texts.iter().any(|t| !translatable(t)) {
+        return Err(ApiError::InvalidInput(
+            "Line is not valid caption text".into(),
+        ));
+    }
+    let manifest = bundled_manifest()
+        .map_err(|_| ApiError::Internal("Translation configuration unavailable".into()))?;
+    let route = manifest.translation_route(source, target).ok_or_else(|| {
+        ApiError::InvalidInput("No local translation route for these languages".into())
+    })?;
+    let expected = texts.len();
+    let out = match route {
+        TranslationRoute::Direct(entry) => translate_hop(ctx, entry, source, target, texts).await?,
+        TranslationRoute::Pivot(first, second) => {
+            let via = translate_hop(ctx, first, source, "en", texts).await?;
+            translate_hop(ctx, second, "en", target, via).await?
+        }
+    };
+    validate_output(&out, expected)?;
+    Ok(out)
+}
+
 /// Install every downloadable translation model that is not yet verified, one
 /// model at a time under its runtime lock, so nothing loads a half-written
 /// install. Progress is one `model:download:progress` stream over all of them.

@@ -1,6 +1,7 @@
 //! Text and route helpers for the player.
 
 import type { ErrorData } from "hls.js";
+import type { DubStatus } from "@/types/generated/DubStatus";
 
 import type {
   LoadingPhase,
@@ -120,7 +121,28 @@ export function errorMessage(err: unknown): string {
   return String(err);
 }
 
+/// The dub's progress, beside its track in the audio menu (`null`: nothing to add).
+export function dubNote(status: DubStatus | null): string | null {
+  if (!status) return "starting";
+  switch (status.phase) {
+    case "starting":
+      return "loading voices";
+    case "waiting":
+      return "waiting for the transcript";
+    case "dubbing":
+      return status.dubbedAheadSec >= 1
+        ? `${Math.floor(status.dubbedAheadSec)} s ready`
+        : "dubbing";
+    case "done":
+      return null;
+    case "failed":
+      return "stopped";
+  }
+}
+
 export function trackLabel(t: NativeTrack): string {
+  // An added track (the AI dub) is named in full by its title.
+  if (t.external && t.title) return t.title;
   const lang = t.lang ? t.lang.toUpperCase() : null;
   if (t.title && lang) return `${t.title} (${lang})`;
   if (t.title) return t.title;

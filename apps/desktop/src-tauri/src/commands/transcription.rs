@@ -141,18 +141,18 @@ pub async fn start_caption_session(
 }
 
 /// What a caption session transcribes.
-struct CaptionTarget {
-    session_id: String,
-    profile_id: String,
-    media_kind: String,
-    media_id: i64,
-    from_sec: f64,
-    duration_sec: Option<f64>,
-    audio_track_index: Option<u32>,
-    track_lang: Option<String>,
+pub(crate) struct CaptionTarget {
+    pub session_id: String,
+    pub profile_id: String,
+    pub media_kind: String,
+    pub media_id: i64,
+    pub from_sec: f64,
+    pub duration_sec: Option<f64>,
+    pub audio_track_index: Option<u32>,
+    pub track_lang: Option<String>,
 }
 
-async fn start_ctx(
+pub(crate) async fn start_ctx(
     target: CaptionTarget,
     state: &State<'_, AppState>,
     app: &AppHandle,

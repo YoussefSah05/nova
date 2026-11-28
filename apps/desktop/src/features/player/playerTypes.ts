@@ -54,6 +54,8 @@ export interface NativeTrack {
   default?: boolean;
   forced?: boolean;
   codec?: string | null;
+  /// Added from another file or URL (the AI dub), not one of the title's own.
+  external?: boolean;
 }
 
 export interface NativeChapter {
@@ -113,7 +115,8 @@ export function sameTracks(a: NativeTrack[], b: NativeTrack[]): boolean {
       t.selected === o.selected &&
       t.default === o.default &&
       t.forced === o.forced &&
-      t.codec === o.codec
+      t.codec === o.codec &&
+      t.external === o.external
     );
   });
 }

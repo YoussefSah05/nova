@@ -90,6 +90,8 @@ pub struct AppState {
     /// Drives streaming caption transcription for the open player (one active
     /// session at a time).
     pub caption_sessions: Arc<CaptionSessionManager>,
+    /// The dub of the native player's title, made as it plays (one at a time).
+    pub dub_sessions: Arc<crate::dub_session::DubSessions>,
     /// Seek-bar thumbnails for the item that is playing (one at a time).
     pub seek_thumbnails: Arc<SeekThumbnailManager>,
     /// Service-level AI jobs built on the caption session (translation).
@@ -140,6 +142,7 @@ impl AppState {
             mpv_engine,
             airplay: AirPlayEngine::new(),
             caption_sessions: Arc::new(CaptionSessionManager::new()),
+            dub_sessions: Arc::new(crate::dub_session::DubSessions::new()),
             seek_thumbnails: Arc::new(SeekThumbnailManager::new()),
             ai_jobs: AiJobs::new(),
             transcript_writers: Arc::new(TranscriptWriters::new()),

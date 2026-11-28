@@ -413,6 +413,52 @@ pub(crate) async fn stream_subtitle_segment(
         .into_response()
 }
 
+/// A dub track's playlist (the Mac's player only: the cast listener has no
+/// dub routes).
+pub(crate) async fn dub_playlist(
+    State(state): State<AppState>,
+    Path(token): Path<String>,
+) -> Response {
+    match state.sessions.dubs().get(&token).await {
+        Some(dub) => playlist_response(crate::dub_audio::audio_playlist(dub.duration_sec)),
+        None => (StatusCode::NOT_FOUND, "no such dub").into_response(),
+    }
+}
+
+/// One segment of a dub track: the dub where it is made, else the original.
+pub(crate) async fn dub_segment(
+    State(state): State<AppState>,
+    Path((token, segment)): Path<(String, String)>,
+) -> Response {
+    let Some(n) = segment
+        .strip_suffix(".ts")
+        .and_then(|n| n.parse::<u32>().ok())
+    else {
+        return (StatusCode::BAD_REQUEST, "bad segment").into_response();
+    };
+    let Some(dub) = state.sessions.dubs().get(&token).await else {
+        return (StatusCode::NOT_FOUND, "no such dub").into_response();
+    };
+    let Some((from, to)) = crate::dub_audio::segment_span(dub.duration_sec, n) else {
+        return (StatusCode::NOT_FOUND, "segment out of range").into_response();
+    };
+    let started = std::time::Instant::now();
+    let Some(bytes) = dub.source.segment(from, to).await else {
+        return (StatusCode::SERVICE_UNAVAILABLE, "segment not available").into_response();
+    };
+    tracing::debug!(
+        segment = n,
+        bytes = bytes.len(),
+        ms = started.elapsed().as_millis() as u64,
+        "dub segment served"
+    );
+    let mut headers = HeaderMap::new();
+    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("video/mp2t"));
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    add_cors(&mut headers);
+    (headers, bytes).into_response()
+}
+
 fn playlist_response(body: String) -> Response {
     let mut headers = HeaderMap::new();
     headers.insert(

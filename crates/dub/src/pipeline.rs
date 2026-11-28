@@ -21,7 +21,7 @@ use crate::worker::{Worker, WorkerError};
 /// The separator's native rate, and the mix's.
 const SEPARATION_RATE: u32 = 44_100;
 /// Bumped when the worker changes how stems are made, so old ones are not reused.
-const STEMS_FORMAT: &str = "v2";
+const STEMS_FORMAT: &str = "v3";
 pub const MIX_RATE: u32 = 48_000;
 const SPEAKER_RATE: u32 = 16_000;
 const REFERENCE_RATE: u32 = 24_000;
@@ -348,7 +348,7 @@ pub async fn prepare(
     })
 }
 
-fn parse_embeddings(
+pub(crate) fn parse_embeddings(
     value: Option<&Value>,
     expected: usize,
 ) -> Result<Vec<Option<Vec<f32>>>, DubError> {
