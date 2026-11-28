@@ -121,3 +121,12 @@ its old rows until it went stale. `patchItemEverywhere` now takes the toggled
 item and matches a live channel by its representative row in every view, and
 a live toggle refreshes the guide's Favourites list. Covered by two tests in
 `features/browse/queries.test.tsx`.
+
+**Journey probe (real app, validation window, synthetic library).** A script
+inside the webview recorded console errors, warnings, uncaught exceptions and
+unhandled rejections while it walked Discover → Live TV → Movies → a title
+page → Back → TV Series → Search ("dune") → My Universe → Settings → Escape →
+Discover. Result: no errors, no exceptions, no rejections. The only output
+was three `THREE.Clock` deprecation warnings from `@react-three/fiber`'s own
+internals on three.js 0.187: harmless, and outside Nova's code (they go away
+with a fiber release that uses `THREE.Timer`).
