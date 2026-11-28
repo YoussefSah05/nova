@@ -10,7 +10,20 @@ export default defineConfig({
       "@": path.resolve(__dirname, "./src"),
     },
   },
-  build: { manifest: true },
+  build: {
+    manifest: true,
+    rollupOptions: {
+      output: {
+        // The WebGL renderer (three.js) is shared by the lazy scenes (Orbit, the
+        // My Universe sphere). One named chunk keeps it out of eager chunks and under the
+        // creative budget of ADR 0016 (`scripts/frontend-budget.mjs`).
+        manualChunks(id) {
+          if (/\/node_modules\/three\//.test(id)) return "react-three-fiber";
+          return undefined;
+        },
+      },
+    },
+  },
   // Tauri dev server settings
   clearScreen: false,
   server: {

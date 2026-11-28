@@ -21,7 +21,7 @@ import { tmdbSized } from "@/lib/artwork";
 import type { OrbitEntry } from "./entries";
 import type { OrbitMotion } from "./motion";
 import { CAMERA_Z, FOV, MAX_PARALLAX, PLANE, damp, orbitPose, orbitWindow } from "./pose";
-import { placeholderTexture } from "./placeholder";
+import { placeholderTexture } from "./placeholderTexture";
 import { acquirePosterTexture, preloadPosterTexture } from "./textures";
 
 const OBSIDIAN = new Color("#161922");

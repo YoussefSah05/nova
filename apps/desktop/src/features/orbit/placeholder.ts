@@ -1,10 +1,8 @@
 //! Designed artwork for titles the playlist gives none (or whose artwork fails
 //! to load): obsidian, a restrained tint picked from the title, one thin
 //! orbital arc, the kind and the title typeset in the NOVA type scale. Drawn
-//! once per title on a canvas; the WebGL planes use it as a texture, the CSS
-//! renderers as an image, so every renderer shows the same card.
-
-import { CanvasTexture, SRGBColorSpace } from "three";
+//! once per title on a canvas; the WebGL planes use it as a texture
+//! (`placeholderTexture.ts`, loaded with the scene), the CSS renderers as an image, so every renderer shows the same card.
 
 import type { OrbitEntry } from "./entries";
 
@@ -19,9 +17,9 @@ const KIND_LABEL: Record<OrbitEntry["kind"], string> = {
   live: "LIVE TV",
 };
 const FONT = '-apple-system, "SF Pro Display", "Inter Variable", "Helvetica Neue", sans-serif';
-const CAPACITY = 24;
+export const CAPACITY = 24;
 
-interface PlaceholderInput {
+export interface PlaceholderInput {
   title: string;
   kind: OrbitEntry["kind"];
   shape: Shape;
@@ -134,30 +132,9 @@ export function drawPlaceholder({ title, kind, shape }: PlaceholderInput): HTMLC
   return canvas;
 }
 
-const textures = new Map<string, CanvasTexture>();
 const urls = new Map<string, string>();
 
-const keyOf = (input: PlaceholderInput) => `${input.shape}:${input.kind}:${input.title}`;
-
-/// A cached GPU texture of the card (oldest evicted past the cap).
-export function placeholderTexture(input: PlaceholderInput): CanvasTexture {
-  const key = keyOf(input);
-  let texture = textures.get(key);
-  if (texture) {
-    textures.delete(key);
-    textures.set(key, texture);
-    return texture;
-  }
-  texture = new CanvasTexture(drawPlaceholder(input));
-  texture.colorSpace = SRGBColorSpace;
-  textures.set(key, texture);
-  if (textures.size > CAPACITY) {
-    const [oldest, stale] = textures.entries().next().value as [string, CanvasTexture];
-    textures.delete(oldest);
-    stale.dispose();
-  }
-  return texture;
-}
+export const keyOf = (input: PlaceholderInput) => `${input.shape}:${input.kind}:${input.title}`;
 
 /// The card as an image URL, for DOM renderers.
 export function placeholderUrl(input: PlaceholderInput): string {
