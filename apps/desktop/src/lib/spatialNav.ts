@@ -110,6 +110,8 @@ export function useSpatialNavigation(): void {
       // sideways scroll of the rail without the focus).
       if (!next) {
         if (dir === "left" || dir === "right") e.preventDefault();
+        // Past the first card of a row: on to the sidebar's current section.
+        if (dir === "left") document.querySelector<HTMLElement>("[data-rail-current]")?.focus();
         return;
       }
       e.preventDefault();

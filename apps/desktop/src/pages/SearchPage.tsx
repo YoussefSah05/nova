@@ -51,10 +51,14 @@ function useDebounced<T>(value: T, ms: number): T {
   return debounced;
 }
 
-export function SearchPage({ initialQuery }: { initialQuery: string }) {
+/// The Search section's root. A query handed over from the palette ("See all
+/// results") replaces what was typed; otherwise the page keeps its own state.
+export function SearchPage() {
   const { profile, activeSourceId, sourcesLoaded } = useSession();
   const shell = useShell();
-  const [input, setInput] = useState(initialQuery);
+  const request = shell.searchRequest;
+  const [input, setInput] = useState(request?.query ?? "");
+  const appliedRequest = useRef(request?.seq ?? 0);
   const [dismissed, setDismissed] = useState<ReadonlySet<string>>(new Set());
   const query = useDebounced(input.trim(), DEBOUNCE_MS);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -67,6 +71,12 @@ export function SearchPage({ initialQuery }: { initialQuery: string }) {
     inputRef.current?.focus();
     focusedOnce.current = true;
   }, [screenActive]);
+  useEffect(() => {
+    if (!request || request.seq === appliedRequest.current) return;
+    appliedRequest.current = request.seq;
+    setInput(request.query);
+    inputRef.current?.focus();
+  }, [request]);
   // A new search forgets what was undone in the last one.
   useEffect(() => setDismissed(new Set()), [query]);
 

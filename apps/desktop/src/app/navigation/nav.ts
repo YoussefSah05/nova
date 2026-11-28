@@ -8,25 +8,34 @@
 import type { SeriesSummary } from "@/types";
 import { seriesKey, type BrowseItem } from "@/features/browse/queries";
 
-export const SECTIONS = ["home", "live", "movies", "series", "library"] as const;
+/// In sidebar order.
+export const SECTIONS = ["home", "live", "movies", "series", "search", "library"] as const;
 export type SectionId = (typeof SECTIONS)[number];
 
 export const SECTION_LABELS: Record<SectionId, string> = {
   home: "Discover",
-  live: "Live",
+  live: "Live TV",
   movies: "Movies",
-  series: "Series",
+  series: "TV Series",
+  search: "Search",
   library: "My Universe",
 };
+
+/// ⌘1…⌘5, matching the View menu (`macos_integration.rs`). Search is ⌘K.
+export const SHORTCUT_SECTIONS: readonly SectionId[] = [
+  "home",
+  "live",
+  "movies",
+  "series",
+  "library",
+];
 
 /// A screen. Pages carry the card they were opened from as a seed, so they
 /// paint at once; live data then comes from the query cache.
 export type Route =
   | { kind: "root" }
   | { kind: "title"; item: BrowseItem }
-  | { kind: "series"; series: SeriesSummary }
-  /// The search page, opened with what was typed in the palette.
-  | { kind: "search"; query: string };
+  | { kind: "series"; series: SeriesSummary };
 
 export interface Entry {
   key: string;
@@ -91,8 +100,6 @@ function routeId(route: Route): string {
       return `title:${route.item.key}`;
     case "series":
       return seriesKey(route.series);
-    case "search":
-      return `search:${route.query}`;
   }
 }
 

@@ -12,6 +12,7 @@ import {
   initialNav,
   navReducer,
   SECTIONS,
+  SHORTCUT_SECTIONS,
   type Route,
   type SectionId,
 } from "./nav";
@@ -87,7 +88,7 @@ export function NavProvider({
       const mod = e.metaKey || e.ctrlKey;
       if (mod && /^[1-5]$/.test(e.key)) {
         e.preventDefault();
-        switchTo(SECTIONS[Number(e.key) - 1]);
+        switchTo(SHORTCUT_SECTIONS[Number(e.key) - 1]);
         return;
       }
       if ((mod && e.key === "[") || (e.key === "Escape" && !isEditable(e.target))) {

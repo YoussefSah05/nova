@@ -23,7 +23,6 @@ export const Screen = memo(function Screen({
   active,
   label,
   warp = false,
-  onScrolledChange,
   children,
 }: {
   active: boolean;
@@ -31,20 +30,14 @@ export const Screen = memo(function Screen({
   /// A page opened from a section (title, series): enters with Warp, the
   /// short forward move that keeps the viewer's place in the universe.
   warp?: boolean;
-  /// Whether the screen is scrolled past its top (the top bar turns to glass).
-  onScrolledChange: (scrolled: boolean) => void;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const sentinelRef = useRef<HTMLDivElement>(null);
   /// Kept current by a passive scroll listener, so it is never read after
   /// the screen was hidden (when an engine might report 0).
   const savedTop = useRef(0);
   /// What had focus when the screen was hidden, to give it back on return.
   const lastFocus = useRef<HTMLElement | null>(null);
-  const scrolled = useRef(false);
-  const report = useRef(onScrolledChange);
-  report.current = onScrolledChange;
   const activeRef = useRef(active);
   activeRef.current = active;
 
@@ -100,25 +93,7 @@ export const Screen = memo(function Screen({
     };
   }, []);
 
-  // Scrolled past the top ↔ the sentinel left the viewport. One observer
-  // callback per crossing, never per scroll frame; ignored while hidden.
-  useEffect(() => {
-    const root = ref.current;
-    const sentinel = sentinelRef.current;
-    if (!root || !sentinel || typeof IntersectionObserver === "undefined") return;
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (!activeRef.current) return;
-        scrolled.current = !entry.isIntersecting;
-        report.current(scrolled.current);
-      },
-      { root }
-    );
-    observer.observe(sentinel);
-    return () => observer.disconnect();
-  }, []);
-
-  // On show: the same scroll offset, the top bar's state, and focus back
+  // On show: the same scroll offset, and focus back
   // where it was (or on the screen) if it was left on a hidden screen.
   // On hide: remember what had focus here.
   useLayoutEffect(() => {
@@ -130,7 +105,6 @@ export const Screen = memo(function Screen({
       return;
     }
     if (el.scrollTop !== savedTop.current) el.scrollTop = savedTop.current;
-    report.current(scrolled.current);
     const focused = document.activeElement;
     const stranded =
       !focused ||
@@ -155,11 +129,6 @@ export const Screen = memo(function Screen({
         active ? (warp ? "nova-screen-warp" : "nova-screen-enter") : "nova-screen-hidden"
       )}
     >
-      <div
-        ref={sentinelRef}
-        aria-hidden
-        className="pointer-events-none absolute left-0 top-0 h-6 w-px"
-      />
       <ScreenActiveContext.Provider value={active}>
         <ScreenScrollContext.Provider value={ref}>{children}</ScreenScrollContext.Provider>
       </ScreenActiveContext.Provider>

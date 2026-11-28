@@ -46,10 +46,10 @@ Brand mark: a wide NOVA wordmark and a thin orbital arc. The supplied SVG is a p
 | /search | Conventional fast searchable results, filters by type | Open | Filter |
 | /watch/:id | Dedicated accessible video player | Playback | Audio, captions, quality |
 
-Keep top navigation persistent. Provide explicit list-view toggle, back behavior, search and category filters; deep links must work without 3D. Save selected ID and browse position per route/filter. Do not force a journey through a long catalog to find a specific title.
+Keep the left sidebar persistent (Discover, Live TV, Movies, TV Series, Search, My Universe; Settings and the account at its foot). Collapsed it is an 88px icon rail; hover or keyboard focus reveals labels over the screen edge, and pinning it open gives it a 248px column (remembered). Below 720px it becomes a bottom tab bar. Back is a pill at the top-left of the stage. Provide explicit list-view toggle, back behavior, search and category filters; deep links must work without 3D. Save selected ID and browse position per route/filter. Do not force a journey through a long catalog to find a specific title.
 
 ## 4. Spatial layout and camera choreography
-Desktop target: 1440×900; stage fills viewport under a 72px header. Active poster occupies roughly 28–34% of width and 64–76% of height, centered at 42% viewport width when details visible, otherwise 50%. Detail panel width 320–420px, aligned to poster middle. Peripheral posters remain partially visible, staggered in depth, not evenly spaced flat tiles. Use original 2:3 art, contain without stretching. Live cards may use 16:9 program stills in the same focal system. Background is a dark ambient gradient derived from active artwork, not a busy literal 3D room.
+Desktop target: 1440×900; the stage fills the viewport to the right of the sidebar, under a 56px drag strip that holds Back. Active poster occupies roughly 28–34% of width and 64–76% of height, centered at 42% viewport width when details visible, otherwise 50%. Detail panel width 320–420px, aligned to poster middle. Peripheral posters remain partially visible, staggered in depth, not evenly spaced flat tiles. Use original 2:3 art, contain without stretching. Live cards may use 16:9 program stills in the same focal system. Background is a dark ambient gradient derived from active artwork, not a busy literal 3D room.
 
 ### Camera path (recommended MVP)
 - Define a continuous index `p` from scroll distance; one item per ~520 CSS px desktop, tune through testing. Clamp to [0, N-1]. Set `activeIndex = round(p)` with hysteresis around boundaries (e.g. 0.58 moving forward, 0.42 back). Maintain separate committed focus and hover ID.
@@ -89,7 +89,7 @@ Use included `assets/tokens.css`. Brand mark: `assets/nova-logo.svg`. Colors: ba
 ## 7. Component inventory
 | Component | Responsibility |
 |---|---|
-| AppShell / TopNav | Routes, search, profile, view preference |
+| AppShell / SideRail | Sections, search, settings, profile and playlist, Back |
 | SpatialStage | Canvas or CSS 3D fallback, sticky viewport, lifecycle |
 | ScrollDriver / CameraRig | Map native scroll to pose, restore position, snap |
 | PosterMesh / PosterCard | Artwork texture or DOM image, focus, loading, click |

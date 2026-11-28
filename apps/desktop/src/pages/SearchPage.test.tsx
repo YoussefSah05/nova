@@ -8,7 +8,7 @@ vi.mock("@/app/session", () => ({
   useSession: () => ({ profile: { id: "p" }, activeSourceId: null, sourcesLoaded: true }),
 }));
 vi.mock("@/app/shell", () => ({
-  useShell: () => ({ openSettings: vi.fn(), openAddSource: vi.fn() }),
+  useShell: () => ({ openSettings: vi.fn(), openAddSource: vi.fn(), searchRequest: null }),
 }));
 vi.mock("@/features/browse/queries", async (original) => ({
   ...(await original<typeof import("@/features/browse/queries")>()),
@@ -33,7 +33,7 @@ it("does not steal focus when a hidden deferred screen loads, and focuses only o
     <>
       <button>Outside</button>
       <ScreenActiveContext.Provider value={active}>
-        <SearchPage initialQuery="" />
+        <SearchPage />
       </ScreenActiveContext.Provider>
     </>
   );

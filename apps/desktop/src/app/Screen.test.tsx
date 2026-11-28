@@ -11,7 +11,7 @@ afterEach(() => {
 it("protects horizontal rail scrolling while title activation remains available", () => {
   const activate = vi.fn();
   render(
-    <Screen active label="Home" onScrolledChange={() => {}}>
+    <Screen active label="Home">
       <div data-testid="rail">
         <button data-card onClick={activate}>
           A film
@@ -36,7 +36,7 @@ it("protects horizontal rail scrolling while title activation remains available"
 
 it("does not start scroll work on inactive screens and cleans up pending work", () => {
   const view = render(
-    <Screen active={false} label="Home" onScrolledChange={() => {}}>
+    <Screen active={false} label="Home">
       <div data-testid="rail" />
     </Screen>
   );
@@ -44,7 +44,7 @@ it("does not start scroll work on inactive screens and cleans up pending work", 
   fireEvent.scroll(screen.getByTestId("rail"));
   expect(home).not.toHaveClass("nova-scrolling");
   view.rerender(
-    <Screen active label="Home" onScrolledChange={() => {}}>
+    <Screen active label="Home">
       <div data-testid="rail" />
     </Screen>
   );

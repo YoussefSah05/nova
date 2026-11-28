@@ -1,13 +1,13 @@
 //! Overlay state (`shell.ts`) plus the Settings and Add-playlist modals.
 //! The command palette is rendered by the shell, which knows navigation.
 
-import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { FeatureBoundary, FeatureOverlay } from "@/components/FeatureBoundary";
 import { onMenuCommand } from "@/lib/menuCommands";
 import { usePlaying } from "./playback";
 import { useSession } from "./session";
-import { ShellContext, type Shell } from "./shell";
+import { ShellContext, type SearchRequest, type Shell } from "./shell";
 
 const AddSourceModal = lazy(() =>
   import("@/features/source/AddSourceModal").then((module) => ({ default: module.AddSourceModal }))
@@ -22,6 +22,11 @@ export function ShellProvider({ children }: { children: ReactNode }) {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [addSourceOpen, setAddSourceOpen] = useState(false);
+  const [searchRequest, setSearchRequest] = useState<SearchRequest | null>(null);
+  const requestSearch = useCallback(
+    (query: string) => setSearchRequest((last) => ({ query, seq: (last?.seq ?? 0) + 1 })),
+    []
+  );
 
   // ⌘K anywhere (except over the player) toggles the palette.
   useEffect(() => {
@@ -60,8 +65,10 @@ export function ShellProvider({ children }: { children: ReactNode }) {
       openSettings: () => setSettingsOpen(true),
       openAddSource: () => setAddSourceOpen(true),
       overlayOpen: paletteOpen || settingsOpen || addSourceOpen || playing,
+      searchRequest,
+      requestSearch,
     }),
-    [paletteOpen, settingsOpen, addSourceOpen, playing]
+    [paletteOpen, settingsOpen, addSourceOpen, playing, searchRequest, requestSearch]
   );
 
   return (

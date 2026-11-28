@@ -236,9 +236,9 @@ pub async fn window_environment<R: Runtime>(
 pub mod menu_ids {
     pub const SECTIONS: [(&str, &str, &str); 5] = [
         ("nav:home", "Discover", "CmdOrCtrl+1"),
-        ("nav:live", "Live", "CmdOrCtrl+2"),
+        ("nav:live", "Live TV", "CmdOrCtrl+2"),
         ("nav:movies", "Movies", "CmdOrCtrl+3"),
-        ("nav:series", "Series", "CmdOrCtrl+4"),
+        ("nav:series", "TV Series", "CmdOrCtrl+4"),
         ("nav:library", "My Universe", "CmdOrCtrl+5"),
     ];
     pub const SEARCH: &str = "search";

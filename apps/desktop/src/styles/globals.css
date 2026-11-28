@@ -148,7 +148,8 @@
   --nova-starlight: #ffc18a;
   --nova-live: #f04452;
   --nova-focus: #ffe3cb;
-  --nova-header: 72px;
+  /* Top clearance of a screen: the window drag strip and the Back pill. */
+  --nova-header: 56px;
   --nova-space: 8px;
   --nova-poster-radius: 14px;
   --nova-fast: 160ms;
@@ -158,7 +159,7 @@
   --nova-safe: 48px;
   color-scheme: dark;
   --page-gutter: clamp(24px, 5vw, 64px);
-  --page-top: calc(112px + var(--safe-top));
+  --page-top: calc(88px + var(--safe-top));
   /* Window geometry pushed from macOS (see src-tauri macos_integration):
      traffic-light reserve, safe area and the camera housing in fullscreen. */
   --traffic-inset: 88px;
@@ -167,6 +168,11 @@
   --notch-right: 0px;
   /* Artwork-derived light for the current page (lib/ambient). */
   --ambient: var(--color-primary);
+}
+
+/* Traffic lights are hidden in fullscreen: bars start at the gutter. */
+html[data-fullscreen] {
+  --traffic-inset: 28px;
 }
 
 *,
@@ -341,37 +347,6 @@ video {
   color: var(--color-primary);
 }
 
-.nova-topbar {
-  top: var(--safe-top);
-  padding-right: 24px;
-  padding-left: var(--traffic-inset);
-  gap: 20px;
-}
-
-/* Traffic lights are hidden in fullscreen: the bar starts at the gutter. */
-html[data-fullscreen] {
-  --traffic-inset: 28px;
-}
-
-/* Section icons show only where labels are hidden (compact widths). */
-.nova-section-icon {
-  display: none;
-}
-
-.nova-search-trigger {
-  width: clamp(40px, 14vw, 200px);
-}
-
-/* NOVA header: the sections sit at the centre of the window when there is
-   room for them beside the mark and the account controls. */
-@media (min-width: 1180px) {
-  .nova-sections {
-    position: absolute;
-    left: 50%;
-    transform: translateX(-50%);
-  }
-}
-
 .nova-settings-card {
   border: 1px solid rgba(245, 243, 240, 0.08);
   border-radius: 20px;
@@ -506,43 +481,7 @@ html[data-fullscreen] {
   background: color-mix(in srgb, var(--color-primary) 12%, transparent);
 }
 
-@media (max-width: 1199px) {
-  .nova-topbar {
-    gap: 12px;
-  }
-  .nova-brand-name {
-    display: none;
-  }
-}
-
-@media (max-width: 1399px) {
-  .nova-search-trigger {
-    width: 40px;
-    justify-content: center;
-    padding: 0;
-  }
-  .nova-search-trigger > span,
-  .nova-search-trigger > kbd {
-    display: none;
-  }
-}
-
 @media (max-width: 767px) {
-  .nova-topbar {
-    padding-left: 16px;
-    padding-right: 16px;
-    gap: 8px;
-  }
-  .nova-section-link {
-    padding-left: 10px;
-    padding-right: 10px;
-  }
-  .nova-section-label {
-    display: none;
-  }
-  .nova-section-icon {
-    display: block;
-  }
   .nova-source-select {
     width: 128px;
   }
@@ -588,20 +527,6 @@ html[data-fullscreen] {
 }
 
 @media (max-width: 639px) {
-  :root {
-    --page-top: calc(144px + var(--safe-top));
-  }
-  .nova-topbar {
-    height: 112px;
-    padding-bottom: 48px;
-  }
-  .nova-topbar nav {
-    position: absolute;
-    left: 16px;
-    right: 16px;
-    bottom: 8px;
-    justify-content: space-between;
-  }
   .nova-home-frame {
     min-height: 580px;
   }
@@ -817,7 +742,7 @@ html.nova-native-player-active .nova-native-player-shell * {
 .nova-screen {
   overscroll-behavior: contain;
   scroll-behavior: auto;
-  /* A card scrolled into view by keyboard clears the fixed 72px top bar. */
+  /* A card scrolled into view by keyboard clears the top strip. */
   scroll-padding-top: var(--page-top);
 }
 

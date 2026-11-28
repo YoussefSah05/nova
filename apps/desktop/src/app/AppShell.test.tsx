@@ -539,13 +539,65 @@ describe("AppShell", () => {
     expect(screen.queryByRole("dialog", { name: "Settings" })).not.toBeInTheDocument();
   });
 
+  it("navigates from the sidebar, in order, and remembers a pinned sidebar", async () => {
+    setupInvoke(() => [channel(1)]);
+    window.localStorage.removeItem("nova.sidebar.pinned");
+    const view = renderShell();
+
+    const nav = await screen.findByRole("navigation", { name: "Sections" });
+    const sections = within(nav)
+      .getAllByRole("button")
+      .map((b) => b.getAttribute("aria-label") ?? b.textContent?.trim());
+    expect(sections.slice(1, 7)).toEqual([
+      "Discover",
+      "Live TV",
+      "Movies",
+      "TV Series",
+      "Search",
+      "My Universe",
+    ]);
+    expect(within(nav).getByRole("button", { name: "Discover" })).toHaveAttribute(
+      "aria-current",
+      "page"
+    );
+
+    // Arrow keys walk the rail.
+    within(nav).getByRole("button", { name: "Discover" }).focus();
+    await userEvent.keyboard("{ArrowDown}");
+    expect(within(nav).getByRole("button", { name: "Live TV" })).toHaveFocus();
+    await userEvent.keyboard("{ArrowUp}{ArrowUp}");
+    expect(within(nav).getByRole("button", { name: "Keep sidebar open" })).toHaveFocus();
+
+    // Search is a section of its own, with the search field ready.
+    await userEvent.click(within(nav).getByRole("button", { name: "Search" }));
+    expect(within(nav).getByRole("button", { name: "Search" })).toHaveAttribute(
+      "aria-current",
+      "page"
+    );
+    expect(
+      await screen.findByRole("searchbox", { name: "Search the library" })
+    ).toBeInTheDocument();
+
+    // Pinning gives the sidebar its column, and survives a relaunch.
+    await userEvent.click(within(nav).getByRole("button", { name: "Keep sidebar open" }));
+    expect(nav).toHaveAttribute("data-pinned");
+    expect(window.localStorage.getItem("nova.sidebar.pinned")).toBe("1");
+    view.unmount();
+    renderShell();
+    const again = await screen.findByRole("navigation", { name: "Sections" });
+    expect(again).toHaveAttribute("data-pinned");
+    await userEvent.click(within(again).getByRole("button", { name: "Collapse sidebar" }));
+    expect(again).not.toHaveAttribute("data-pinned");
+    expect(window.localStorage.getItem("nova.sidebar.pinned")).toBe("0");
+  });
+
   it("shows each section's count for the selected playlist", async () => {
     setupInvoke(() => [channel(1)]);
 
     renderShell();
 
     // Sections live in the header; each section's toolbar carries its count.
-    await userEvent.click(await findSectionButton("Live"));
+    await userEvent.click(await findSectionButton("Live TV"));
     expect(await screen.findByText("250 channels · 180 with a guide")).toBeInTheDocument();
     await userEvent.click(sectionButton("Movies"));
     expect(await screen.findByText("12 films")).toBeInTheDocument();
@@ -561,7 +613,7 @@ describe("AppShell", () => {
     });
 
     renderShell();
-    await userEvent.click(await findSectionButton("Live"));
+    await userEvent.click(await findSectionButton("Live TV"));
     const layout = await screen.findByRole("group", { name: "Live layout" });
     await userEvent.click(within(layout).getByRole("button", { name: "Guide" }));
     await userEvent.type(screen.getByPlaceholderText("Search channels"), "news");
@@ -727,7 +779,7 @@ describe("AppShell", () => {
     showsFixture = true;
     setupInvoke(() => []);
     renderShell();
-    await userEvent.click(await findSectionButton("Series"));
+    await userEvent.click(await findSectionButton("TV Series"));
 
     // The spatial stage leads with the catalog and says what aired this week.
     expect(await stage("Series", "Breaking Bad")).toBeInTheDocument();
@@ -779,7 +831,7 @@ describe("AppShell", () => {
       return invoke(command, args);
     });
     renderShell();
-    await findSectionButton("Live");
+    await findSectionButton("Live TV");
     await userEvent.keyboard("{Meta>}k{/Meta}");
     await userEvent.type(
       await screen.findByPlaceholderText("Search content or jump to…"),
@@ -801,7 +853,7 @@ describe("AppShell", () => {
     Element.prototype.scrollIntoView = vi.fn();
     setupInvoke(() => [], [reviewMovie]);
     renderShell();
-    await findSectionButton("Live");
+    await findSectionButton("Live TV");
     await userEvent.keyboard("{Meta>}k{/Meta}");
     await userEvent.type(
       await screen.findByPlaceholderText("Search content or jump to…"),

@@ -54,3 +54,35 @@ blurred poster.
 completed after a key is added, TV by TheTVDB id, failures retried), the
 write-only view and merge, and the settings UI. Not exercised against the live
 fanart.tv API: no key is configured on this machine.
+
+## 3. Left sidebar navigation
+
+**Change.** The 72px top bar is replaced by `app/SideRail.tsx` (styles in
+`app/sideRail.css`), following the brief's order: Discover, Live TV, Movies,
+TV Series, Search, My Universe, then Settings, the account menu (profile,
+playlists, refresh, add playlist, switch profile) and a pin toggle.
+- Collapsed: an 88px obsidian rail (mark + icons). Hover (140ms intent delay)
+  or keyboard focus reveals labels and shortcut hints over the screen edge;
+  the screens behind never re-lay out. Pinned (remembered in
+  `nova.sidebar.pinned`): a 248px column, the stage moves over once.
+- Active section: a starlight pill with a lit marker, moved with a spring
+  (instant under Reduce motion).
+- Screens live in `.nova-stage` beside the rail; `--nova-header` is now the
+  56px drag strip that holds the Back pill. The rail's top clears the
+  traffic lights in a window and tightens in fullscreen.
+- Keyboard: arrow keys walk the rail, Right returns to the screen's first
+  card, Left from the first card of a row enters the rail. ⌘1–5 unchanged.
+- Search is a section with its own stack (`SearchPage` is its root). The
+  palette's "See all results" hands its query to it (`shell.requestSearch`)
+  instead of pushing a search page onto whatever section was open.
+- Removed: `TopBar.tsx`, its CSS, and each screen's scroll sentinel and
+  IntersectionObserver that only tinted the old bar.
+- Native View menu labels follow (Live TV, TV Series).
+
+**Verified.** Shell tests (order, current section, Search section, rail arrow
+keys, pin persisted across a relaunch); snapshots of the real app (validation
+window, synthetic data): collapsed, peek, pinned, a title page with Back,
+windowed (traffic-light clearance) and the 700px bottom bar.
+
+**Open.** At 700px the Orbit toolbars overflow. The desktop window's minimum
+width is 1024px, so this only matters for a future narrow/mobile layout.

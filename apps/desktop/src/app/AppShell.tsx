@@ -1,5 +1,5 @@
-//! The app once a profile is chosen: the floating top bar over full-bleed
-//! screens, one navigation stack per section.
+//! The app once a profile is chosen: the sidebar on the left, the stage of
+//! full-bleed screens beside it, one navigation stack per section.
 //!
 //! Every screen a section has opened stays mounted (hidden when not on top),
 //! so switching sections and going back are instant and land exactly where
@@ -17,7 +17,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { AlertCircleIcon, XIcon } from "lucide-react";
+import { AlertCircleIcon, ChevronLeftIcon, XIcon } from "lucide-react";
 
 import type { Profile } from "@/types";
 import { BrowseBoundary } from "@/features/browse/BrowseBoundary";
@@ -30,7 +30,9 @@ import { SessionProvider } from "./SessionProvider";
 import { useSession, useSessionStatus } from "./session";
 import { ShellProvider } from "./ShellProvider";
 import { useShell } from "./shell";
-import { TopBar } from "./TopBar";
+import { SideRail } from "./SideRail";
+import { useSidebarPinned } from "./sidebarPinned";
+import "./sideRail.css";
 import { useActivate } from "./useActivate";
 import { useSpatialNavigation } from "@/lib/spatialNav";
 
@@ -97,7 +99,7 @@ function Frame() {
   const nav = useNav();
   const { section } = nav.state;
   const [visited, setVisited] = useState<ReadonlySet<SectionId>>(() => new Set([section]));
-  const [glass, setGlass] = useState(false);
+  const [pinned, setPinned] = useSidebarPinned();
 
   useEffect(() => {
     setVisited((v) => (v.has(section) ? v : new Set([...v, section])));
@@ -113,27 +115,34 @@ function Frame() {
   }, [activeSourceId, resetAll]);
 
   return (
-    <div className="relative h-screen overflow-hidden bg-background text-foreground">
-      <TopBar glass={glass} />
-      {/* One flat, keyed list: a section visited later never shifts the
-          screens of the others (which would remount them). */}
-      {SECTIONS.filter((s) => visited.has(s)).flatMap((s) => {
-        const stack = nav.state.stacks[s];
-        return stack.map((entry, i) => {
-          const active = s === section && i === stack.length - 1;
-          return (
-            <Screen
-              key={entry.key}
-              active={active}
-              warp={i > 0}
-              label={screenLabel(s, entry)}
-              onScrolledChange={setGlass}
-            >
-              <ScreenBody section={s} entry={entry} />
-            </Screen>
-          );
-        });
-      })}
+    <div
+      className="nova-app relative h-screen overflow-hidden bg-background text-foreground"
+      data-sidebar-pinned={pinned || undefined}
+    >
+      <SideRail pinned={pinned} onPinnedChange={setPinned} />
+      <main className="nova-stage" aria-label={SECTION_LABELS[section]}>
+        {/* One flat, keyed list: a section visited later never shifts the
+            screens of the others (which would remount them). */}
+        {SECTIONS.filter((s) => visited.has(s)).flatMap((s) => {
+          const stack = nav.state.stacks[s];
+          return stack.map((entry, i) => {
+            const active = s === section && i === stack.length - 1;
+            return (
+              <Screen key={entry.key} active={active} warp={i > 0} label={screenLabel(s, entry)}>
+                <ScreenBody section={s} entry={entry} />
+              </Screen>
+            );
+          });
+        })}
+        <div className="nova-stage-bar" data-tauri-drag-region>
+          {nav.canGoBack && (
+            <button type="button" className="nova-back" onClick={nav.back}>
+              <ChevronLeftIcon className="h-5 w-5" strokeWidth={1.6} aria-hidden />
+              Back
+            </button>
+          )}
+        </div>
+      </main>
       <ErrorBanner />
       <Palette />
       <FrameRateOverlay />
@@ -149,8 +158,6 @@ function screenLabel(section: SectionId, entry: Entry): string {
       return entry.route.item.title;
     case "series":
       return entry.route.series.displayTitle;
-    case "search":
-      return "Search";
   }
 }
 
@@ -181,8 +188,6 @@ function ScreenContent({ section, entry }: { section: SectionId; entry: Entry })
       return <TitlePage item={route.item} />;
     case "series":
       return <SeriesPage series={route.series} />;
-    case "search":
-      return <SearchPage initialQuery={route.query} />;
     case "root":
       switch (section) {
         case "home":
@@ -195,6 +200,8 @@ function ScreenContent({ section, entry }: { section: SectionId; entry: Entry })
           return <SeriesSection />;
         case "live":
           return <LiveSection />;
+        case "search":
+          return <SearchPage />;
       }
   }
 }
@@ -251,7 +258,8 @@ function Palette() {
             onRefresh={() => void session.refresh()}
             onSearchAll={(query) => {
               shell.setPaletteOpen(false);
-              nav.push({ kind: "search", query });
+              shell.requestSearch(query);
+              nav.switchTo("search");
             }}
           />
         </Suspense>

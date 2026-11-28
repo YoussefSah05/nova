@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { NavProvider } from "./NavProvider";
 import { useNav } from "./useNav";
+import type { SeriesSummary } from "@/types";
 
 afterEach(() => {
   cleanup();
@@ -9,12 +10,14 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+const SHOW = { sourceId: 1, seriesTitle: "Dark", displayTitle: "Dark" } as unknown as SeriesSummary;
+
 function NavigationControls() {
   const nav = useNav();
   return (
     <>
       <button onClick={() => nav.switchTo("home")}>Home</button>
-      <button onClick={() => nav.push({ kind: "search", query: "film" })}>Search</button>
+      <button onClick={() => nav.push({ kind: "series", series: SHOW })}>Open show</button>
       <output>{nav.current.route.kind}</output>
     </>
   );
@@ -30,8 +33,8 @@ it("skips a transition for the active root but keeps reselect-to-root behavior",
   );
   fireEvent.click(screen.getByRole("button", { name: "Home" }));
   expect(transition).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole("button", { name: "Search" }));
-  expect(screen.getByRole("status")).toHaveTextContent("search");
+  fireEvent.click(screen.getByRole("button", { name: "Open show" }));
+  expect(screen.getByRole("status")).toHaveTextContent("series");
   fireEvent.click(screen.getByRole("button", { name: "Home" }));
   expect(screen.getByRole("status")).toHaveTextContent("root");
   expect(transition).toHaveBeenCalledTimes(2);
@@ -46,7 +49,7 @@ it("navigates immediately without view snapshots when motion is reduced", () => 
       <NavigationControls />
     </NavProvider>
   );
-  fireEvent.click(screen.getByRole("button", { name: "Search" }));
-  expect(screen.getByRole("status")).toHaveTextContent("search");
+  fireEvent.click(screen.getByRole("button", { name: "Open show" }));
+  expect(screen.getByRole("status")).toHaveTextContent("series");
   expect(transition).not.toHaveBeenCalled();
 });
