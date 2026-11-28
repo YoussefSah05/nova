@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id as \"id!: i64\", source_id, tvg_id, name, country, category, raw_group,\n                        COALESCE(NULLIF(logo_url, ''), (SELECT l.url FROM epg_channel_logos l\n                            WHERE l.source_id = channels.source_id\n                              AND l.channel_key = lower(channels.tvg_id)\n                            ORDER BY l.updated_at DESC LIMIT 1),\n                                 (SELECT d.url FROM directory_channel_logos d\n                            WHERE d.source_id = channels.source_id\n                              AND d.channel_key = COALESCE(lower(NULLIF(channels.tvg_id, '')),\n                                                           'name:' || lower(channels.name)))) as \"logo_url?: String\",\n                        stream_url, is_favorite, is_in_watchlist, last_played_at, added_at, dedup_group, channel_group, region\n               FROM channels\n               WHERE source_id = ? AND COALESCE(NULLIF(channel_group, ''), name) = ?\n               ORDER BY name ASC, id ASC",
+  "query": "SELECT id as \"id!: i64\", source_id, tvg_id, name, country, category, raw_group,\n                        COALESCE((SELECT d.url FROM directory_channel_logos d\n                            WHERE d.source_id = channels.source_id\n                              AND d.channel_key = COALESCE(lower(NULLIF(channels.tvg_id, '')),\n                                                           'name:' || lower(channels.name))\n                              AND d.confidence_bp >= 9000),\n                                 NULLIF(logo_url, ''), (SELECT l.url FROM epg_channel_logos l\n                            WHERE l.source_id = channels.source_id\n                              AND l.channel_key = lower(channels.tvg_id)\n                            ORDER BY l.updated_at DESC LIMIT 1),\n                                 (SELECT d.url FROM directory_channel_logos d\n                            WHERE d.source_id = channels.source_id\n                              AND d.channel_key = COALESCE(lower(NULLIF(channels.tvg_id, '')),\n                                                           'name:' || lower(channels.name)))) as \"logo_url?: String\",\n                        stream_url, is_favorite, is_in_watchlist, last_played_at, added_at, dedup_group, channel_group, region\n               FROM channels\n               WHERE source_id = ? AND COALESCE(NULLIF(channel_group, ''), name) = ?\n               ORDER BY name ASC, id ASC",
   "describe": {
     "columns": [
       {
@@ -106,5 +106,5 @@
       true
     ]
   },
-  "hash": "354a2eb7f000bf3dadc56068701c7366af1b4a3c39fa2290a8c65ace8dc103e6"
+  "hash": "4002e729c8445e15b2faf93e9370c247c9ff8b932bafc6b37eb95f6a5f4ccbf5"
 }

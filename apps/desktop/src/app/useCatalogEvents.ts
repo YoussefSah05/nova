@@ -10,6 +10,9 @@ import type { QueryClient } from "@tanstack/react-query";
 import type { ImportProgress } from "@/types";
 import { invalidateSource } from "@/features/browse/queries";
 
+/// Profile + source pairs whose directory logos were matched this launch.
+const logoPassesThisLaunch = new Set<string>();
+
 /// Subscribe for the life of the component; `cancelled` covers a listener
 /// that resolves after unmount.
 function useTauriEvent<T>(event: string, handler: (payload: T) => void, deps: unknown[]) {
@@ -117,6 +120,21 @@ export function useCatalogEvents({
       unlisten?.();
     };
   }, [qc, profileId, activeSourceId]);
+
+  // Directory logos once per launch and source: picks up a newer match rule
+  // or directory without waiting for a playlist refresh. The on-device index
+  // is reused (downloaded at most weekly); a no-op when the feature is off.
+  useEffect(() => {
+    if (activeSourceId === null) return;
+    const key = `${profileId}:${activeSourceId}`;
+    if (logoPassesThisLaunch.has(key)) return;
+    logoPassesThisLaunch.add(key);
+    void invoke("match_channel_logos", {
+      profileId,
+      sourceId: activeSourceId,
+      forceRefresh: false,
+    }).catch(() => undefined);
+  }, [profileId, activeSourceId]);
 
   useTauriEvent<{ done: boolean; stage: string }>(
     "artwork:channel-logos",

@@ -373,7 +373,7 @@ impl ChannelRepository<'_> {
             COUNT(DISTINCT c.live_channel_key) as "count!: i64", COUNT(*) as "streams!: i64",
             MIN(c.id) as "id!: i64", MIN(json_extract(c.live_metadata, '$.familyTitle')) as "title!: String",
             json_group_array(DISTINCT json_extract(c.live_metadata, '$.edition')) as "editions!: String",
-            COALESCE(MIN(NULLIF(c.logo_url, '')), MIN((SELECT url FROM epg_channel_logos l WHERE l.source_id = c.source_id AND l.channel_key = lower(c.tvg_id) ORDER BY updated_at DESC LIMIT 1)),
+            COALESCE(MIN((SELECT url FROM directory_channel_logos d WHERE d.source_id = c.source_id AND d.channel_key = COALESCE(lower(NULLIF(c.tvg_id, '')), 'name:' || lower(c.name)) AND d.confidence_bp >= 9000)), MIN(NULLIF(c.logo_url, '')), MIN((SELECT url FROM epg_channel_logos l WHERE l.source_id = c.source_id AND l.channel_key = lower(c.tvg_id) ORDER BY updated_at DESC LIMIT 1)),
             MIN((SELECT url FROM directory_channel_logos d WHERE d.source_id = c.source_id AND d.channel_key = COALESCE(lower(NULLIF(c.tvg_id, '')), 'name:' || lower(c.name))))) as "logo?: String",
             MIN(c.category) as "category?: String", MIN(c.region) as "region?: String",
             MAX(c.is_favorite) as "fav!: i64", MAX(c.is_in_watchlist) as "wl!: i64"

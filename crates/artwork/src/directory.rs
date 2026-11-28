@@ -1,6 +1,6 @@
 //! Channel-logo directory: the public-domain iptv-org database
-//! (<https://github.com/iptv-org/api>), used — opt-in — to fill logos a
-//! provider and its EPG did not supply.
+//! (<https://github.com/iptv-org/api>), used — opt-in — for channel logos: a confident match replaces the
+//! provider's logo, a weaker one fills channels the provider and EPG left bare.
 //!
 //! Downloaded as a whole (never queried per channel), reduced to a compact
 //! index kept on device, and matched locally:

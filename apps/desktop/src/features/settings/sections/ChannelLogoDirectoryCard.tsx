@@ -84,7 +84,7 @@ export function ChannelLogoDirectoryCard({
     <SettingsCard title="Channel logos (optional)">
       <SettingRow
         title="Find missing channel logos online"
-        description="Uses the public iptv-org channel directory (about 14 MB, refreshed weekly) and matches channels on this Mac by tvg-id or exact name. Channel names are never sent anywhere. Provider and EPG logos always win."
+        description="Uses the public iptv-org channel directory (about 14 MB, refreshed weekly) and matches channels on this Mac by tvg-id or exact name. Channel names are never sent anywhere. A sure match (same tvg-id, or the same name in the channel's country) replaces the provider's logo; otherwise it only fills channels that have none."
       >
         <Toggle
           checked={settings.logoDirectoryEnabled}

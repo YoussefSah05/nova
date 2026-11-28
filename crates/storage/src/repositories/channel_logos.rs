@@ -1,13 +1,16 @@
-//! Channel-logo fallbacks from the opt-in iptv-org directory
-//! (`directory_channel_logos`). Matching happens in `nova_artwork::directory`;
-//! this stores the result per source.
+//! Channel logos from the opt-in iptv-org directory (`directory_channel_logos`).
+//! Matching happens in `nova_artwork::directory`; this stores the result per
+//! source. Every channel is matched: a confident match ([`CONFIDENT_BP`]: same
+//! tvg-id, or a unique name within the channel's country) is shown ahead of the
+//! provider's logo, which IPTV resellers often host on short-lived or blocked
+//! image hosts; a weaker match only fills a channel with no logo at all.
 
 use nova_core::now_ts;
 use sqlx::SqlitePool;
 
 use crate::error::StorageError;
 
-/// A channel without a provider logo, to match against the directory.
+/// A channel to match against the directory.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LogoCandidate {
     pub tvg_id: Option<String>,
@@ -25,6 +28,11 @@ pub struct DirectoryLogoWrite {
     pub confidence_bp: i64,
 }
 
+/// Directory confidence (basis points) at which a match is shown ahead of the
+/// provider's own logo. The read paths in `channels.rs`, `channels/live.rs`
+/// and `watch_history.rs` inline this value in their SQL.
+pub const CONFIDENT_BP: i64 = 9000;
+
 pub struct ChannelLogoRepository<'a> {
     pool: &'a SqlitePool,
 }
@@ -34,14 +42,14 @@ impl<'a> ChannelLogoRepository<'a> {
         Self { pool }
     }
 
-    /// Distinct channels of a source that have no provider logo.
+    /// Distinct channels of a source.
     pub async fn candidates(&self, source_id: i64) -> Result<Vec<LogoCandidate>, StorageError> {
         let rows = sqlx::query!(
             r#"SELECT DISTINCT NULLIF(tvg_id, '') as "tvg_id?: String",
                       name as "name!: String",
                       NULLIF(country, '') as "country?: String"
                FROM channels
-               WHERE source_id = ? AND (logo_url IS NULL OR logo_url = '')"#,
+               WHERE source_id = ?"#,
             source_id
         )
         .fetch_all(self.pool)

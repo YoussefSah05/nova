@@ -409,6 +409,9 @@ function setupInvoke(
         return Promise.resolve();
       case "get_profile_settings":
         return Promise.resolve({});
+      case "match_channel_logos":
+        // Directory logos are opt-in: the fixture profile has them off.
+        return Promise.resolve(false);
       case "set_movie_favorite":
         return favoriteFails ? Promise.reject(new Error("database is locked")) : Promise.resolve();
       case "set_movie_in_watchlist":

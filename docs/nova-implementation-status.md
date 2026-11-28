@@ -18,6 +18,13 @@ along with lint/typecheck/build checks. Visual/device qualification and independ
 open. Contract, reconciliation and measurements:
 [`implementation/design-performance-stack-2026-11.md`](implementation/design-performance-stack-2026-11.md).
 
+### NOVA cohesion pass — 2026-11-28 (in progress)
+
+Stability, navigation, feature integration and performance work on
+`feat/nova-cohesion`, recorded in
+[`implementation/nova-cohesion-2026-11.md`](implementation/nova-cohesion-2026-11.md).
+Done so far: confident iptv-org channel logos replace unreliable provider logos.
+
 ### NOVA Spatial 2.0 — 2026-11-28
 
 The kit in `docs/design/nova-spatial-kit/` is implemented across Discover, Live, Movies, Series

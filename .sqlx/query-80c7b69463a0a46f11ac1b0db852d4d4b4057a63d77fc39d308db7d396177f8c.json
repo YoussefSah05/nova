@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT c.id as \"id!: i64\",\n                      c.name as \"name!: String\",\n                      COALESCE((SELECT d.url FROM directory_channel_logos d\n                                WHERE d.source_id = c.source_id\n                                  AND d.channel_key = COALESCE(lower(NULLIF(c.tvg_id, '')),\n                                                               'name:' || lower(c.name))\n                                  AND d.confidence_bp >= 9000),\n                               NULLIF(c.logo_url, ''),\n                               (SELECT l.url FROM epg_channel_logos l\n                                WHERE l.source_id = c.source_id\n                                  AND l.channel_key = lower(c.tvg_id)\n                                ORDER BY l.updated_at DESC LIMIT 1),\n                               (SELECT d.url FROM directory_channel_logos d\n                                WHERE d.source_id = c.source_id\n                                  AND d.channel_key = COALESCE(lower(NULLIF(c.tvg_id, '')),\n                                                               'name:' || lower(c.name))))\n                          as \"logo_url?: String\",\n                      wh.watched_at as \"watched_at!: i64\"\n               FROM watch_history wh\n               JOIN channels c ON c.id = wh.media_id\n               WHERE wh.media_kind = 'live' AND c.source_id = ?\n                 AND NOT EXISTS (SELECT 1 FROM continue_dismissals d\n                                 WHERE d.kind = 'live' AND d.target = CAST(c.id AS TEXT)\n                                   AND d.dismissed_at >= wh.watched_at)\n               ORDER BY wh.watched_at DESC\n               LIMIT ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: i64",
+        "ordinal": 0,
+        "type_info": "Integer"
+      },
+      {
+        "name": "name!: String",
+        "ordinal": 1,
+        "type_info": "Text"
+      },
+      {
+        "name": "logo_url?: String",
+        "ordinal": 2,
+        "type_info": "Null"
+      },
+      {
+        "name": "watched_at!: i64",
+        "ordinal": 3,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true,
+      false,
+      null,
+      false
+    ]
+  },
+  "hash": "80c7b69463a0a46f11ac1b0db852d4d4b4057a63d77fc39d308db7d396177f8c"
+}

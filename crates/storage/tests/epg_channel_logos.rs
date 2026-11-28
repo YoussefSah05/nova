@@ -152,7 +152,7 @@ async fn epg_icons_fill_missing_logos_and_survive_a_channel_rebuild() {
 }
 
 #[tokio::test]
-async fn directory_logos_are_the_last_fallback() {
+async fn confident_directory_logos_lead_and_weak_ones_only_fill_gaps() {
     use nova_storage::{ChannelLogoRepository, DirectoryLogoWrite};
     let dir = tempfile::tempdir().unwrap();
     let pool = init_profile_db(dir.path().join("profile.db").to_str().unwrap())
@@ -191,25 +191,30 @@ async fn directory_logos_are_the_last_fallback() {
     candidates.sort();
     assert_eq!(
         candidates,
-        vec!["BBC One", "No Id", "beIN Sports 1"],
-        "only channels without a provider logo"
+        vec!["BBC One", "CNN", "No Id", "beIN Sports 1", "beIN Sports 2"],
+        "every channel is matched, including those with a provider logo"
     );
 
-    let write = |key: &str, url: &str| DirectoryLogoWrite {
+    // 10000: same tvg-id; 9000: unique name in the country; 7500: worldwide name.
+    let write = |key: &str, url: &str, confidence_bp: i64| DirectoryLogoWrite {
         channel_key: key.into(),
         directory_id: "X.us".into(),
         url: url.into(),
-        method: "name",
-        confidence_bp: 9000,
+        method: if confidence_bp == 10_000 {
+            "tvg_id"
+        } else {
+            "name"
+        },
+        confidence_bp,
     };
     logos_repo
         .replace_directory_logos(
             source,
             &[
-                write("bbc1", "https://dir/bbc1.png"),
-                write("cnn.us", "https://dir/cnn.png"),
-                write("name:no id", "https://dir/noid.png"),
-                write("bein1", "https://dir/bein1.png"),
+                write("bbc1", "https://dir/bbc1.png", 7500),
+                write("cnn.us", "https://dir/cnn.png", 10_000),
+                write("name:no id", "https://dir/noid.png", 7500),
+                write("bein1", "https://dir/bein1.png", 9000),
             ],
         )
         .await
@@ -217,14 +222,13 @@ async fn directory_logos_are_the_last_fallback() {
     assert_eq!(
         logos(&pool, source).await,
         vec![
+            // A weak match never replaces an EPG logo...
             (
                 "BBC One".to_string(),
                 Some("https://epg/bbc1.png".to_string())
             ),
-            (
-                "CNN".to_string(),
-                Some("https://provider/cnn.png".to_string())
-            ),
+            // ...but a confident one replaces the provider's.
+            ("CNN".to_string(), Some("https://dir/cnn.png".to_string())),
             (
                 "No Id".to_string(),
                 Some("https://dir/noid.png".to_string())
@@ -243,8 +247,9 @@ async fn directory_logos_are_the_last_fallback() {
         .list_groups(source, None, None, None, false, false, 100, 0)
         .await
         .unwrap();
+    // A bundle takes a member's confident directory logo first.
     let bein = groups.iter().find(|g| g.group == "bein sports").unwrap();
-    assert_eq!(bein.logo_url.as_deref(), Some("https://provider/bein2.png"));
+    assert_eq!(bein.logo_url.as_deref(), Some("https://dir/bein1.png"));
 
     logos_repo.clear_directory_logos().await.unwrap();
     assert_eq!(logos(&pool, source).await[2].1, None);

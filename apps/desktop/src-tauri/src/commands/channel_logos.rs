@@ -2,8 +2,8 @@
 //!
 //! When the profile enabled it, `match_channel_logos` makes sure the compact
 //! directory index is on device (downloading the public `channels.json` +
-//! `logos.json` at most once a week), then matches the channels that have no
-//! provider logo in the background (`nova_artwork::directory`) and stores the
+//! `logos.json` at most once a week), then matches every channel in the
+//! background (`nova_artwork::directory`) and stores the
 //! result. Nothing leaves the device but those two downloads: channel names are
 //! never sent anywhere. Progress: `artwork:channel-logos`.
 
@@ -258,7 +258,7 @@ fn progress(
     }
 }
 
-/// Match one source's logo-less channels and store the result.
+/// Match every channel of one source and store the result.
 async fn match_source(
     pool: &sqlx::SqlitePool,
     dir: Arc<Directory>,
@@ -454,7 +454,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn fills_only_channels_without_a_provider_logo() {
+    async fn sure_matches_replace_provider_logos_and_weak_ones_only_fill_gaps() {
         let tmp = tempfile::tempdir().unwrap();
         let pool = nova_storage::init_profile_db(tmp.path().join("p.db").to_str().unwrap())
             .await
@@ -469,6 +469,8 @@ mod tests {
             (None, "TF1", Some("FR"), None),
             (None, "M6", Some("FR"), Some("https://provider/m6.png")),
             (None, "Unknown Local TV", Some("FR"), None),
+            // No country: only a worldwide (weak) name match is possible.
+            (None, "Arte", None, Some("https://provider/arte.png")),
         ] {
             sqlx::query(
                 "INSERT INTO channels (source_id, tvg_id, name, country, logo_url, stream_url)
@@ -491,10 +493,15 @@ mod tests {
                 entry("CNN.us", "CNN", "US"),
                 entry("TF1.fr", "TF1", "FR"),
                 entry("M6.fr", "M6", "FR"),
+                entry("Arte.fr", "Arte", "FR"),
             ],
         });
         let (matched, candidates) = match_source(&pool, dir, source).await.unwrap();
-        assert_eq!((matched, candidates), (2, 3));
+        assert_eq!(
+            (matched, candidates),
+            (4, 5),
+            "every channel is a candidate"
+        );
 
         let mut logos: Vec<(String, Option<String>)> = ChannelRepository::new(&pool)
             .list(
@@ -518,8 +525,11 @@ mod tests {
         assert_eq!(
             logos,
             vec![
+                // A weak match keeps the provider's logo...
+                ("Arte".into(), Some("https://provider/arte.png".into())),
                 ("CNN HD".into(), Some("https://dir/CNN.us.png".into())),
-                ("M6".into(), Some("https://provider/m6.png".into())),
+                // ...a sure one (unique name in the channel's country) replaces it.
+                ("M6".into(), Some("https://dir/M6.fr.png".into())),
                 ("TF1".into(), Some("https://dir/TF1.fr.png".into())),
                 ("Unknown Local TV".into(), None),
             ]

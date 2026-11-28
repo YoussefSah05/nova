@@ -1093,7 +1093,12 @@ impl<'a> WatchHistoryRepository<'a> {
         let rows = sqlx::query!(
             r#"SELECT c.id as "id!: i64",
                       c.name as "name!: String",
-                      COALESCE(NULLIF(c.logo_url, ''),
+                      COALESCE((SELECT d.url FROM directory_channel_logos d
+                                WHERE d.source_id = c.source_id
+                                  AND d.channel_key = COALESCE(lower(NULLIF(c.tvg_id, '')),
+                                                               'name:' || lower(c.name))
+                                  AND d.confidence_bp >= 9000),
+                               NULLIF(c.logo_url, ''),
                                (SELECT l.url FROM epg_channel_logos l
                                 WHERE l.source_id = c.source_id
                                   AND l.channel_key = lower(c.tvg_id)

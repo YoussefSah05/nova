@@ -139,7 +139,12 @@ impl<'a> ChannelRepository<'a> {
         let rows = match sort {
             ContentSort::RecentlyAdded => sqlx::query!(
                 r#"SELECT id as "id!: i64", source_id, tvg_id, name, country, category, raw_group,
-                        COALESCE(NULLIF(logo_url, ''), (SELECT l.url FROM epg_channel_logos l
+                        COALESCE((SELECT d.url FROM directory_channel_logos d
+                            WHERE d.source_id = channels.source_id
+                              AND d.channel_key = COALESCE(lower(NULLIF(channels.tvg_id, '')),
+                                                           'name:' || lower(channels.name))
+                              AND d.confidence_bp >= 9000),
+                                 NULLIF(logo_url, ''), (SELECT l.url FROM epg_channel_logos l
                             WHERE l.source_id = channels.source_id
                               AND l.channel_key = lower(channels.tvg_id)
                             ORDER BY l.updated_at DESC LIMIT 1),
@@ -190,7 +195,12 @@ impl<'a> ChannelRepository<'a> {
             // Title/year/rating orders are movie-only: natural order here.
             ContentSort::Default | ContentSort::Title | ContentSort::Year | ContentSort::Rating => sqlx::query!(
                 r#"SELECT id as "id!: i64", source_id, tvg_id, name, country, category, raw_group,
-                        COALESCE(NULLIF(logo_url, ''), (SELECT l.url FROM epg_channel_logos l
+                        COALESCE((SELECT d.url FROM directory_channel_logos d
+                            WHERE d.source_id = channels.source_id
+                              AND d.channel_key = COALESCE(lower(NULLIF(channels.tvg_id, '')),
+                                                           'name:' || lower(channels.name))
+                              AND d.confidence_bp >= 9000),
+                                 NULLIF(logo_url, ''), (SELECT l.url FROM epg_channel_logos l
                             WHERE l.source_id = channels.source_id
                               AND l.channel_key = lower(channels.tvg_id)
                             ORDER BY l.updated_at DESC LIMIT 1),
@@ -371,7 +381,12 @@ impl<'a> ChannelRepository<'a> {
     ) -> Result<Vec<Channel>, StorageError> {
         let rows = sqlx::query!(
             r#"SELECT id as "id!: i64", source_id, tvg_id, name, country, category, raw_group,
-                        COALESCE(NULLIF(logo_url, ''), (SELECT l.url FROM epg_channel_logos l
+                        COALESCE((SELECT d.url FROM directory_channel_logos d
+                            WHERE d.source_id = channels.source_id
+                              AND d.channel_key = COALESCE(lower(NULLIF(channels.tvg_id, '')),
+                                                           'name:' || lower(channels.name))
+                              AND d.confidence_bp >= 9000),
+                                 NULLIF(logo_url, ''), (SELECT l.url FROM epg_channel_logos l
                             WHERE l.source_id = channels.source_id
                               AND l.channel_key = lower(channels.tvg_id)
                             ORDER BY l.updated_at DESC LIMIT 1),
