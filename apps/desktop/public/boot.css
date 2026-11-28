@@ -1,4 +1,4 @@
-/* Painted before any bundle loads: the Nova mark on the app surface, so launch
+/* Painted before any bundle loads: the NOVA wordmark on the app surface, so launch
    never flashes white or an unstyled page. A file, not an inline <style>: the
    CSP must stay hash-free so style attributes keep working (log_redaction.rs). */
 html {
@@ -21,7 +21,7 @@ html {
   pointer-events: none;
 }
 #nova-boot img {
-  height: 112px;
+  height: 88px;
   width: auto;
   animation: nova-boot-in 400ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }

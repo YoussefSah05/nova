@@ -168,7 +168,6 @@ when extending the library.
 
 | Resource | Status in Nova |
 | --- | --- |
-| [Paper Design Liquid Logo](https://github.com/paper-design/liquid-logo) | Vendored shader + logo parser in `src/vendor/liquid-logo/` (PolyForm Shield 1.0.0, notice kept); retained for legacy profile surfaces; unsuitable for the new orbital wordmark until its shader is restyled. |
 | [Liquid Glass JS](https://github.com/dashersw/liquid-glass-js) | MIT. Its material is expressed as `.nova-glass-control`. Refraction samples known artwork, never page captures or video. |
 | [React Three Fiber](https://github.com/pmndrs/react-three-fiber), [docs](https://r3f.docs.pmnd.rs/) | Installed (R3F 9 + drei, MIT) for the profile arc and Orbit poster journey; lazy, gated, one scene at a time. |
 | [Shader Gradient](https://github.com/ruucm/shadergradient) | Installed (`@shadergradient/react`, MIT) as `ShaderBackdrop` on legacy surfaces; unsuitable as a default Orbit backdrop because content artwork owns the Aura. |

@@ -142,7 +142,7 @@ export const SideRail = memo(function SideRail({
         onClick={() => nav.switchTo("home")}
         aria-label="NOVA, Discover"
       >
-        <NovaMark size={30} className="nova-rail-mark" />
+        <NovaMark size={34} className="nova-rail-mark" />
         <NovaLogo height={26} className="nova-rail-wordmark" />
       </button>
 

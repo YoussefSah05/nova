@@ -95,3 +95,12 @@ windowed (traffic-light clearance) and the 700px bottom bar.
 
 **Open.** At 700px the Orbit toolbars overflow. The desktop window's minimum
 width is 1024px, so this only matters for a future narrow/mobile layout.
+
+**Follow-up (user request).** The section icons now sit on the window's
+vertical middle: the rail is a three-row grid (brand / sections / foot) with
+equal flexible rows, plus tighter rows below 760px of height. The old star-lit
+N is replaced by the orbital logo: a compact orbital mark (`nova-orbit-mark.svg`:
+thin N, gold arc, star) in the collapsed rail and the favicon, and the wordmark
+on the boot screen. The unused `LiquidMark` and its vendored shader
+(`vendor/liquid-logo`), which only drew the old N, are removed. The macOS app
+icon is still the old N.

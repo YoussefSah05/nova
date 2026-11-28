@@ -33,7 +33,21 @@ The letterforms are **Bricolage Grotesque**, Nova's display typeface, so the log
 speak with one voice. The gold is Nova's accent, and the dark tile is the cinema before the
 lights come up.
 
-## Versions
+## The orbital wordmark (current, 2026-11)
+
+The interface now uses the orbital wordmark: a thin-stroke **NOVA** whose golden orbit arc sweeps
+over the letters and ends in a four-point star. Where the word does not fit, the compact mark keeps
+the same drawing: the thin N, the orbit arc and the star on it.
+
+| File | Use |
+|---|---|
+| `nova-orbit-logo.svg` | The wordmark: boot screen, launch header, expanded sidebar, About |
+| `nova-orbit-mark.svg` | The compact mark: collapsed sidebar, favicon (on a dark tile) |
+
+The files below are the earlier star-lit N. The macOS app icon still uses them until a new
+icon is drawn from the orbital mark.
+
+## Earlier versions
 
 | File | Use |
 |---|---|
@@ -51,8 +65,8 @@ All files are in [`assets/brand/`](assets/brand/); PNG exports are in
 
 - **macOS app icon** (`apps/desktop/src-tauri/icons/`): the detailed icon from 128 px up, the
   small-size icon at 16–64 px.
-- **Boot screen**, before the interface loads: the mark.
-- **Top bar**: the mark (small-size drawing).
+- **Boot screen**, before the interface loads: the orbital wordmark.
+- **Sidebar**: the orbital mark when collapsed, the wordmark when open.
 - **Launch screen header**: the full logo; **welcome screen**: the large mark.
 - **Empty library** ("Your library starts with a playlist"): the large mark.
 - **Settings → Profile & about**: the full logo.

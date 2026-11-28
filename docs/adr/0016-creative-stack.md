@@ -21,7 +21,7 @@ Adopt a bounded creative stack, each part behind one gate (`useEffectsAllowed`, 
 | --- | --- | --- |
 | three, @react-three/fiber 9, @react-three/drei | MIT | 3D scenes: profile picker arc, collection stacks, poster wall |
 | @shadergradient/react | MIT | Animated light field behind launch, profiles, import, empty states |
-| Liquid Logo (paper-design), vendored in `src/vendor/liquid-logo/` | PolyForm Shield 1.0.0 (notice kept) | The liquid-metal N mark |
+| Liquid Logo (paper-design), vendored in `src/vendor/liquid-logo/` | PolyForm Shield 1.0.0 (notice kept) | The liquid-metal N mark (removed 2026-11 with the old N; the orbital logo replaced it) |
 | Liquid Glass (dashersw), as a CSS material plus artwork-sampling refraction | MIT | Glass controls over still artwork |
 | GSAP (+ SplitText, Flip) | GSAP Standard "no charge" licence | Hero title reveals, poster → page Flip |
 | Lenis | MIT | Smooth wheel scrolling on editorial pages only |
