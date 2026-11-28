@@ -317,12 +317,8 @@ export function AddSourceModal({ profileId, onDone, onCancel }: AddSourceModalPr
                   >
                     <span
                       className={cn(
-                        "flex h-6 w-6 items-center justify-center rounded-full border text-xs",
-                        step.complete
-                          ? "border-primary bg-primary/10 text-primary"
-                          : step.active
-                            ? "border-primary text-primary"
-                            : "border-border text-muted-foreground"
+                        "flex h-6 w-6 items-center justify-center text-sm",
+                        step.complete || step.active ? "text-primary" : "text-muted-foreground"
                       )}
                       aria-hidden
                     >

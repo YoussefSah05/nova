@@ -2,7 +2,7 @@
 
 import { lazy, Suspense, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRight, Bookmark, Check, Info, Play, Radio, RotateCcw } from "@/components/icons";
+import { ArrowRight, Bookmark, Info, Play, Radio, RotateCcw, Saved } from "@/components/icons";
 import type { ContinueWatchingItem } from "@/types";
 import type { BrowseItem } from "@/features/browse/queries";
 import { movieToItem, seriesToItem } from "@/features/browse/queries";
@@ -439,7 +439,7 @@ export function FocalAtlas({
                 onClick={() => void save()}
                 data-nav-item
               >
-                {saved ? <Check aria-hidden /> : <Bookmark aria-hidden />}
+                {saved ? <Saved aria-hidden /> : <Bookmark aria-hidden />}
               </Button>
             )}
           </div>

@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { ChevronDown, Headphones, Play } from "@/components/icons";
+import { ChevronDown, Headphones } from "@/components/icons";
 
+import { PrimaryAction } from "@/components/controls";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -134,14 +135,14 @@ export function PlayWithCaptions({
       {prepare && (
         <CaptionPrepare target={prepare} audioTrack={audioTrack} menuOpened={menuOpened} />
       )}
-      <Button
-        size={size}
+      <PrimaryAction
+        small={size === "sm"}
         disabled={disabled}
-        className="gap-2 rounded-r-none"
+        className="mr-3"
         onClick={() => start("off")}
       >
-        <Play className="h-4 w-4 fill-current" strokeWidth={1.5} aria-hidden /> {label}
-      </Button>
+        {label}
+      </PrimaryAction>
       <DropdownMenu
         onOpenChange={(open) => {
           if (!open) return;

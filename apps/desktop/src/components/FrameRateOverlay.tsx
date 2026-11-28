@@ -187,7 +187,7 @@ function FrameRatePanel({ onClose }: { onClose: () => void }) {
           <button
             type="button"
             onClick={() => setSessions([])}
-            className="rounded bg-white/10 px-2 py-0.5 hover:bg-white/20"
+            className="og-action is-small !min-h-8"
           >
             Clear
           </button>
@@ -195,7 +195,7 @@ function FrameRatePanel({ onClose }: { onClose: () => void }) {
             type="button"
             onClick={onClose}
             aria-label="Hide frame rate"
-            className="rounded bg-white/10 px-2 py-0.5 hover:bg-white/20"
+            className="og-action is-small !min-h-8"
           >
             ✕
           </button>

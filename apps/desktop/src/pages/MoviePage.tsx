@@ -315,7 +315,7 @@ function MovieHero({
               {genres.slice(0, 4).map((g) => (
                 <li
                   key={g}
-                  className="rounded-full bg-white/[0.08] px-2.5 py-1 text-xs text-white/85"
+                  className="text-[11px] uppercase tracking-[0.2em] text-white/80 [&:not(:last-child)]:after:ml-2 [&:not(:last-child)]:after:text-white/30 [&:not(:last-child)]:after:content-['·']"
                 >
                   {g}
                 </li>
@@ -426,7 +426,6 @@ function Credits({
     <section aria-label="Credits" className="flex flex-col gap-8">
       {(facts?.cast?.length ?? 0) > 0 && (
         <div className="flex flex-col gap-4">
-          <h2 className="font-display text-[28px] font-medium">Cast</h2>
           <CastStrip cast={facts?.cast ?? []} people={[]} peopleLabel="" />
         </div>
       )}
@@ -445,7 +444,7 @@ function Credits({
           {detail!.keywords.map((k) => (
             <li
               key={k}
-              className="rounded-full border border-white/10 px-2.5 py-1 text-xs text-white/70"
+              className="text-xs text-white/70 [&:not(:last-child)]:after:ml-2 [&:not(:last-child)]:after:text-white/30 [&:not(:last-child)]:after:content-['·']"
             >
               {k}
             </li>

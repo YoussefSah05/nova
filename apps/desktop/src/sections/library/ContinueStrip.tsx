@@ -143,13 +143,15 @@ function ContinueCard({
         aria-label={`${live ? "Watch" : "Resume"} ${item.title}${episode ? `, ${episode}` : ""}, ${label}`}
         data-nav-item
       >
-        <span className="relative block aspect-video w-full bg-[#101219]">
+        <span className="relative block aspect-video w-full overflow-hidden bg-[#101219]">
           {live ? (
-            <span className="grid h-full w-full place-items-center p-[18%]">
+            // Channel logos come in every size and shape: keep each inside a
+            // fixed box in the middle of the frame, above the action label.
+            <span className="absolute inset-x-[22%] bottom-[30%] top-[14%] flex items-center justify-center">
               <Artwork
                 src={item.posterUrl}
                 alt=""
-                className="max-h-full max-w-full object-contain"
+                className="h-full w-full object-contain"
                 fallback={<Radio className="h-8 w-8 text-[var(--nova-muted)]" aria-hidden />}
               />
             </span>
@@ -164,10 +166,8 @@ function ContinueCard({
             className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/10 to-transparent"
             aria-hidden
           />
-          <span className="absolute bottom-3 left-3 flex items-center gap-2 text-[13px] font-medium text-[var(--nova-text)]">
-            <span className="grid h-8 w-8 place-items-center rounded-full bg-[var(--nova-starlight)] text-[#1a1206]">
-              <Play size={14} aria-hidden />
-            </span>
+          <span className="absolute bottom-3 left-4 flex items-center gap-2.5 text-[11.5px] font-medium uppercase tracking-[0.2em] text-[var(--nova-text)] [text-shadow:0_1px_8px_rgba(0,0,0,0.7)]">
+            <Play size={20} className="text-[var(--og-accent)]" aria-hidden />
             {live ? "Watch" : item.upNext ? "Play next" : "Resume"}
           </span>
           {!live && pct > 0 && (
@@ -192,7 +192,7 @@ function ContinueCard({
       <button
         type="button"
         onClick={onRemove}
-        className="absolute bottom-4 right-3 grid h-11 w-11 place-items-center rounded-full text-[var(--nova-muted)] transition-colors hover:bg-white/[0.08] hover:text-[var(--nova-text)] focus-visible:outline-2 focus-visible:outline-[var(--nova-focus)]"
+        className="og-action is-icon is-quiet absolute bottom-4 right-3"
         aria-label={`Remove ${item.title} from Continue watching`}
         title="Remove from Continue watching"
         data-nav-item

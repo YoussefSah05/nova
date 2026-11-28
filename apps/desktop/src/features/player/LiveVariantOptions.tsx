@@ -37,7 +37,7 @@ export function LiveVariantOptions({
       {query.isError && (
         <button
           type="button"
-          className="px-3 py-2 text-left hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="og-action is-small is-quiet mx-2 !justify-start text-left"
           onClick={() => void query.refetch()}
         >
           Could not load variants. Retry

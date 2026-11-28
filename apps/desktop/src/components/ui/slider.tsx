@@ -15,11 +15,13 @@ const Slider = React.forwardRef<
     )}
     {...props}
   >
-    <SliderPrimitive.Track className="relative h-1 w-full grow overflow-hidden rounded-full bg-white/25">
-      <SliderPrimitive.Range className="absolute h-full bg-primary" />
+    {/* Open Geometry: a hairline track, the filled part in amber, and an
+        open ring for the thumb (filled while held). */}
+    <SliderPrimitive.Track className="relative h-px w-full grow bg-white/30">
+      <SliderPrimitive.Range className="absolute h-full bg-[var(--og-accent)]" />
     </SliderPrimitive.Track>
     <SliderPrimitive.Thumb
-      className="block h-3 w-3 rounded-full bg-primary shadow ring-0 transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring hover:scale-110 disabled:pointer-events-none"
+      className="block h-3.5 w-3.5 rounded-full border-[1.5px] border-[var(--og-accent)] bg-[var(--nova-bg)] transition-colors hover:bg-[var(--og-accent-soft)] active:bg-[var(--og-accent)] focus-visible:outline focus-visible:outline-[1.5px] focus-visible:outline-offset-2 focus-visible:outline-[var(--og-accent)] disabled:pointer-events-none"
       aria-label="Value"
     />
   </SliderPrimitive.Root>

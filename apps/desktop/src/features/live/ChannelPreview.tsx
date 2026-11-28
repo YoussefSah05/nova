@@ -130,7 +130,7 @@ export const ChannelPreview = memo(function ChannelPreview({
         <div className="flex-1" />
         <div className="flex shrink-0 items-center gap-2.5">
           <Button onClick={() => onPlay(channel)} className="h-11 flex-1 gap-2">
-            <PlayIcon className="h-4 w-4 fill-current" strokeWidth={1.5} aria-hidden />
+            <PlayIcon className="h-4 w-4" strokeWidth={1.5} aria-hidden />
             Watch
           </Button>
           <FavoriteButton

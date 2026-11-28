@@ -66,7 +66,7 @@ export const FacetBar = memo(function FacetBar({
             ]}
             onChange={(v) => onChange(m.kind, v === ANY ? "" : v)}
             ariaLabel={FACET_LABELS[m.kind]}
-            className="h-9 min-w-[150px] rounded-[10px] border-white/10 bg-white/[0.04]"
+            className="min-w-[150px]"
           />
         ))}
       {facets.length > 0 && <span aria-hidden className="mx-1 h-6 w-px bg-white/[0.12]" />}
@@ -77,8 +77,8 @@ export const FacetBar = memo(function FacetBar({
           onClick={() => onChange(f.kind, "")}
           aria-label={`Clear ${FACET_LABELS[f.kind]} filter`}
           className={cn(
-            "flex h-[30px] max-w-[16rem] items-center gap-1.5 rounded-lg border pl-3 pr-2 text-xs font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-            "border-primary/45 bg-primary/[0.12] text-[var(--color-brand-hover)] hover:bg-primary/20"
+            "og-action is-inline is-accent !min-h-11 max-w-[16rem] !gap-2 !px-1 text-xs",
+            "underline decoration-[rgba(255,193,138,0.6)] underline-offset-[7px]"
           )}
         >
           <span className="text-white/55">{FACET_LABELS[f.kind]}</span>
@@ -87,11 +87,7 @@ export const FacetBar = memo(function FacetBar({
         </button>
       ))}
       {facets.length > 1 && (
-        <button
-          type="button"
-          onClick={onClear}
-          className="h-[30px] rounded-full px-2 text-xs text-white/60 transition-colors hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
+        <button type="button" onClick={onClear} className="og-action is-quiet is-small">
           Clear all
         </button>
       )}

@@ -90,12 +90,8 @@ export function CinemaEpisodeBrowser({
                 key={s}
                 type="button"
                 onClick={() => setSeason(s)}
-                className={cn(
-                  "shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-colors",
-                  s === season
-                    ? "bg-white/20 text-white"
-                    : "bg-white/5 text-white/60 hover:bg-white/10"
-                )}
+                aria-pressed={s === season}
+                className="og-action is-small shrink-0"
               >
                 Season {s}
               </button>
@@ -142,11 +138,12 @@ export function CinemaEpisodeBrowser({
                     )}
                   >
                     {active ? (
-                      <span className="rounded-full bg-[var(--color-accent)] px-2 py-0.5 text-[10px] font-semibold text-white">
+                      <span className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.2em] text-[var(--og-accent)]">
+                        <Play size={16} aria-hidden />
                         Now playing
                       </span>
                     ) : (
-                      <Play className="h-6 w-6 fill-current text-white" />
+                      <Play className="h-6 w-6 text-white" />
                     )}
                   </div>
                 </div>

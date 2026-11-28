@@ -46,7 +46,7 @@ export function AudioLanguageBanner({
   return (
     <div
       aria-label={label}
-      className="flex flex-wrap items-center gap-2 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-xs text-white/65"
+      className="flex flex-wrap items-center gap-2 py-1 text-xs text-white/65"
     >
       <Headphones className="h-4 w-4 shrink-0" strokeWidth={1.5} aria-hidden />
       <span className="font-medium text-white/80">{label}</span>
@@ -59,7 +59,7 @@ export function AudioLanguageBanner({
             variant="ghost"
             size="sm"
             onClick={retry}
-            className="h-6 px-2 text-xs"
+            className="!min-h-8 text-xs"
             aria-label={`Retry ${label.toLowerCase()} information`}
           >
             Retry
@@ -74,7 +74,7 @@ export function AudioLanguageBanner({
                   <span
                     title={languageName(code)}
                     aria-label={languageName(code)}
-                    className="inline-flex rounded border border-primary/25 bg-primary/10 px-2 py-0.5 font-medium tracking-wide text-primary"
+                    className="inline-flex font-medium uppercase tracking-[0.16em] text-primary"
                   >
                     {code.toUpperCase()}
                   </span>

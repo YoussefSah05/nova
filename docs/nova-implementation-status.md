@@ -18,6 +18,14 @@ along with lint/typecheck/build checks. Visual/device qualification and independ
 open. Contract, reconciliation and measurements:
 [`implementation/design-performance-stack-2026-11.md`](implementation/design-performance-stack-2026-11.md).
 
+### NOVA Open Geometry controls — 2026-11-28
+
+Every control in the app is redrawn in the Open Geometry language (glyphs,
+tracked type, orbital arcs, star markers, hairlines; no containers), and the
+icon set is the Open Geometry glyph set (lucide-react removed). My Universe now
+opens on Orbit. Coverage, checks and open items:
+[`implementation/open-geometry-2026-11.md`](implementation/open-geometry-2026-11.md).
+
 ### NOVA cohesion pass — 2026-11-28 (in progress)
 
 Stability, navigation, feature integration and performance work on

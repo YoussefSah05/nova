@@ -19,7 +19,7 @@ export function PlayerNotice({ notice }: { notice: Notice | null }) {
         <span
           key={notice.id}
           className={cn(
-            "nova-glass rounded-full px-4 py-1.5 text-sm font-medium tabular-nums text-white",
+            "px-4 py-1.5 text-[13px] font-medium uppercase tracking-[0.18em] tabular-nums text-white [text-shadow:0_1px_10px_rgba(0,0,0,0.85)]",
             notice.leaving
               ? "animate-[nova-notice-out_150ms_var(--ease-exit)_forwards]"
               : "animate-[nova-notice-in_200ms_var(--ease-enter)]"
@@ -62,7 +62,7 @@ export function ChannelSwitchError({
         type="button"
         aria-label="Dismiss channel switching error"
         onClick={dismiss}
-        className="rounded p-1 transition-colors hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="og-action is-icon is-quiet is-small"
       >
         <X className="h-4 w-4" strokeWidth={1.5} />
       </button>

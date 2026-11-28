@@ -36,6 +36,7 @@ import {
   Volume2,
   VolumeX,
   X,
+  Glyph,
 } from "@/components/icons";
 
 import {
@@ -86,12 +87,8 @@ const STATE_TEXT: Record<Exclude<RemoteState, "connecting" | "seeking">, string>
   paused: "Paused",
 };
 
-const roundButton = cn(
-  "flex items-center justify-center rounded-full text-white/85 transition-[background-color,color,transform,opacity] duration-200 ease-[var(--ease-enter)]",
-  "hover:bg-white/10 hover:text-white active:scale-95",
-  "outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-[#0c0c10]",
-  "disabled:pointer-events-none disabled:opacity-40"
-);
+// Open Geometry actions (styles/open-geometry.css): glyphs with no container.
+const roundButton = cn("og-action is-icon", "disabled:pointer-events-none disabled:opacity-40");
 
 /// The TV's caption tracks and which one shows (`null`: none), and the
 /// look the TV can take: text colour, and a box or bare text.
@@ -271,7 +268,7 @@ export function RemotePlaybackScreen({
             <Artwork poster={poster} isLive={isLive} title={title} />
           </motion.div>
           <motion.div variants={fadeUp} className="min-w-0 max-w-2xl pb-1">
-            <div className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.06] py-1.5 pl-2 pr-3 text-xs">
+            <div className="inline-flex items-center gap-2 text-xs uppercase tracking-[0.18em]">
               <span className="flex h-5 w-5 items-center justify-center text-primary [&_svg]:h-4 [&_svg]:w-4">
                 {icon}
               </span>
@@ -300,7 +297,8 @@ export function RemotePlaybackScreen({
               />
               <span className={cn(state === "seeking" && "tabular-nums text-white")}>{status}</span>
               {isLive && !handingOff && (
-                <span className="ml-1 rounded bg-primary px-1.5 py-0.5 text-[12px] font-medium leading-none text-primary-foreground">
+                <span className="ml-1 inline-flex items-center gap-1.5 text-[11px] font-semibold tracking-[0.2em] text-[var(--og-live)]">
+                  <Glyph name="live" size={16} aria-hidden />
                   LIVE
                 </span>
               )}
@@ -348,7 +346,7 @@ export function RemotePlaybackScreen({
                   disabled={!seekable}
                   aria-label="Back 10 seconds"
                   title="Back 10 seconds (J)"
-                  className={cn(roundButton, "h-11 w-11")}
+                  className={roundButton}
                 >
                   <RotateCcw className="h-5 w-5" strokeWidth={1.5} />
                 </button>
@@ -360,16 +358,9 @@ export function RemotePlaybackScreen({
                 disabled={handingOff}
                 aria-label={paused ? "Play" : "Pause"}
                 title={paused ? "Play (Space)" : "Pause (Space)"}
-                className={cn(
-                  roundButton,
-                  "h-14 w-14 bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground"
-                )}
+                className={cn(roundButton, "is-accent is-large !h-16 !w-16")}
               >
-                {paused ? (
-                  <Play className="ml-0.5 h-6 w-6" strokeWidth={1.5} />
-                ) : (
-                  <Pause className="h-6 w-6" strokeWidth={1.5} />
-                )}
+                {paused ? <Play size={34} /> : <Pause size={34} />}
               </button>
               {!isLive && (
                 <button
@@ -378,7 +369,7 @@ export function RemotePlaybackScreen({
                   disabled={!seekable}
                   aria-label="Forward 10 seconds"
                   title="Forward 10 seconds (L)"
-                  className={cn(roundButton, "h-11 w-11")}
+                  className={roundButton}
                 >
                   <RotateCw className="h-5 w-5" strokeWidth={1.5} />
                 </button>
@@ -389,7 +380,7 @@ export function RemotePlaybackScreen({
                   onClick={next.onPlay}
                   disabled={handingOff}
                   title={`Next: ${next.label}`}
-                  className={cn(roundButton, "ml-2 h-11 max-w-[260px] gap-2 px-4 text-sm")}
+                  className="og-action ml-2 max-w-[260px]"
                 >
                   <SkipForward className="h-4 w-4 shrink-0" strokeWidth={1.5} />
                   <span className="truncate">Next · {next.label}</span>
@@ -405,7 +396,7 @@ export function RemotePlaybackScreen({
                   disabled={handingOff || !controls.toggleMute}
                   aria-label={tv?.muted ? "Unmute the TV" : "Mute the TV"}
                   title={tv?.muted ? "Unmute (M)" : "Mute (M)"}
-                  className={cn(roundButton, "h-10 w-10")}
+                  className={roundButton}
                 >
                   <VolumeIcon className="h-5 w-5" strokeWidth={1.5} />
                 </button>
@@ -437,8 +428,8 @@ export function RemotePlaybackScreen({
                 <p
                   data-lit={noteLit || undefined}
                   className={cn(
-                    "hidden items-center gap-2 rounded-full px-3 py-1.5 text-xs transition-colors duration-200 ease-[var(--ease-enter)] lg:flex",
-                    noteLit ? "bg-primary/15 text-white" : "text-white/50"
+                    "hidden items-center gap-2 px-1 py-1.5 text-xs transition-colors duration-200 ease-[var(--ease-enter)] lg:flex",
+                    noteLit ? "text-white" : "text-white/50"
                   )}
                 >
                   <Volume2
@@ -459,12 +450,8 @@ export function RemotePlaybackScreen({
                     disabled={handingOff}
                     aria-label={`Captions on the TV: ${captionsLabel(captions)}`}
                     title="Captions on the TV"
-                    className={cn(
-                      roundButton,
-                      "ml-2 h-10 w-10",
-                      captions.selected !== null &&
-                        "bg-primary/15 text-primary hover:bg-primary/25 hover:text-primary"
-                    )}
+                    className={cn(roundButton, "ml-2")}
+                    data-active={captions.selected !== null || undefined}
                   >
                     <Subtitles className="h-5 w-5" strokeWidth={1.5} />
                   </button>
@@ -540,10 +527,7 @@ export function RemotePlaybackScreen({
               ref={stopRef}
               type="button"
               onClick={onStop}
-              className={cn(
-                roundButton,
-                "ml-2 h-10 gap-2 bg-white/10 px-4 text-sm font-medium text-white hover:bg-white/20"
-              )}
+              className={cn("og-action", "ml-2")}
             >
               <X className="h-4 w-4" strokeWidth={1.5} />
               {stopLabel}
@@ -629,12 +613,12 @@ function HandOffSteps({ current, device }: { current: 0 | 1; device: string }) {
             <span
               aria-hidden
               className={cn(
-                "flex h-5 w-5 items-center justify-center rounded-full text-[12px] font-medium transition-colors duration-200",
+                "flex h-5 w-5 items-center justify-center text-[12px] font-medium tabular-nums transition-colors duration-200",
                 done
-                  ? "bg-primary text-primary-foreground"
+                  ? "text-[var(--og-accent)]"
                   : active
-                    ? "bg-primary/20 text-primary ring-1 ring-primary/60"
-                    : "bg-white/10 text-white/50"
+                    ? "text-[var(--og-accent)] underline underline-offset-4"
+                    : "text-white/50"
               )}
             >
               {done ? <Check className="h-3 w-3" strokeWidth={2} /> : i + 1}

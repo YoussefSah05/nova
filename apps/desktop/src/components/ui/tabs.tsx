@@ -11,10 +11,7 @@ const TabsList = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <TabsPrimitive.List
     ref={ref}
-    className={cn(
-      "inline-flex items-center justify-center gap-1 rounded-xl border border-border bg-card/60 p-1",
-      className
-    )}
+    className={cn("inline-flex flex-wrap items-center gap-1 gap-x-6", className)}
     {...props}
   />
 ));
@@ -27,7 +24,8 @@ const TabsTrigger = React.forwardRef<
   <TabsPrimitive.Trigger
     ref={ref}
     className={cn(
-      "inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium capitalize text-muted-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 hover:bg-white/5 hover:text-foreground data-[state=active]:bg-primary/10 data-[state=active]:text-primary data-[state=active]:shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--color-primary)_25%,transparent)]",
+      // Open Geometry: tracked text, an underline under the current tab.
+      "og-tab relative inline-flex min-h-11 items-center gap-2 rounded-md px-0.5 text-[12px] font-medium uppercase tracking-[0.2em] text-[var(--og-muted)] transition-colors disabled:pointer-events-none disabled:opacity-40 hover:text-[var(--og-ink)] data-[state=active]:text-[var(--og-accent)]",
       className
     )}
     {...props}

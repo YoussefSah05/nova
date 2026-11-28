@@ -58,12 +58,7 @@ function Segment({
       aria-label={ariaLabel}
       aria-pressed={active}
       onClick={onClick}
-      className={cn(
-        "flex h-8 min-w-8 flex-1 items-center justify-center rounded-md px-2 text-xs transition-colors",
-        active
-          ? "bg-primary font-medium text-primary-foreground"
-          : "bg-white/10 text-white/80 hover:bg-white/20"
-      )}
+      className={cn("og-action is-small !min-w-8 flex-1 !px-1")}
     >
       {children}
     </button>
@@ -126,8 +121,12 @@ export function CaptionStyleControls({
             aria-pressed={style.textColor === c.value}
             onClick={() => onChange({ textColor: c.value })}
             className={cn(
-              "h-8 w-8 rounded-full border-2 transition-transform hover:scale-105",
-              style.textColor === c.value ? "border-primary" : "border-white/25"
+              // A colour swatch is the value itself, so it stays a dot; the
+              // chosen one gets an amber ring with a gap.
+              "h-6 w-6 rounded-full outline-offset-[3px] transition-[outline-color]",
+              style.textColor === c.value
+                ? "outline outline-[1.5px] outline-[var(--og-accent)]"
+                : "outline outline-1 outline-transparent hover:outline-white/40"
             )}
             style={{ backgroundColor: c.swatch }}
           />

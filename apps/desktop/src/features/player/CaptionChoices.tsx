@@ -108,8 +108,9 @@ export function CaptionChoices({
                   role="radio"
                   aria-checked={targetLang === lang}
                   className={cn(
-                    "rounded px-2 py-2 text-xs transition-colors hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                    targetLang === lang && "bg-white/10 text-primary"
+                    "og-action is-small !px-1.5",
+                    targetLang === lang &&
+                      "!text-[var(--og-accent)] underline underline-offset-[6px]"
                   )}
                   onClick={() => onTargetChange?.(lang)}
                 >
@@ -126,7 +127,7 @@ export function CaptionChoices({
               <button
                 type="button"
                 onClick={onRetryTranslation}
-                className="mt-2 rounded px-2 py-1 text-xs text-primary hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="og-action is-accent is-small mt-1"
               >
                 Retry translation
               </button>

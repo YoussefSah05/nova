@@ -27,7 +27,7 @@ export const InterpretationChips = memo(function InterpretationChips({
         return (
           <span
             key={facetId(f)}
-            className="flex h-7 items-center gap-1 rounded-full border border-dashed border-white/25 pl-3 pr-1 text-xs text-white/80"
+            className="flex items-center gap-1.5 text-xs text-white/80 underline decoration-dashed decoration-white/30 underline-offset-[6px]"
           >
             <span className="text-white/50">{FACET_LABELS[f.kind]}</span>
             <span>{label}</span>
@@ -35,7 +35,7 @@ export const InterpretationChips = memo(function InterpretationChips({
               type="button"
               onClick={() => onDismiss(f)}
               aria-label={`Search “${label}” as words instead`}
-              className="ml-0.5 flex h-5 w-5 items-center justify-center rounded-full text-white/60 hover:bg-white/10 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="og-action is-icon is-quiet is-small"
             >
               <XIcon className="h-3 w-3" strokeWidth={1.5} aria-hidden />
             </button>

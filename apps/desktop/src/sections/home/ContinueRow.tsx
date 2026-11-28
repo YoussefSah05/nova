@@ -45,8 +45,8 @@ export function ContinueRow({ items }: { items: ContinueWatchingItem[] }) {
                   fallback={<PosterFallback title={item.title} />}
                 />
                 <span className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/10 to-transparent" />
-                <span className="nova-glass-control absolute left-1/2 top-1/2 flex h-12 w-12 -translate-x-1/2 -translate-y-1/2 scale-90 items-center justify-center rounded-full text-white opacity-0 transition-[opacity,transform] duration-200 group-hover/cw:scale-100 group-hover/cw:opacity-100 group-focus-visible/cw:scale-100 group-focus-visible/cw:opacity-100">
-                  <PlayIcon className="h-5 w-5 fill-current" strokeWidth={1.5} aria-hidden />
+                <span className="absolute bottom-3 left-3 text-[var(--og-accent)] [filter:drop-shadow(0_1px_6px_rgba(0,0,0,0.8))]">
+                  <PlayIcon size={22} aria-hidden />
                 </span>
                 {left && (
                   <span className="absolute bottom-3 right-3 text-[11px] font-semibold tabular-nums text-white/85">

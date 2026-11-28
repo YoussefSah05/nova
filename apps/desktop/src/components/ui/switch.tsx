@@ -10,14 +10,16 @@ const Switch = React.forwardRef<
   <SwitchPrimitive.Root
     ref={ref}
     className={cn(
-      "peer inline-flex h-[22px] w-[38px] shrink-0 cursor-pointer items-center rounded-full p-[2px] shadow-[inset_0_0_0_1px_rgba(255,255,255,0.08)] transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-45 data-[state=checked]:bg-primary data-[state=unchecked]:bg-white/[0.16]",
+      // Open Geometry: a hairline with a ring that travels along it and fills
+      // in amber when on. 44 px tall target, 36 × 14 drawing.
+      "og-switch peer relative inline-flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center bg-transparent text-[var(--og-muted)] focus-visible:rounded-[4px] focus-visible:outline-[1.5px] focus-visible:outline-offset-0 focus-visible:outline-[var(--og-accent)] disabled:cursor-not-allowed disabled:opacity-40 data-[state=checked]:text-[var(--og-accent)]",
       className
     )}
     {...props}
   >
     <SwitchPrimitive.Thumb
       className={cn(
-        "pointer-events-none block h-[18px] w-[18px] rounded-full bg-white shadow-[0_1px_3px_rgba(0,0,0,0.35),0_0_0_0.5px_rgba(0,0,0,0.1)] ring-0 transition-transform duration-200 ease-[var(--ease-spring)] data-[state=checked]:translate-x-4 data-[state=unchecked]:translate-x-0 motion-reduce:transition-none"
+        "og-switch-thumb pointer-events-none block h-3 w-3 rounded-full border-[1.5px] border-current bg-[var(--nova-bg)] transition-[transform,background-color] duration-200 ease-[var(--nova-ease)] data-[state=checked]:translate-x-[11px] data-[state=checked]:bg-current data-[state=unchecked]:-translate-x-[11px] motion-reduce:transition-none"
       )}
     />
   </SwitchPrimitive.Root>

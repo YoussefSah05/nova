@@ -206,7 +206,7 @@ export function PlayerPanel({
                 type="button"
                 aria-label="Back"
                 onClick={back}
-                className="flex h-8 w-8 items-center justify-center rounded-full text-white/80 hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="og-action is-icon is-quiet is-small"
               >
                 <ChevronLeft className="h-4 w-4" />
               </button>

@@ -89,7 +89,7 @@ function SpotlightFrame({ item, eyebrow }: { item: BrowseItem; eyebrow: string }
         )}
         <div className="mt-1.5 flex gap-3">
           <Button onClick={() => void playItem(item)} className="gap-2.5">
-            <PlayIcon className="h-4 w-4 fill-current" strokeWidth={1.5} aria-hidden />
+            <PlayIcon className="h-4 w-4" strokeWidth={1.5} aria-hidden />
             Play
           </Button>
           <Button variant="secondary" onClick={() => activate(item)}>

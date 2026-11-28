@@ -43,18 +43,20 @@ export const VersionsPanel = memo(function VersionsPanel({
           aria-label={`Select ${v.sourceName}${v.badges.length ? ` ${v.badges.join(" ")}` : ""}${v.picked ? " (Nova's pick)" : ""}`}
           aria-describedby={`version-why-${v.variantId}`}
           className={cn(
-            "flex flex-col gap-1.5 rounded-xl border p-3 text-left transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50",
-            v.picked
-              ? "border-primary/35 bg-white/[0.06]"
-              : "border-transparent hover:bg-white/[0.05]"
+            // Open Geometry: no box. The chosen version is amber text with a
+            // star; Nova's pick keeps its amber dot.
+            "og-nav-item is-top relative flex min-h-11 flex-col gap-1.5 rounded-md py-2 pl-7 pr-2 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-50",
+            selectedVariantId === v.variantId
+              ? "text-[var(--og-accent)]"
+              : "text-white/85 hover:text-[var(--og-ink)]"
           )}
         >
           <span className="flex items-center gap-2">
             <span
               aria-hidden
               className={cn(
-                "h-2 w-2 shrink-0 rounded-full",
-                v.picked ? "bg-primary shadow-[0_0_0_3px_rgba(224,163,62,0.2)]" : "bg-white/20"
+                "h-1.5 w-1.5 shrink-0 rounded-full",
+                v.picked ? "bg-[var(--og-accent)]" : "bg-white/25"
               )}
             />
             <span className="truncate text-sm font-medium">{v.sourceName}</span>
@@ -65,7 +67,7 @@ export const VersionsPanel = memo(function VersionsPanel({
             {v.badges.map((b) => (
               <span
                 key={b}
-                className="rounded-[5px] bg-white/10 px-1.5 py-px text-xs font-medium text-white/85 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.12)]"
+                className="text-[11px] font-medium uppercase tracking-[0.16em] text-white/70"
               >
                 {b}
               </span>

@@ -83,7 +83,7 @@ export function VolumeControl({
           ]
         )}
       >
-        <div className="nova-glass flex items-center gap-2 rounded-full px-3 py-2">
+        <div className="flex items-center gap-2 rounded-[10px] bg-black/55 px-3 py-2 backdrop-blur-sm">
           <Slider
             value={[displayed * 100]}
             max={100}

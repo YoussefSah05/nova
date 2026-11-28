@@ -15,8 +15,7 @@ function DelayRow({
   onChange: (sec: number) => void;
   hint: string;
 }) {
-  const step =
-    "flex h-8 w-8 items-center justify-center rounded-full text-white/85 transition-colors hover:bg-white/15 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+  const step = "og-action is-icon is-small";
   return (
     <div className="px-3 py-2">
       <div className="flex items-center justify-between gap-3">
@@ -48,7 +47,7 @@ function DelayRow({
         {value !== 0 && (
           <button
             type="button"
-            className="rounded px-1.5 py-0.5 text-white/75 hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="og-action is-quiet is-small !min-h-8"
             onClick={() => onChange(0)}
           >
             Reset

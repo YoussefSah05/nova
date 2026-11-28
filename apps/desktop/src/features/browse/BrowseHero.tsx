@@ -106,7 +106,7 @@ export function BrowseHero({
           <Button onClick={() => onActivate(featured)} className="gap-2">
             {live || tab === "movies" ? (
               <>
-                <PlayIcon className="h-4 w-4 fill-current" aria-hidden /> Play
+                <PlayIcon className="h-4 w-4" aria-hidden /> Play
               </>
             ) : (
               <>

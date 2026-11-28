@@ -90,7 +90,8 @@
 .og-action[aria-selected="true"],
 .og-action[data-state="active"],
 .og-action[data-state="on"],
-.og-action[data-state="checked"] {
+.og-action[data-state="checked"],
+.og-action[data-active="true"] {
   color: var(--og-accent);
 }
 
@@ -100,7 +101,8 @@
 .og-action[aria-selected="true"]::after,
 .og-action[data-state="active"]::after,
 .og-action[data-state="on"]::after,
-.og-action[data-state="checked"]::after {
+.og-action[data-state="checked"]::after,
+.og-action[data-active="true"]::after {
   opacity: 0.85;
   transform: translateX(-50%) scaleX(1);
 }
@@ -116,7 +118,8 @@
 }
 
 .og-action[aria-pressed="true"]:hover:not(:disabled),
-.og-action[aria-current="page"]:hover:not(:disabled) {
+.og-action[aria-current="page"]:hover:not(:disabled),
+.og-action[data-active="true"]:hover:not(:disabled) {
   color: var(--og-accent);
 }
 
@@ -483,4 +486,72 @@
   .og-primary::after {
     display: none;
   }
+}
+
+/* ── Switch (components/ui/switch.tsx): a hairline and a travelling ring ── */
+
+.og-switch::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 34px;
+  height: 1px;
+  margin: -0.5px 0 0 -17px;
+  background: currentColor;
+  opacity: 0.55;
+}
+
+/* ── Tabs (components/ui/tabs.tsx) ────────────────────────────────────── */
+
+.og-tab::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 8px;
+  height: 1px;
+  background: currentColor;
+  opacity: 0;
+  transform: scaleX(0.2);
+  transform-origin: left center;
+}
+
+.og-tab[data-state="active"]::after {
+  opacity: 0.9;
+  transform: none;
+}
+
+/* ── Vertical navigation (settings sections): a star on the left axis ── */
+
+.og-nav-item[data-state="active"]::before,
+.og-nav-item[aria-pressed="true"]::before,
+.og-nav-item[aria-current="page"]::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 8px;
+  width: 9px;
+  height: 9px;
+  margin-top: -4.5px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 1Q13 11 23 12Q13 13 12 23Q11 13 1 12Q11 11 12 1Z' fill='%23ffc18a'/%3E%3C/svg%3E")
+    no-repeat center / contain;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .og-tab::after {
+    transition:
+      transform var(--og-mark) var(--nova-ease, ease-out),
+      opacity var(--og-mark) ease-out;
+  }
+}
+
+/* Vertical navigation marks the current item with the star only. */
+.og-nav-item.og-tab::after {
+  display: none;
+}
+
+/* A multi-line item: the star sits on its first line. */
+.og-nav-item.is-top::before {
+  top: 19px;
 }

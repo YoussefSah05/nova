@@ -133,9 +133,8 @@ export function SettingsModal({
                     aria-label={label}
                     title={label}
                     className={cn(
-                      "relative min-h-11 justify-start gap-3 rounded-full px-4 py-2.5 text-left text-[14px] font-normal normal-case text-[var(--nova-muted)] shadow-none hover:text-[var(--nova-text)]",
-                      "data-[state=active]:bg-[rgba(255,193,138,0.1)] data-[state=active]:text-[var(--nova-starlight)] data-[state=active]:shadow-[inset_0_0_0_1px_rgba(255,193,138,0.32)]",
-                      "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--nova-focus)]"
+                      "og-nav-item relative min-h-11 justify-start gap-3 rounded-md py-2.5 pl-7 pr-3 text-left text-[14px] font-normal normal-case tracking-normal text-[var(--nova-muted)] shadow-none hover:bg-transparent hover:text-[var(--nova-text)]",
+                      "data-[state=active]:bg-transparent data-[state=active]:text-[var(--nova-starlight)] data-[state=active]:shadow-none"
                     )}
                   >
                     <Icon size={16} strokeWidth={1.5} aria-hidden />
@@ -160,7 +159,7 @@ export function SettingsModal({
                   <p className="mt-2 text-[15px] text-[var(--nova-muted)]">{section.description}</p>
                 </div>
                 <Dialog.Close
-                  className="grid h-11 w-11 shrink-0 place-items-center rounded-full border border-[rgba(245,243,240,0.22)] text-[var(--nova-muted)] transition-colors hover:border-[rgba(245,243,240,0.5)] hover:text-[var(--nova-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--nova-focus)]"
+                  className="og-action is-icon is-quiet shrink-0"
                   aria-label="Close settings"
                 >
                   <X size={20} strokeWidth={1.5} aria-hidden />

@@ -70,9 +70,9 @@ export function UpNextCard({
         <button
           type="button"
           onClick={onPlay}
-          className="mt-1.5 flex items-center gap-1.5 rounded-full bg-white px-3 py-1 text-xs font-medium text-black transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="og-action is-accent is-small -ml-1 mt-0.5"
         >
-          <Play className="h-3.5 w-3.5 stroke-[1.5]" />
+          <Play />
           Play now
         </button>
       </div>
@@ -80,7 +80,7 @@ export function UpNextCard({
         type="button"
         aria-label="Dismiss up next"
         onClick={dismiss}
-        className="self-start rounded-full p-1 text-white/70 hover:bg-white/15 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="og-action is-icon is-quiet is-small self-start"
       >
         <X className="h-4 w-4" />
       </button>
@@ -125,9 +125,8 @@ export function SkipChapterButton({
       onBlur={() => setFocused(false)}
       onClick={() => onSkip(chapter.endSec)}
       className={cn(
-        "nova-glass nova-panel-enter pointer-events-auto flex items-center gap-2 rounded-full px-4 py-2",
-        "text-sm font-medium text-white shadow-xl transition-transform hover:scale-105",
-        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        "og-action nova-panel-enter pointer-events-auto",
+        "[filter:drop-shadow(0_1px_8px_rgba(0,0,0,0.85))]"
       )}
     >
       {chapter.label}

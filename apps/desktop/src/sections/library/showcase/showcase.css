@@ -9,43 +9,61 @@
 }
 .universe-switch {
   display: inline-flex;
-  gap: 2px;
-  padding: 3px;
-  border: 1px solid rgba(245, 243, 240, 0.14);
-  border-radius: 999px;
-  background: rgba(9, 10, 15, 0.55);
+  flex-wrap: wrap;
+  gap: 2px 20px;
 }
 .universe-switch-option {
+  position: relative;
   display: inline-flex;
-  min-height: 36px;
+  min-height: var(--og-hit);
   align-items: center;
-  gap: 7px;
-  padding: 0 14px;
+  gap: 8px;
+  padding: 0 2px;
   border: 0;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--nova-muted);
+  border-radius: 6px;
+  background: none;
+  color: var(--og-muted);
   font: inherit;
-  font-size: 13px;
+  font-size: 11.5px;
   font-weight: 500;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
   cursor: pointer;
+  transition: color var(--og-tint) ease-out;
+}
+.universe-switch-option .nova-glyph {
+  width: 17px;
+  height: 17px;
+}
+.universe-switch-option::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 9px;
+  height: 1px;
+  background: currentColor;
+  opacity: 0;
+  transform: scaleX(0.2);
+  transform-origin: left center;
   transition:
-    color var(--nova-fast) var(--nova-ease),
-    background var(--nova-fast) var(--nova-ease);
+    transform var(--og-mark) var(--nova-ease),
+    opacity var(--og-mark) ease-out;
 }
 .universe-switch-option:hover {
-  color: var(--nova-text);
-  background: rgba(245, 243, 240, 0.06);
+  color: var(--og-ink);
 }
 .universe-switch-option[aria-pressed="true"] {
-  background: var(--nova-starlight);
-  color: #1a1206;
-  font-weight: 600;
+  color: var(--og-accent);
+}
+.universe-switch-option[aria-pressed="true"]::after {
+  opacity: 0.9;
+  transform: none;
 }
 .universe-switch-option:focus-visible,
 .universe-step:focus-visible,
 .universe-link:focus-visible {
-  outline: 2px solid var(--nova-focus);
+  outline: 1.5px solid var(--og-accent);
   outline-offset: 2px;
 }
 
@@ -147,24 +165,30 @@
 
 .universe-step {
   display: inline-grid;
-  width: 44px;
-  height: 44px;
+  width: var(--og-hit);
+  height: var(--og-hit);
   place-items: center;
-  border: 1px solid rgba(245, 243, 240, 0.25);
-  border-radius: 999px;
-  background: rgba(9, 10, 15, 0.45);
-  color: var(--nova-text);
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--og-ink);
   cursor: pointer;
   transition:
-    border-color var(--nova-fast) var(--nova-ease),
-    background var(--nova-fast) var(--nova-ease);
+    color var(--og-tint) ease-out,
+    transform var(--og-press) ease-out;
+}
+.universe-step .nova-glyph {
+  width: 22px;
+  height: 22px;
 }
 .universe-step:hover:not(:disabled) {
-  border-color: rgba(255, 193, 138, 0.7);
-  background: rgba(255, 193, 138, 0.1);
+  color: var(--og-accent);
+}
+.universe-step:active:not(:disabled) {
+  transform: translateY(1px);
 }
 .universe-step:disabled {
-  opacity: 0.4;
+  opacity: 0.3;
   cursor: default;
 }
 

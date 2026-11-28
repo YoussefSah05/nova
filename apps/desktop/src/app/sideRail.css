@@ -49,33 +49,34 @@ html[data-fullscreen] {
 
 .nova-back {
   display: inline-flex;
-  height: 40px;
+  min-height: var(--og-hit, 44px);
   align-items: center;
-  gap: 6px;
-  border-radius: 999px;
-  border: 1px solid rgb(255 255 255 / 0.14);
-  background: rgb(9 10 15 / 0.62);
-  padding: 0 16px 0 10px;
-  font-size: 14px;
-  color: rgb(245 243 240 / 0.86);
-  box-shadow: 0 6px 18px rgb(0 0 0 / 0.32);
+  gap: 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  padding: 0 6px 0 2px;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--og-ink, #f5f3f0);
+  filter: drop-shadow(0 1px 6px rgb(0 0 0 / 0.7));
   transition:
-    color var(--nova-fast) var(--nova-ease),
-    border-color var(--nova-fast) var(--nova-ease),
-    transform var(--nova-fast) var(--nova-ease);
+    color var(--og-tint, 160ms) ease-out,
+    transform var(--og-press, 100ms) ease-out;
 }
 
 .nova-back:hover {
-  border-color: rgb(255 193 138 / 0.5);
-  color: var(--nova-text);
+  color: var(--og-accent-soft, #ffe3cb);
 }
 
 .nova-back:active {
-  transform: scale(0.96);
+  transform: translateY(1px);
 }
 
 .nova-back:focus-visible {
-  outline: 2px solid var(--nova-focus);
+  outline: 1.5px solid var(--og-accent, #ffc18a);
   outline-offset: 2px;
 }
 
@@ -147,8 +148,8 @@ html[data-fullscreen] {
 
 .nova-rail-brand:focus-visible,
 .nova-rail-item:focus-visible {
-  outline: 2px solid var(--nova-focus);
-  outline-offset: 2px;
+  outline: 1.5px solid var(--nova-starlight);
+  outline-offset: 0;
 }
 
 .nova-rail-mark,
@@ -198,23 +199,22 @@ html[data-fullscreen] {
   align-items: center;
   gap: 14px;
   overflow: hidden;
-  border-radius: 14px;
+  border-radius: 8px;
   padding: 0 14px 0 20px;
   font-size: 15px;
   color: rgb(245 243 240 / 0.66);
   white-space: nowrap;
   transition:
     color var(--nova-fast) var(--nova-ease),
-    background-color var(--nova-fast) var(--nova-ease);
+    transform 100ms ease-out;
 }
 
 .nova-rail-item:hover {
   color: var(--nova-text);
-  background: rgb(255 255 255 / 0.05);
 }
 
 .nova-rail-item:active {
-  background: rgb(255 255 255 / 0.08);
+  transform: translateY(1px);
 }
 
 .nova-rail-item.is-active {
@@ -229,30 +229,27 @@ html[data-fullscreen] {
   flex-shrink: 0;
 }
 
+/* The current section: a four-point star on the rail's left axis (it glides
+   between items), the icon in amber and, when labels show, a hairline under
+   the label. No pill, no box. */
 .nova-rail-active {
   position: absolute;
-  inset: 0;
   z-index: -1;
-  border-radius: 14px;
-  border: 1px solid rgb(255 193 138 / 0.42);
-  background: linear-gradient(100deg, rgb(255 193 138 / 0.16), rgb(22 25 34 / 0.6) 70%);
-  box-shadow:
-    0 0 20px rgb(255 193 138 / 0.14),
-    inset 0 1px 0 rgb(255 255 255 / 0.1);
+  top: 50%;
+  left: 2px;
+  width: 11px;
+  height: 11px;
+  margin-top: -5.5px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 1Q13 11 23 12Q13 13 12 23Q11 13 1 12Q11 11 12 1Z' fill='%23ffc18a'/%3E%3C/svg%3E")
+    no-repeat center / contain;
+  filter: drop-shadow(0 0 4px rgba(255, 193, 138, 0.75));
 }
 
-/* The orbit marker: a lit sliver on the pill's leading edge. */
-.nova-rail-active::before {
-  content: "";
-  position: absolute;
-  top: 50%;
-  left: 5px;
-  width: 3px;
-  height: 18px;
-  border-radius: 3px;
-  background: var(--nova-starlight);
-  box-shadow: 0 0 10px rgb(255 193 138 / 0.8);
-  transform: translateY(-50%);
+.nova-rail-item.is-active .nova-rail-label {
+  text-decoration: underline;
+  text-decoration-color: rgb(255 193 138 / 0.7);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 7px;
 }
 
 .nova-rail-label,
@@ -272,9 +269,7 @@ html[data-fullscreen] {
 
 .nova-rail-key {
   margin-left: auto;
-  border-radius: 999px;
-  background: rgb(255 255 255 / 0.06);
-  padding: 2px 7px;
+  padding: 2px 0;
   font-family: inherit;
   font-size: 11px;
   font-weight: 600;
@@ -364,13 +359,13 @@ html[data-fullscreen] {
     justify-content: center;
     padding: 0;
   }
-  .nova-rail-active::before {
+  .nova-rail-active {
     top: auto;
-    bottom: 4px;
+    bottom: 3px;
     left: 50%;
-    width: 18px;
-    height: 3px;
-    transform: translateX(-50%);
+    margin: 0 0 0 -4px;
+    width: 8px;
+    height: 8px;
   }
 }
 

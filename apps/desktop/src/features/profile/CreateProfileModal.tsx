@@ -98,8 +98,8 @@ export function CreateProfileModal({
                 }}
                 placeholder="e.g. Alex"
                 className={cn(
-                  "h-12 rounded-full border border-[rgba(245,243,240,0.18)] bg-[rgba(9,10,15,0.55)] px-5 text-[15px] text-[var(--nova-text)] placeholder:text-[rgba(182,184,194,0.6)]",
-                  "outline-none transition-colors focus-visible:border-[rgba(255,193,138,0.6)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--nova-focus)]",
+                  "h-12 rounded-none border-0 border-b border-[var(--og-line)] bg-transparent px-0.5 text-[17px] text-[var(--nova-text)] placeholder:text-[var(--og-faint)]",
+                  "outline-none transition-colors focus:border-[var(--og-accent)] focus-visible:outline-none",
                   error && "border-[#ff8a80]"
                 )}
               />

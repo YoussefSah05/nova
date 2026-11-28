@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
+import { Check } from "@/components/icons";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { ModelDownloadEvent } from "@/types/generated/ModelDownloadEvent";
 import { SettingsButton, SettingsCard, SettingsError, SettingRow } from "../SettingsUI";
@@ -138,7 +139,8 @@ export function ModelsSection() {
             description={`MMS forced aligner + Silero voice detection · ${timing.installed} of ${timing.total} installed · Captions start and end with the words, and nothing is captioned over music or silence. Aligner licence: CC BY-NC 4.0.`}
           >
             {timing.total > 0 && timing.installed >= timing.total ? (
-              <span className="rounded-full bg-primary/10 px-3 py-1 text-xs text-primary">
+              <span className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-[0.2em] text-primary">
+                <Check size={16} aria-hidden />
                 Installed
               </span>
             ) : (
@@ -177,7 +179,8 @@ export function ModelsSection() {
             description={`Opus-MT · ${translation.installed} of ${translation.total} directions installed · French ↔ Arabic goes through English`}
           >
             {translation.total > 0 && translation.installed >= translation.total ? (
-              <span className="rounded-full bg-primary/10 px-3 py-1 text-xs text-primary">
+              <span className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-[0.2em] text-primary">
+                <Check size={16} aria-hidden />
                 Installed
               </span>
             ) : (
@@ -216,7 +219,8 @@ export function ModelsSection() {
             description={`${embedding.data.modelId} · ${embedding.data.installed ? "Installed · see model controls below" : "Not downloaded or needs repair"}`}
           >
             {embedding.data.installed ? (
-              <span className="rounded-full bg-primary/10 px-3 py-1 text-xs text-primary">
+              <span className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-[0.2em] text-primary">
+                <Check size={16} aria-hidden />
                 Installed
               </span>
             ) : (

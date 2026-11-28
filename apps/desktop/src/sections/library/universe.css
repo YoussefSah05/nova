@@ -1,43 +1,62 @@
-/* My Universe list view: tabs as a pill rail with a starlight selection,
-   and an empty state built like the rest of NOVA (ring, light title). */
+/* My Universe list view: tabs as tracked text with an underline under the
+   current one (Open Geometry), and an open empty state. */
 
 .universe-tabs {
   display: inline-flex;
   align-self: flex-start;
-  gap: 4px;
+  flex-wrap: wrap;
+  gap: 4px 26px;
   height: auto;
-  padding: 4px;
-  border: 1px solid rgba(245, 243, 240, 0.14);
-  border-radius: 999px;
-  background: rgba(9, 10, 15, 0.55);
+  padding: 0;
+  border: 0;
+  background: none;
 }
 .universe-tab {
+  position: relative;
   display: inline-flex;
-  min-height: 40px;
+  min-height: var(--og-hit);
   align-items: center;
-  gap: 8px;
-  padding: 0 18px;
-  border-radius: 999px;
+  gap: 9px;
+  padding: 0 2px;
+  border-radius: 6px;
   background: transparent;
-  color: var(--nova-muted);
-  font-size: 14px;
+  color: var(--og-muted);
+  font-size: 12px;
   font-weight: 500;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
   box-shadow: none;
+  transition: color var(--og-tint) ease-out;
+}
+.universe-tab::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 8px;
+  height: 1px;
+  background: currentColor;
+  opacity: 0;
+  transform: scaleX(0.2);
+  transform-origin: left center;
   transition:
-    color var(--nova-fast) var(--nova-ease),
-    background var(--nova-fast) var(--nova-ease);
+    transform var(--og-mark) var(--nova-ease),
+    opacity var(--og-mark) ease-out;
 }
 .universe-tab:hover {
-  color: var(--nova-text);
+  color: var(--og-ink);
 }
 .universe-tab[data-state="active"] {
-  background: var(--nova-starlight);
-  color: #1a1206;
-  font-weight: 600;
-  box-shadow: 0 6px 20px rgba(255, 193, 138, 0.22);
+  background: none;
+  color: var(--og-accent);
+  box-shadow: none;
+}
+.universe-tab[data-state="active"]::after {
+  opacity: 0.9;
+  transform: none;
 }
 .universe-tab:focus-visible {
-  outline: 2px solid var(--nova-focus);
+  outline: 1.5px solid var(--og-accent);
   outline-offset: 2px;
 }
 
@@ -46,12 +65,7 @@
   flex-direction: column;
   align-items: center;
   gap: 12px;
-  padding: 64px 24px;
-  border: 1px solid rgba(255, 193, 138, 0.14);
-  border-radius: 22px;
-  background:
-    radial-gradient(50% 60% at 50% 0%, rgba(255, 193, 138, 0.07), transparent 70%),
-    rgba(22, 25, 34, 0.45);
+  padding: 72px 24px;
   text-align: center;
 }
 .universe-empty-mark {
@@ -59,10 +73,7 @@
   width: 52px;
   height: 52px;
   place-items: center;
-  border: 1px solid rgba(255, 193, 138, 0.42);
-  border-radius: 50%;
   color: var(--nova-starlight);
-  box-shadow: 0 0 26px rgba(255, 193, 138, 0.14);
 }
 .universe-empty-title {
   margin: 6px 0 0;

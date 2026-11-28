@@ -525,10 +525,8 @@ function RailItem({
       aria-pressed={on}
       onClick={onPick}
       className={cn(
-        "flex h-9 shrink-0 items-center justify-between gap-3 rounded-[10px] px-3 text-left text-sm transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        on
-          ? "border-l-2 border-primary bg-primary/10 font-medium text-primary"
-          : "text-white/70 hover:bg-white/[0.04]"
+        "og-nav-item relative flex min-h-11 shrink-0 items-center justify-between gap-3 rounded-md pl-7 pr-2 text-left text-sm transition-colors",
+        on ? "font-medium text-[var(--og-accent)]" : "text-white/70 hover:text-[var(--og-ink)]"
       )}
     >
       <span className="truncate">{label}</span>

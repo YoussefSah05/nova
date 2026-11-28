@@ -1,5 +1,5 @@
 /* NOVA player in the Spatial language: the video is the stage, the HUD is
-   quiet DOM over it. Round 44px controls, one starlight primary (play),
+   quiet DOM over it. Open Geometry glyph controls, one amber primary (play),
    wide-tracked eyebrow, light title, red only for verified live. */
 
 .player-eyebrow {
@@ -33,117 +33,150 @@
   color: var(--nova-muted);
 }
 
-/* Round controls. */
+/* Controls: Open Geometry glyphs, no discs. 44 px targets; play/pause is
+   the amber one; a pressed toggle turns amber with an underline. */
 .player-round {
+  position: relative;
   display: grid;
-  width: 44px;
-  height: 44px;
+  width: var(--og-hit, 44px);
+  height: var(--og-hit, 44px);
   flex-shrink: 0;
   place-items: center;
-  border: 1px solid transparent;
-  border-radius: 50%;
-  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  background: none;
   color: rgba(245, 243, 240, 0.88);
   cursor: pointer;
   transition:
-    background var(--nova-fast) var(--nova-ease),
-    border-color var(--nova-fast) var(--nova-ease),
-    color var(--nova-fast) var(--nova-ease),
-    transform var(--nova-fast) var(--nova-ease);
+    color var(--og-tint, 160ms) ease-out,
+    transform var(--og-press, 100ms) ease-out;
+}
+.player-round .nova-glyph {
+  width: 24px;
+  height: 24px;
+}
+.player-round::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: 3px;
+  width: 14px;
+  height: 1px;
+  background: currentColor;
+  opacity: 0;
+  transform: translateX(-50%) scaleX(0.3);
+  transition:
+    transform var(--og-mark, 200ms) var(--nova-ease),
+    opacity var(--og-mark, 200ms) ease-out;
 }
 .player-round:hover {
-  border-color: rgba(245, 243, 240, 0.32);
-  background: rgba(245, 243, 240, 0.08);
-  color: var(--nova-text);
+  color: var(--og-accent-soft);
 }
 .player-round:active {
-  transform: scale(0.94);
+  transform: translateY(1px);
 }
 .player-round:focus-visible {
-  outline: 2px solid var(--nova-focus);
+  outline: 1.5px solid var(--og-accent);
   outline-offset: 2px;
 }
-.player-round[aria-pressed="true"] {
-  border-color: rgba(255, 193, 138, 0.55);
-  background: rgba(255, 193, 138, 0.12);
-  color: var(--nova-starlight);
+.player-round[aria-pressed="true"],
+.player-round[data-active="true"] {
+  color: var(--og-accent);
+}
+.player-round[aria-pressed="true"]::after,
+.player-round[data-active="true"]::after {
+  opacity: 0.85;
+  transform: translateX(-50%);
 }
 .player-round.is-framed {
-  border-color: rgba(245, 243, 240, 0.28);
-  background: rgba(9, 10, 15, 0.45);
+  filter: drop-shadow(0 1px 6px rgba(0, 0, 0, 0.75));
 }
 .player-round.is-primary {
   width: 52px;
   height: 52px;
-  border-color: transparent;
-  background: linear-gradient(180deg, #ffd2a8, var(--nova-starlight) 55%, #f0a96b);
-  color: #1a1206;
-  box-shadow:
-    0 8px 26px rgba(255, 193, 138, 0.28),
-    inset 0 1px 0 rgba(255, 255, 255, 0.45);
+  color: var(--og-accent);
+}
+.player-round.is-primary .nova-glyph {
+  width: 30px;
+  height: 30px;
 }
 .player-round.is-primary:hover {
-  background: linear-gradient(180deg, #ffe0c4, #ffc895 55%, #f4b27a);
-  color: #1a1206;
+  color: var(--og-accent-soft);
 }
 
+/* Companion: tracked amber text with its glyph. */
 .player-companion {
   display: inline-flex;
-  min-height: 44px;
+  min-height: var(--og-hit, 44px);
   flex-shrink: 0;
   align-items: center;
-  gap: 8px;
-  padding: 0 18px;
-  border: 1px solid rgba(255, 193, 138, 0.45);
-  border-radius: 999px;
-  background: rgba(9, 10, 15, 0.5);
-  color: var(--nova-starlight);
-  font-size: 14px;
+  gap: 10px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--og-accent);
+  font-size: 12px;
   font-weight: 500;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
   cursor: pointer;
-  transition:
-    background var(--nova-fast) var(--nova-ease),
-    border-color var(--nova-fast) var(--nova-ease);
+  transition: color var(--og-tint, 160ms) ease-out;
 }
 .player-companion:hover {
-  border-color: rgba(255, 193, 138, 0.85);
-  background: rgba(255, 193, 138, 0.1);
+  color: var(--og-accent-soft);
 }
 .player-companion:focus-visible {
-  outline: 2px solid var(--nova-focus);
+  outline: 1.5px solid var(--og-accent);
   outline-offset: 2px;
 }
 
-/* Paused: a large starlight ring in the centre. */
+/* Paused: a large amber play glyph inside an open orbit, a star at its end. */
 .player-center-play {
   position: absolute;
   left: 50%;
   top: 50%;
   display: grid;
-  width: 92px;
-  height: 92px;
+  width: 120px;
+  height: 120px;
   place-items: center;
-  border: 1px solid rgba(255, 193, 138, 0.7);
+  border: 0;
   border-radius: 50%;
-  background: rgba(9, 10, 15, 0.45);
-  color: var(--nova-text);
-  box-shadow:
-    0 0 48px rgba(255, 193, 138, 0.22),
-    inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  background: none;
+  color: var(--og-accent);
+  filter: drop-shadow(0 2px 14px rgba(0, 0, 0, 0.65));
   transform: translate(-50%, -50%);
   cursor: pointer;
-  transition:
-    transform var(--nova-reveal) var(--nova-ease),
-    box-shadow var(--nova-reveal) var(--nova-ease);
+  transition: color var(--og-tint, 160ms) ease-out;
+}
+.player-center-play::before {
+  content: "";
+  position: absolute;
+  inset: 6px;
+  background: var(--og-orbit) no-repeat center / 100% 100%;
+  pointer-events: none;
+}
+.player-center-play::after {
+  content: "";
+  position: absolute;
+  right: 14px;
+  bottom: 22px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--og-accent-soft);
+  box-shadow: 0 0 6px 1px rgba(255, 193, 138, 0.7);
+}
+.player-center-play .nova-glyph {
+  width: 52px;
+  height: 52px;
+  margin-left: 4px;
 }
 .player-center-play:hover {
-  transform: translate(-50%, -50%) scale(1.05);
-  box-shadow:
-    0 0 64px rgba(255, 193, 138, 0.34),
-    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  color: var(--og-accent-soft);
 }
 .player-center-play:focus-visible {
-  outline: 2px solid var(--nova-focus);
+  outline: 1.5px solid var(--og-accent);
   outline-offset: 4px;
 }
 

@@ -196,13 +196,7 @@ export function PlayerGuide({
                 setScopeKind(s.kind);
                 setChosenId(null);
               }}
-              className={cn(
-                "shrink-0 truncate rounded-full px-3 py-1 text-xs font-medium transition-colors",
-                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                scopeKind === s.kind
-                  ? "bg-white text-black"
-                  : "bg-white/10 text-white/80 hover:bg-white/15"
-              )}
+              className={cn("og-action is-small shrink-0 truncate")}
             >
               {s.label}
             </button>
@@ -215,7 +209,7 @@ export function PlayerGuide({
           type="button"
           aria-label="Close guide"
           onClick={close}
-          className="rounded p-1 transition-colors hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="og-action is-icon is-quiet is-small"
         >
           <X className="h-4 w-4" aria-hidden />
         </button>

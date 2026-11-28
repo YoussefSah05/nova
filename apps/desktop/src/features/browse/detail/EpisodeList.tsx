@@ -74,7 +74,7 @@ export function EpisodeList({
                   className="h-full w-full object-cover"
                 />
                 <span className="absolute inset-0 flex items-center justify-center bg-black/40 opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
-                  <Play className="h-6 w-6 fill-white text-white" />
+                  <Play className="h-6 w-6 text-white" />
                 </span>
                 {progress > 0 && !ep.completed && (
                   <span className="absolute inset-x-0 bottom-0 h-1 bg-black/50">

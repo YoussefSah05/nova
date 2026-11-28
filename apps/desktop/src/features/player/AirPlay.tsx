@@ -41,10 +41,8 @@ export function AirPlayButton({
         title={label}
         aria-haspopup="dialog"
         onClick={(e) => onOpen(e.currentTarget)}
-        className={cn(
-          "flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-colors hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-          engaged ? "text-primary" : "text-white/85"
-        )}
+        className={cn("og-action is-icon shrink-0")}
+        data-active={engaged || undefined}
       >
         <Airplay className="h-5 w-5" strokeWidth={engaged ? 2.5 : 2} />
       </button>

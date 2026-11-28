@@ -45,8 +45,8 @@ export function NoPlaylist() {
             key={title}
             className="flex flex-col items-center gap-3 rounded-[18px] border border-[rgba(255,193,138,0.16)] bg-[rgba(22,25,34,0.55)] px-6 py-7 text-center shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]"
           >
-            <span className="grid h-12 w-12 place-items-center rounded-full border border-[rgba(255,193,138,0.4)] text-[var(--nova-starlight)] shadow-[0_0_24px_rgba(255,193,138,0.14)]">
-              <Icon size={20} strokeWidth={1.5} aria-hidden />
+            <span className="grid h-12 w-12 place-items-center text-[var(--nova-starlight)]">
+              <Icon size={28} aria-hidden />
             </span>
             <p className="m-0 text-[13px] font-semibold uppercase tracking-[0.28em] text-[var(--nova-text)]">
               {title}

@@ -97,15 +97,22 @@ function ChannelTile({
       type="button"
       onClick={onClick}
       className={cn(
-        "flex w-28 flex-shrink-0 flex-col items-center gap-1.5 rounded-lg p-2 text-center transition-colors",
-        "focus:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        active ? "bg-white/15" : "hover:bg-white/10"
+        "group flex w-28 flex-shrink-0 flex-col items-center gap-1.5 rounded-lg p-2 text-center transition-colors",
+        active ? "text-[var(--og-accent)]" : "text-white/85 hover:text-[var(--og-accent-soft)]"
       )}
+      aria-current={active || undefined}
     >
       <div className="aspect-video w-full overflow-hidden rounded-lg shadow-md shadow-black/40">
         <BrandTile logoUrl={logoUrl} title={title} />
       </div>
-      <span className="line-clamp-2 text-[11px] font-medium text-white/85">{title}</span>
+      <span
+        className={cn(
+          "line-clamp-2 text-[11px] font-medium",
+          active && "underline decoration-[var(--og-accent)] underline-offset-4"
+        )}
+      >
+        {title}
+      </span>
       <GuideLine guide={guide} className="w-full text-left" />
     </button>
   );

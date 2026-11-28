@@ -1,7 +1,6 @@
 //! Small presentational primitives shared by the settings sections.
 
 import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
 import { Switch } from "@/components/ui/switch";
 import { SimpleSelect } from "@/components/ui/select";
 
@@ -102,7 +101,7 @@ export function TextInput({
       placeholder={placeholder}
       aria-label={ariaLabel}
       onChange={(e) => onChange(e.target.value)}
-      className="h-10 w-full rounded-full border border-[rgba(245,243,240,0.16)] bg-[rgba(9,10,15,0.55)] px-4 text-sm text-[var(--nova-text)] placeholder:text-[var(--nova-muted)] focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--nova-focus)]"
+      className="h-11 w-full rounded-none border-0 border-b border-[var(--og-line)] bg-transparent px-0.5 text-sm text-[var(--nova-text)] placeholder:text-[var(--og-faint)] focus:border-[var(--og-accent)] focus:outline-none"
     />
   );
 }
@@ -123,14 +122,10 @@ export function SettingsButton({
   return (
     <Button
       size="sm"
-      variant={variant === "primary" ? "primary" : variant === "danger" ? "tinted" : "outline"}
+      variant={variant === "primary" ? "primary" : variant === "danger" ? "destructive" : "outline"}
       aria-label={ariaLabel}
       onClick={onClick}
       disabled={disabled}
-      className={cn(
-        variant === "danger" &&
-          "bg-[color-mix(in_srgb,var(--color-live)_16%,transparent)] text-[#ff8a80] hover:bg-[color-mix(in_srgb,var(--color-live)_26%,transparent)]"
-      )}
     >
       {children}
     </Button>

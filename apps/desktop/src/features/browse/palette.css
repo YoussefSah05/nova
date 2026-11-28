@@ -21,23 +21,24 @@
   border-bottom: 1px solid rgba(245, 243, 240, 0.08);
 }
 .nova-palette-esc {
-  min-height: 32px;
-  padding: 0 12px;
-  border: 1px solid rgba(245, 243, 240, 0.22);
-  border-radius: 999px;
-  color: var(--nova-muted);
-  font-size: 12px;
-  letter-spacing: 0.08em;
+  min-height: var(--og-hit);
+  padding: 0 6px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--og-muted);
+  font-size: 11px;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
   transition:
     border-color var(--nova-fast) var(--nova-ease),
     color var(--nova-fast) var(--nova-ease);
 }
 .nova-palette-esc:hover {
-  border-color: rgba(245, 243, 240, 0.5);
-  color: var(--nova-text);
+  color: var(--og-ink);
 }
 .nova-palette-esc:focus-visible {
-  outline: 2px solid var(--nova-focus);
+  outline: 1.5px solid var(--og-accent);
   outline-offset: 2px;
 }
 .nova-palette-group [cmdk-group-heading] {

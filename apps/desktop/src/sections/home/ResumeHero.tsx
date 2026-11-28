@@ -131,7 +131,7 @@ function ResumeFrame({ item }: { item: ContinueWatchingItem }) {
             onClick={() => playMedia(continueMedia(item))}
             className="gap-2.5"
           >
-            <PlayIcon className="h-4 w-4 fill-current" strokeWidth={1.5} aria-hidden />
+            <PlayIcon className="h-4 w-4" strokeWidth={1.5} aria-hidden />
             {item.upNext ? "Play next episode" : "Resume"}
           </Button>
           {detail && (
@@ -187,7 +187,7 @@ function SpotlightFrame({ item }: { item: BrowseItem }) {
             onClick={() => (item.kind === "series" ? activate(item) : void playItem(item))}
             className="gap-2.5"
           >
-            <PlayIcon className="h-4 w-4 fill-current" strokeWidth={1.5} aria-hidden />
+            <PlayIcon className="h-4 w-4" strokeWidth={1.5} aria-hidden />
             {item.kind === "series" ? "Choose episode" : "Play"}
           </Button>
           <Button variant="glass" size="lg" onClick={() => activate(item)}>

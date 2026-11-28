@@ -2152,8 +2152,8 @@ export function PlayerModal({
               <div className="absolute inset-x-0 bottom-[22%] z-10 flex justify-center px-6">
                 <div
                   className={cn(
-                    "flex items-center gap-3 rounded-full bg-black/75 px-4 py-1.5 text-sm text-white/90",
-                    "border border-white/10 shadow-lg backdrop-blur-md"
+                    "flex items-center gap-4 rounded-[10px] bg-black/60 px-4 py-1 text-sm text-white/90",
+                    "backdrop-blur-sm"
                   )}
                 >
                   {sourceCaptions.status === "needsModel" ? (
@@ -2162,7 +2162,7 @@ export function PlayerModal({
                       <button
                         type="button"
                         onClick={sourceCaptions.downloadModel}
-                        className="rounded-full bg-[var(--color-accent)] px-3 py-0.5 text-xs font-semibold text-white hover:brightness-110"
+                        className="og-action is-accent is-small"
                       >
                         Download
                       </button>
@@ -2175,7 +2175,7 @@ export function PlayerModal({
                       <button
                         type="button"
                         onClick={sourceCaptions.retry}
-                        className="rounded-full bg-white/15 px-3 py-0.5 text-xs font-semibold hover:bg-white/25"
+                        className="og-action is-small"
                       >
                         Retry
                       </button>
@@ -2243,7 +2243,7 @@ export function PlayerModal({
             <div
               key={skipIndicator.key}
               className={cn(
-                "pointer-events-none absolute top-1/2 -translate-y-1/2 flex h-24 w-24 items-center justify-center rounded-full bg-white/10 backdrop-blur-md text-white",
+                "pointer-events-none absolute top-1/2 -translate-y-1/2 flex h-24 w-24 items-center justify-center text-white [filter:drop-shadow(0_2px_12px_rgba(0,0,0,0.7))]",
                 "animate-[skip-pop_500ms_ease-out_forwards]",
                 skipIndicator.dir < 0 ? "left-[18%]" : "right-[18%]"
               )}
@@ -2277,7 +2277,7 @@ export function PlayerModal({
               className="player-center-play"
               aria-label="Play"
             >
-              <Play className="ml-1 h-9 w-9 fill-current" />
+              <Play />
             </button>
           )}
 
@@ -2372,11 +2372,7 @@ export function PlayerModal({
                 shortcut={SHORTCUT_HINT.playPause}
                 primary
               >
-                {playing ? (
-                  <Pause className="h-5 w-5 fill-current" />
-                ) : (
-                  <Play className="h-5 w-5 fill-current" />
-                )}
+                {playing ? <Pause /> : <Play />}
               </IconButton>
 
               {!isLive && (

@@ -411,72 +411,140 @@
 }
 
 /* Buttons: 44px+ targets, starlight primary with dark ink, outlined secondary. */
+/* Actions: NOVA Open Geometry (styles/open-geometry.css). No container;
+   a glyph and a tracked label, 44 px hit area, amber for the main action
+   inside its open orbit, an underline for pressed state. */
 .orbit-button {
+  appearance: none;
+  position: relative;
+  isolation: isolate;
   display: inline-flex;
-  min-height: 48px;
+  min-width: var(--og-hit);
+  min-height: var(--og-hit);
   align-items: center;
   justify-content: center;
   gap: 10px;
-  padding: 0 26px;
-  border: 1px solid rgba(245, 243, 240, 0.42);
-  border-radius: 999px;
-  background: rgba(9, 10, 15, 0.35);
-  color: var(--nova-text);
-  font-size: 16px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--og-ink);
+  font: inherit;
+  font-size: 12.5px;
   font-weight: 500;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  white-space: nowrap;
   cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
   transition:
-    transform var(--nova-fast) var(--nova-ease),
-    background var(--nova-fast) var(--nova-ease),
-    border-color var(--nova-fast) var(--nova-ease),
-    box-shadow var(--nova-fast) var(--nova-ease);
+    transform var(--og-press) ease-out,
+    color var(--og-tint) ease-out;
 }
-.orbit-button:hover {
-  border-color: rgba(245, 243, 240, 0.8);
-  background: rgba(245, 243, 240, 0.08);
+.orbit-button .nova-glyph {
+  width: 22px;
+  height: 22px;
 }
-.orbit-button:active {
-  transform: scale(0.97);
+.orbit-button::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: 6px;
+  width: calc(100% - 20px);
+  max-width: 56px;
+  height: 1px;
+  background: currentColor;
+  opacity: 0;
+  transform: translateX(-50%) scaleX(0.2);
+  transition:
+    transform var(--og-mark) var(--nova-ease),
+    opacity var(--og-mark) ease-out;
+}
+.orbit-button[aria-pressed="true"] {
+  color: var(--og-accent);
+}
+.orbit-button[aria-pressed="true"]::after {
+  opacity: 0.85;
+  transform: translateX(-50%) scaleX(1);
+}
+.orbit-button[aria-pressed="true"] .nova-glyph[data-glyph="favorite"] {
+  fill: currentColor;
+  fill-opacity: 0.22;
+}
+.orbit-button:hover:not(:disabled) {
+  color: var(--og-accent-soft);
+}
+.orbit-button:active:not(:disabled) {
+  transform: translateY(1px);
 }
 .orbit-button:focus-visible,
 .orbit-round:focus-visible,
 .orbit-list-toggle:focus-visible,
 .orbit-chip:focus-visible,
-.orbit-field:focus-within,
 .orbit-episode:focus-visible,
 .orbit-season:focus-visible {
-  outline: 2px solid var(--nova-focus);
-  outline-offset: 3px;
+  outline: 1.5px solid var(--og-accent);
+  outline-offset: 2px;
+}
+.orbit-field:focus-within {
+  border-bottom-color: var(--og-accent);
 }
 .orbit-button:disabled,
 .orbit-button[aria-disabled="true"] {
-  opacity: 0.45;
+  opacity: 0.4;
   cursor: not-allowed;
   transform: none;
 }
+/* The one main action: amber glyph, wide tracking, the open orbit. */
 .orbit-button.is-primary {
-  border-color: transparent;
-  background: linear-gradient(180deg, #ffd2a8, var(--nova-starlight) 55%, #f0a96b);
-  color: #1a1206;
-  font-weight: 600;
-  box-shadow:
-    0 8px 28px rgba(255, 193, 138, 0.22),
-    inset 0 1px 0 rgba(255, 255, 255, 0.45);
+  min-height: 56px;
+  gap: 16px;
+  padding: 0 30px 0 18px;
+  font-size: 14px;
+  letter-spacing: 0.3em;
 }
-.orbit-button.is-primary:hover {
-  box-shadow:
-    0 10px 34px rgba(255, 193, 138, 0.36),
-    inset 0 1px 0 rgba(255, 255, 255, 0.5);
-  background: linear-gradient(180deg, #ffe0c4, #ffc895 55%, #f4b27a);
+.orbit-button.is-primary::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -4px -10px -10px -6px;
+  background: var(--og-orbit) no-repeat center / 100% 100%;
+  pointer-events: none;
+}
+.orbit-button.is-primary::after {
+  left: auto;
+  right: -9px;
+  bottom: 3px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--og-accent-soft);
+  box-shadow: 0 0 6px 1px rgba(255, 193, 138, 0.7);
+  opacity: 1;
+  transform: none;
+}
+.orbit-button.is-primary .nova-glyph {
+  width: 28px;
+  height: 28px;
+  color: var(--og-accent);
+}
+.orbit-button.is-primary:focus-visible {
+  outline-offset: 6px;
 }
 .orbit-button.is-icon {
-  width: 48px;
   padding: 0;
 }
+.orbit-button.is-icon::after {
+  max-width: 14px;
+  bottom: 5px;
+}
 .orbit-button.is-small {
-  min-height: 40px;
-  padding: 0 18px;
-  font-size: 14px;
+  font-size: 11.5px;
+}
+.orbit-button.is-small .nova-glyph {
+  width: 18px;
+  height: 18px;
 }
 
 /* Position indicator: 01 / 12, segments, previous/next, list toggle. */
@@ -492,24 +560,30 @@
 }
 .orbit-round {
   display: grid;
-  width: 44px;
-  height: 44px;
+  width: var(--og-hit);
+  height: var(--og-hit);
   place-items: center;
-  border: 1px solid rgba(245, 243, 240, 0.28);
-  border-radius: 50%;
-  background: rgba(9, 10, 15, 0.45);
-  color: var(--nova-text);
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--og-ink);
   cursor: pointer;
   transition:
-    border-color var(--nova-fast),
-    background var(--nova-fast);
+    color var(--og-tint) ease-out,
+    transform var(--og-press) ease-out;
+}
+.orbit-round .nova-glyph {
+  width: 22px;
+  height: 22px;
 }
 .orbit-round:hover:not(:disabled) {
-  border-color: var(--nova-starlight);
-  background: rgba(255, 193, 138, 0.08);
+  color: var(--og-accent);
+}
+.orbit-round:active:not(:disabled) {
+  transform: translateY(1px);
 }
 .orbit-round:disabled {
-  opacity: 0.35;
+  opacity: 0.3;
   cursor: not-allowed;
 }
 .orbit-count {
@@ -541,20 +615,29 @@
 }
 .orbit-list-toggle {
   display: inline-flex;
-  min-height: 44px;
+  min-height: var(--og-hit);
   align-items: center;
-  gap: 8px;
+  gap: 9px;
   margin-left: 6px;
-  padding: 0 16px;
-  border: 1px solid rgba(245, 243, 240, 0.22);
-  border-radius: 999px;
-  background: rgba(9, 10, 15, 0.45);
-  color: var(--nova-text);
-  font-size: 13px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--og-ink);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
   cursor: pointer;
+  transition: color var(--og-tint) ease-out;
+}
+.orbit-list-toggle .nova-glyph {
+  width: 18px;
+  height: 18px;
 }
 .orbit-list-toggle:hover {
-  border-color: rgba(245, 243, 240, 0.6);
+  color: var(--og-accent);
 }
 .orbit.is-compact .orbit-segments,
 .orbit.is-compact .orbit-list-toggle span {
@@ -567,10 +650,12 @@
   justify-content: space-between;
 }
 
-/* Toolbar controls shared by the sections. */
+/* Toolbar controls shared by the sections: filters are text with an
+   underline under the current one; fields are an open baseline. */
 .orbit-chips {
   display: flex;
-  gap: 6px;
+  align-items: center;
+  gap: 2px 20px;
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -578,52 +663,82 @@
   display: none;
 }
 .orbit-chip {
+  position: relative;
   flex: none;
-  min-height: 36px;
-  padding: 0 16px;
-  border: 1px solid rgba(245, 243, 240, 0.16);
-  border-radius: 999px;
-  background: rgba(9, 10, 15, 0.5);
-  color: var(--nova-muted);
-  font-size: 13px;
+  display: inline-flex;
+  min-height: var(--og-hit);
+  align-items: center;
+  gap: 8px;
+  padding: 0 2px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--og-muted);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
   cursor: pointer;
+  transition: color var(--og-tint) ease-out;
+}
+.orbit-chip .nova-glyph {
+  width: 17px;
+  height: 17px;
+}
+.orbit-chip::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 9px;
+  height: 1px;
+  background: currentColor;
+  opacity: 0;
+  transform: scaleX(0.2);
+  transform-origin: left center;
   transition:
-    color var(--nova-fast),
-    border-color var(--nova-fast),
-    background var(--nova-fast);
+    transform var(--og-mark) var(--nova-ease),
+    opacity var(--og-mark) ease-out;
 }
 .orbit-chip:hover {
-  color: var(--nova-text);
-  border-color: rgba(245, 243, 240, 0.4);
+  color: var(--og-ink);
 }
 .orbit-chip[aria-pressed="true"] {
-  color: #1a1206;
-  border-color: transparent;
-  background: var(--nova-starlight);
-  font-weight: 600;
+  color: var(--og-accent);
+}
+.orbit-chip[aria-pressed="true"]::after {
+  opacity: 0.9;
+  transform: none;
 }
 .orbit-field {
   display: flex;
   align-items: center;
-  gap: 8px;
-  min-height: 36px;
-  padding: 0 12px;
-  border: 1px solid rgba(245, 243, 240, 0.16);
-  border-radius: 999px;
-  background: rgba(9, 10, 15, 0.55);
-  color: var(--nova-muted);
+  gap: 10px;
+  min-height: var(--og-hit);
+  padding: 0 2px;
+  border: 0;
+  border-bottom: 1px solid var(--og-line);
+  border-radius: 0;
+  background: none;
+  color: var(--og-muted);
+  transition: border-color var(--og-tint) ease-out;
+}
+.orbit-field .nova-glyph {
+  width: 17px;
+  height: 17px;
 }
 .orbit-field input {
-  width: 160px;
+  width: 180px;
   min-width: 0;
   border: 0;
   background: transparent;
-  color: var(--nova-text);
-  font-size: 13px;
+  color: var(--og-ink);
+  font-size: 13.5px;
   outline: none;
 }
 .orbit-field input::placeholder {
-  color: rgba(182, 184, 194, 0.8);
+  color: var(--og-faint);
 }
 .orbit-heading {
   margin: 0 8px 0 0;
@@ -770,20 +885,40 @@
   scrollbar-width: none;
 }
 .orbit-season {
+  position: relative;
   flex: none;
-  min-height: 36px;
-  padding: 0 14px;
-  border: 1px solid rgba(245, 243, 240, 0.16);
-  border-radius: 999px;
-  background: transparent;
-  color: var(--nova-muted);
-  font-size: 13px;
+  min-height: var(--og-hit);
+  padding: 0 4px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--og-muted);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
   cursor: pointer;
+  transition: color var(--og-tint) ease-out;
+}
+.orbit-season::after {
+  content: "";
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  bottom: 9px;
+  height: 1px;
+  background: currentColor;
+  opacity: 0;
+}
+.orbit-season:hover {
+  color: var(--og-ink);
 }
 .orbit-season[aria-pressed="true"] {
-  border-color: var(--nova-starlight);
-  color: var(--nova-text);
-  background: rgba(255, 193, 138, 0.1);
+  color: var(--og-accent);
+}
+.orbit-season[aria-pressed="true"]::after {
+  opacity: 0.9;
 }
 .orbit-episode-scroll {
   flex: 1;
@@ -795,27 +930,36 @@
   scrollbar-width: thin;
 }
 .orbit-episode {
+  position: relative;
   display: grid;
   grid-template-columns: 132px minmax(0, 1fr);
   gap: 14px;
   width: 100%;
-  padding: 10px;
-  border: 1px solid transparent;
-  border-radius: 12px;
+  padding: 10px 10px 10px 18px;
+  border: 0;
+  border-radius: 6px;
   background: transparent;
   color: inherit;
   text-align: left;
   cursor: pointer;
-  transition:
-    background var(--nova-fast),
-    border-color var(--nova-fast);
+  transition: color var(--og-tint) ease-out;
 }
-.orbit-episode:hover {
-  background: rgba(245, 243, 240, 0.05);
+/* The current episode: a star point on the left axis, an amber title. */
+.orbit-episode[aria-current="true"]::before {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: 50%;
+  width: 5px;
+  height: 5px;
+  margin-top: -2.5px;
+  border-radius: 50%;
+  background: var(--og-accent);
+  box-shadow: 0 0 6px rgba(255, 193, 138, 0.7);
 }
-.orbit-episode[aria-current="true"] {
-  border-color: rgba(255, 193, 138, 0.5);
-  background: rgba(255, 193, 138, 0.07);
+.orbit-episode:hover strong,
+.orbit-episode[aria-current="true"] strong {
+  color: var(--og-accent);
 }
 .orbit-episode-thumb {
   position: relative;

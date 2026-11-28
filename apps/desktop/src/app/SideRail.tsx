@@ -17,7 +17,6 @@ import {
   Compass,
   Film,
   LogOutIcon,
-  Orbit,
   PanelLeftClose,
   PanelLeftOpen,
   PlusIcon,
@@ -26,6 +25,7 @@ import {
   SearchIcon,
   SettingsIcon,
   type NovaIcon,
+  Universe,
 } from "@/components/icons";
 
 import { NovaLogo, NovaMark } from "@/components/NovaLogo";
@@ -51,7 +51,7 @@ const SECTION_ICONS: Record<SectionId, NovaIcon> = {
   movies: Film,
   series: Clapperboard,
   search: SearchIcon,
-  library: Orbit,
+  library: Universe,
 };
 
 /// Shortcut hints shown beside the labels.

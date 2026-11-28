@@ -27,6 +27,26 @@ vi.mock("./showcase/Showcase", () => ({
     </p>
   ),
 }));
+vi.mock("@/features/browse/queries", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/features/browse/queries")>()),
+  useOrbitCatalog: (tab: string) => ({
+    data: { pages: [[{ key: `${tab}-1`, title: tab === "movies" ? "Arrival" : "Dark" }]] },
+    isPending: false,
+    isError: false,
+    hasNextPage: false,
+  }),
+}));
+vi.mock("@/features/orbit/entries", () => ({
+  titleEntry: (item: { key: string; title: string }) => item,
+}));
+vi.mock("@/features/orbit/OrbitStage", () => ({
+  OrbitStage: (props: { entries: { title: string }[]; toolbar: ReactNode }) => (
+    <section aria-label="Orbit">
+      {props.toolbar}
+      {props.entries.map((entry) => entry.title).join(", ")}
+    </section>
+  ),
+}));
 vi.mock("@/features/browse/BrowseGrid", () => ({
   BrowseGrid: (props: { filters: BrowseFilters; emptyState: ReactNode }) => {
     state.grid(props);
@@ -39,9 +59,23 @@ beforeEach(() => {
   state.source = 1;
   state.hasSource = true;
   window.localStorage.clear();
+  window.localStorage.setItem("nova.view.universe", "list");
   for (const tab of ["live", "movies", "series"]) {
     window.localStorage.setItem(`nova.universe.showcase.${tab}`, "grid");
   }
+});
+
+it("opens on Orbit, even over a List choice saved under the old default, and switches to List", async () => {
+  const user = userEvent.setup();
+  window.localStorage.removeItem("nova.view.universe");
+  window.localStorage.setItem("nova.view.library", "list");
+  render(<LibrarySection />);
+  expect(screen.getByRole("region", { name: "Orbit" })).toHaveTextContent("Arrival, Dark");
+  expect(screen.getByRole("button", { name: /Orbit/ })).toHaveAttribute("aria-pressed", "true");
+  await user.click(screen.getByRole("button", { name: /List/ }));
+  expect(screen.queryByRole("region", { name: "Orbit" })).toBeNull();
+  expect(screen.getByRole("tab", { name: "Watchlist" })).toBeInTheDocument();
+  expect(window.localStorage.getItem("nova.view.universe")).toBe("list");
 });
 
 it("switches saved membership, media type and search, then resets controls for a new source", async () => {
@@ -95,6 +129,7 @@ it("offers playlist setup when there is no source", () => {
 
 it("offers each showcase per media type and remembers the choice", async () => {
   window.localStorage.clear();
+  window.localStorage.setItem("nova.view.universe", "list");
   const user = userEvent.setup();
   render(<LibrarySection />);
   expect(screen.getByText("hero showcase of movies")).toBeInTheDocument();

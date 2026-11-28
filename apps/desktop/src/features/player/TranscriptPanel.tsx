@@ -190,7 +190,7 @@ export function TranscriptPanel({
           <button
             onClick={onClose}
             aria-label="Close transcript"
-            className="flex h-7 w-7 items-center justify-center rounded-full text-white/70 hover:bg-white/10 hover:text-white"
+            className="og-action is-icon is-quiet is-small"
           >
             <X className="h-4 w-4" />
           </button>

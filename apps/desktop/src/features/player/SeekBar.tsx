@@ -4,6 +4,7 @@
 
 import { useState } from "react";
 
+import { Radio } from "@/components/icons";
 import { Slider } from "@/components/ui/slider";
 
 import { usePlaybackClock, type PlaybackClock, type PlaybackTime } from "./playbackClock";
@@ -147,18 +148,14 @@ export function LiveBar({
       {atLiveEdge ? (
         <span
           role="status"
-          className="flex items-center gap-1.5 rounded-full bg-red-500/15 px-2.5 py-1 text-[11px] font-medium uppercase tracking-wide text-red-400"
+          className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.2em] text-[var(--og-live)]"
         >
-          <span className="h-1.5 w-1.5 rounded-full bg-red-500" />
+          <Radio size={16} aria-hidden />
           Live
         </span>
       ) : (
-        <button
-          type="button"
-          onClick={onJumpToLive}
-          className="flex items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-1 text-[11px] font-medium uppercase tracking-wide text-white/85 transition-colors hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <span className="h-1.5 w-1.5 rounded-full bg-white/50" />
+        <button type="button" onClick={onJumpToLive} className="og-action is-small">
+          <Radio aria-hidden />
           Go live
         </button>
       )}

@@ -59,7 +59,7 @@ export function PlayerShortcutsSheet({
             type="button"
             onClick={onClose}
             aria-label="Close keyboard shortcuts"
-            className="rounded-full p-1.5 text-white/75 transition-colors hover:bg-white/15 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="og-action is-icon is-quiet is-small"
           >
             <X className="h-4 w-4" />
           </button>

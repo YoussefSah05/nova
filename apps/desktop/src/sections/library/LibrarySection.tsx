@@ -1,6 +1,7 @@
 //! My Universe: Continue watching and Saved (watchlist, favourites,
-//! history). Flat browsing by default, efficient for large lists; Orbit is
-//! an optional spatial journey through the saved films and series.
+//! history). It opens on Orbit, a spatial journey through the saved films and
+//! series; the List view (the Orbit / List switch in the header) is the flat,
+//! efficient way through large lists. The choice is remembered.
 
 import { useCallback, useDeferredValue, useMemo, useState } from "react";
 import { BookmarkIcon, HeartIcon, HistoryIcon, Search } from "@/components/icons";
@@ -37,7 +38,9 @@ const SELECT =
 
 export function LibrarySection() {
   const { profile, activeSourceId, sources, sourcesLoaded } = useSession();
-  const [view, setView] = useViewPreference("library", "list");
+  // "universe", not the old "library" key: Orbit became the default, and a
+  // List choice saved under the old default should not keep it from showing.
+  const [view, setView] = useViewPreference("universe", "orbit");
   if (sourcesLoaded && sources.length === 0) return <NoPlaylist />;
   if (activeSourceId === null) return null;
   if (view === "orbit") {

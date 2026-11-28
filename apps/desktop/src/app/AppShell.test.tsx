@@ -807,6 +807,12 @@ describe("AppShell", () => {
     setupInvoke(() => []);
     renderShell();
     await userEvent.click(await findSectionButton("My Universe"));
+    // My Universe opens on Orbit; Continue watching is part of the List view.
+    // Wait for the stage: its toolbar replaces the loading one.
+    await screen.findByRole("button", { name: "Next title" });
+    await userEvent.click(
+      within(screen.getByRole("group", { name: "View" })).getByRole("button", { name: "List" })
+    );
     const resume = await screen.findByRole("button", { name: /^Resume Breaking Bad, S02E01/ });
     expect(resume).toBeInTheDocument();
     await userEvent.click(

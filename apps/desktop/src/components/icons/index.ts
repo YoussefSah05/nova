@@ -14,6 +14,7 @@ export type NovaIcon = GlyphIcon;
 // Navigation
 export const Compass = glyph("discover");
 export const Orbit = glyph("discover");
+export const Universe = glyph("universe");
 export const Radio = glyph("live");
 export const Tv = glyph("live");
 export const TvIcon = Tv;
@@ -52,6 +53,8 @@ export const XIcon = X;
 export const Play = glyph("play");
 export const PlayIcon = Play;
 export const Plus = glyph("add");
+export const Saved = glyph("saved");
+export const Trailer = glyph("trailer");
 export const PlusIcon = Plus;
 export const Minus = glyph("remove");
 export const Bookmark = glyph("save");

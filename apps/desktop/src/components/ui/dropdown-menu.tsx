@@ -47,7 +47,8 @@ const DropdownMenuItem = React.forwardRef<
   <DropdownMenuPrimitive.Item
     ref={ref}
     className={cn(
-      "relative flex cursor-pointer select-none items-center gap-2 rounded-md px-2 py-1.5 text-sm outline-none transition-colors focus:bg-accent focus:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
+      // No highlight box: the focused item turns amber and is underlined.
+      "relative flex min-h-9 cursor-pointer select-none items-center gap-2 px-2 text-sm outline-none transition-colors data-[highlighted]:text-[var(--og-accent)] data-[highlighted]:underline data-[highlighted]:underline-offset-[5px] data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
       className
     )}
     {...props}

@@ -46,7 +46,7 @@ Brand mark: a wide NOVA wordmark and a thin orbital arc. The supplied SVG is a p
 | /search | Conventional fast searchable results, filters by type | Open | Filter |
 | /watch/:id | Dedicated accessible video player | Playback | Audio, captions, quality |
 
-Keep the left sidebar persistent (Discover, Live TV, Movies, TV Series, Search, My Universe; Settings and the account at its foot). Collapsed it is an 88px icon rail; hover or keyboard focus reveals labels over the screen edge, and pinning it open gives it a 248px column (remembered). Below 720px it becomes a bottom tab bar. Back is a pill at the top-left of the stage. Provide explicit list-view toggle, back behavior, search and category filters; deep links must work without 3D. Save selected ID and browse position per route/filter. Do not force a journey through a long catalog to find a specific title.
+Keep the left sidebar persistent (Discover, Live TV, Movies, TV Series, Search, My Universe; Settings and the account at its foot). Collapsed it is an 88px icon rail; hover or keyboard focus reveals labels over the screen edge, and pinning it open gives it a 248px column (remembered). Below 720px it becomes a bottom tab bar. Back is an open chevron with a tracked label at the top-left of the stage. Provide explicit list-view toggle, back behavior, search and category filters; deep links must work without 3D. Save selected ID and browse position per route/filter. Do not force a journey through a long catalog to find a specific title.
 
 ## 4. Spatial layout and camera choreography
 Desktop target: 1440×900; the stage fills the viewport to the right of the sidebar, under a 56px drag strip that holds Back. Active poster occupies roughly 28–34% of width and 64–76% of height, centered at 42% viewport width when details visible, otherwise 50%. Detail panel width 320–420px, aligned to poster middle. Peripheral posters remain partially visible, staggered in depth, not evenly spaced flat tiles. Use original 2:3 art, contain without stretching. Live cards may use 16:9 program stills in the same focal system. Background is a dark ambient gradient derived from active artwork, not a busy literal 3D room.
@@ -103,6 +103,20 @@ Use included `assets/tokens.css`. Brand mark: `assets/nova-logo.svg`. Colors: ba
 | EmptyState / ErrorState | Missing artwork, stream failures, retries |
 
 Included starter: `components/SpatialGallery.tsx` and `assets/tokens.css`, plus original SVG placeholder artwork and `assets/catalog.json`. Starter is a CSS perspective prototype (Orbit fallback), not a WebGL production implementation; use it to validate focal composition before migrating poses to R3F. It has no build environment or backend attached.
+
+### Controls · NOVA Open Geometry
+
+Every button, toggle, tab, selector, field and menu item is drawn as open
+geometry: a glyph and/or tracked label with no background, capsule, card,
+outline or icon disc. The primary action of a view (Play, Resume, Watch) sits
+inside an open orbital arc with a star point. Selected, current, saved and live
+states are persistent marks (amber geometry plus an underline, a star on the
+left axis for vertical navigation, a filled or changed glyph), never hover or
+colour alone. Hit areas stay at least 44 px (56 px on ten-foot screens)
+whatever is drawn. Over artwork a local scrim sits behind a group of controls
+or labels, not a box per button. Rules, code map and how to add a glyph:
+[`docs/design/open-geometry/README.md`](docs/design/open-geometry/README.md).
+This supersedes the earlier pill, glass-control and starlight-disc buttons.
 
 ## 8. Data and state contracts
 Discriminated content kinds: movie, series, live. Shared id/title/artwork/synopsis; movie runtime, year; series seasons and episode IDs; live channel ID, current and next program, UTC start/end, availability. Server resolves playable manifest and entitlements only on play; no secret keys in frontend. Persist watchlist and resume through existing user APIs. Separate browse state (route, filters, activeId, scroll), transient scene state (p, hoveredId), and playback state (status, current time, audio/subtitle, errors). Never store per-frame camera updates in global React state. Handle request cancellation and stale metadata when users scroll quickly.

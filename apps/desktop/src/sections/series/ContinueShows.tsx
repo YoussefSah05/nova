@@ -150,9 +150,9 @@ const ContinueCard = memo(function ContinueCard({
         type="button"
         onClick={() => playMedia(continueMedia(item))}
         aria-label={`Play ${item.title} ${code}`}
-        className="absolute right-4 top-[174px] flex h-11 w-11 items-center justify-center rounded-full bg-white text-neutral-950 shadow-[0_8px_24px_rgba(0,0,0,0.45)] transition-transform duration-200 hover:scale-105 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="og-action is-icon is-accent absolute right-3 top-[170px] [filter:drop-shadow(0_1px_6px_rgba(0,0,0,0.8))]"
       >
-        <PlayIcon className="h-5 w-5 fill-current" strokeWidth={1.5} aria-hidden />
+        <PlayIcon size={26} aria-hidden />
       </button>
     </div>
   );

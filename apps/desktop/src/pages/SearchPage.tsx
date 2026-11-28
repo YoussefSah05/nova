@@ -116,7 +116,7 @@ export function SearchPage() {
         summary="A title, a mood, a moment. Start anywhere."
       />
       <div className="flex flex-col gap-4">
-        <label className="flex items-center gap-4 border-b border-white/[0.12] pb-3 focus-within:border-white/35">
+        <label className="flex items-center gap-4 border-b border-[var(--og-line)] pb-3 transition-colors focus-within:border-[var(--og-accent)]">
           <SearchIcon className="h-7 w-7 shrink-0 text-white/50" strokeWidth={1.5} aria-hidden />
           <input
             ref={inputRef}
@@ -137,7 +137,7 @@ export function SearchPage() {
               <button
                 type="button"
                 onClick={shell.openSettings}
-                className="shrink-0 rounded-lg px-2.5 py-1 text-sm text-white/85 hover:bg-white/[0.08] focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="og-action is-small shrink-0"
               >
                 Settings
               </button>
@@ -152,7 +152,7 @@ export function SearchPage() {
           <button
             type="button"
             onClick={() => failed.forEach((group) => void group.refetch())}
-            className="rounded-lg px-3 py-2 text-white/85 transition-colors hover:bg-white/[0.08] focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="og-action is-small"
           >
             Retry search
           </button>
@@ -163,11 +163,7 @@ export function SearchPage() {
         sourcesLoaded ? (
           <div className="flex flex-col items-start gap-3 text-white/60">
             <p>Add a playlist to search its films, shows and channels.</p>
-            <button
-              type="button"
-              onClick={shell.openAddSource}
-              className="rounded-lg bg-white/[0.08] px-4 py-2 text-sm text-white transition-colors hover:bg-white/[0.12] focus-visible:ring-2 focus-visible:ring-ring"
-            >
+            <button type="button" onClick={shell.openAddSource} className="og-action is-accent">
               Add a playlist
             </button>
           </div>

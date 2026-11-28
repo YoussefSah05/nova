@@ -82,11 +82,8 @@ export function CastButton({ cast }: { cast: CastController }) {
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={toggle}
-        className={cn(
-          "flex h-9 w-9 items-center justify-center rounded-full transition-colors hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-          phase === "connected" ? "text-primary" : "text-white/85",
-          phase === "connecting" && "animate-pulse"
-        )}
+        className={cn("og-action is-icon", phase === "connecting" && "motion-safe:animate-pulse")}
+        data-active={phase === "connected" || undefined}
       >
         <Cast className="h-5 w-5" strokeWidth={phase === "connected" ? 2.5 : 2} />
       </button>
