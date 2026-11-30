@@ -10,6 +10,7 @@
 //! My Universe; then Settings and the account menu (profile, playlists).
 //! Arrow keys move along the rail; Right returns to the screen.
 
+import { RailDownloads } from "@/features/model-downloads/DownloadsIndicator";
 import { memo, useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import {
   Check,
@@ -160,6 +161,7 @@ export const SideRail = memo(function SideRail({
       </ul>
 
       <div className="nova-rail-foot">
+        <RailDownloads />
         <button
           type="button"
           data-rail-item

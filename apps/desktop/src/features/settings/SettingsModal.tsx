@@ -1,5 +1,6 @@
 //! Settings share one accessible dialog; section changes preserve model jobs.
 import { useRef, useState } from "react";
+import type { SettingsTarget } from "@/lib/settingsRequests";
 import * as Dialog from "@radix-ui/react-dialog";
 import "@/features/browse/palette.css";
 import { Captions, Cpu, HardDrive, Palette, Sparkles, Tv, UserCog, X } from "@/components/icons";
@@ -67,7 +68,9 @@ export function SettingsModal({
   onProfileUpdated,
   onSourcesChanged,
   onAddSource,
+  target = null,
 }: {
+  target?: SettingsTarget | null;
   profile: Profile;
   onClose: () => void;
   onSwitchProfile: () => void;
@@ -75,7 +78,9 @@ export function SettingsModal({
   onSourcesChanged: () => void;
   onAddSource: () => void;
 }) {
-  const [active, setActive] = useState("playback");
+  const [active, setActive] = useState(
+    target === "ai-dub" || target === "models" ? "models" : "playback"
+  );
   const [previousFocus] = useState(() => document.activeElement);
   const handoff = useRef(false);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -95,6 +100,7 @@ export function SettingsModal({
         <Dialog.Overlay className="nova-palette-scrim fixed inset-0 z-50" />
         <Dialog.Content
           aria-modal="true"
+          data-settings-dialog
           onInteractOutside={(e) => e.preventDefault()}
           onCloseAutoFocus={(e) => {
             e.preventDefault();
@@ -174,7 +180,7 @@ export function SettingsModal({
                     <PlaybackCaptionsSection profileId={profile.id} />
                   </TabsContent>
                   <TabsContent value="models">
-                    <ModelsSection />
+                    <ModelsSection focus={target === "ai-dub" ? "ai-dub" : undefined} />
                   </TabsContent>
                   <TabsContent value="storage">
                     <StorageSection profileId={profile.id} />

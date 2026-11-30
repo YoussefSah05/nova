@@ -73,6 +73,10 @@ import { ThumbnailSeekBar } from "./ThumbnailSeekBar";
 import { ChannelSwitchError, PlayerNotice } from "./PlayerNotice";
 import { usePlayerNotice } from "./usePlayerNotice";
 import { useDub } from "./useDub";
+import { requestSettings } from "@/lib/settingsRequests";
+import type { DownloadItem } from "@/types/generated/DownloadItem";
+import { PlayerDownloads } from "@/features/model-downloads/DownloadsIndicator";
+import type { DubSetupStatus } from "@/types/generated/DubSetupStatus";
 import { PlayerShortcutsSheet } from "./PlayerShortcutsSheet";
 import "./player.css";
 import { PlayerGuide } from "./PlayerGuide";
@@ -407,6 +411,16 @@ export function PlayerModal({
     },
     useCallback(() => clock.get().durationSec, [clock])
   );
+  // Opening the audio menu is the intent to change audio: warm the dub worker
+  // for the language this viewer translates into (else the first offered).
+  const audioMenuOpen = panel?.id === "audio";
+  const dubHint =
+    dub.languages.find((l) => l.code === translationTarget)?.code ?? dub.languages[0]?.code ?? null;
+  const { prewarm: prewarmDub } = dub;
+  // The backend skips it while a dub runs.
+  useEffect(() => {
+    if (audioMenuOpen && dubHint) prewarmDub(dubHint);
+  }, [audioMenuOpen, dubHint, prewarmDub]);
 
   const sourceCaptions = useSourceCaptions(
     profileId,
@@ -1918,7 +1932,11 @@ export function PlayerModal({
   const dubOffers = dub.languages.filter(
     (l) => !audioTracks.some((t) => t.external && t.title === l.name)
   );
-  if (audioTracks.length >= 2 || dubOffers.length > 0) {
+  // Films and episodes always show the AI dub: its languages once set up, else
+  // the way to set it up (Settings → Models → AI dub, opened over the player).
+  const dubSetupEntry =
+    dub.enabled && dub.setup ? dubSetupOption(dub.setup, dub.downloading) : null;
+  if (audioTracks.length >= 2 || dubOffers.length > 0 || dubSetupEntry) {
     const current = audioTracks.find((t) => t.id === audioTrackId);
     const dubbing = current?.external ? dubNote(dub.status) : null;
     audioRows.push({
@@ -1926,34 +1944,49 @@ export function PlayerModal({
       label: "Audio",
       value: current ? trackLabel(current) + (dubbing ? ` · ${dubbing}` : "") : undefined,
       page: ({ back }) => (
-        <PanelOptions
-          label="Audio track"
-          options={[
-            ...audioTracks.map((t) => ({
+        <>
+          <PanelOptions
+            label="Audio track"
+            options={audioTracks.map((t) => ({
               key: String(t.id),
               label: trackLabel(t),
               checked: audioTrackId === t.id,
-            })),
-            ...dubOffers.map((l) => ({
-              key: `dub:${l.code}`,
-              label: l.name,
-              checked: false,
-            })),
-          ]}
-          onSelect={(key) => {
-            back();
-            if (key.startsWith("dub:")) {
-              dub
-                .start(key.slice(4))
-                .then((name) =>
-                  showNotice(`Audio: ${name}. The original plays until the dub is ready`)
-                )
-                .catch((e: unknown) => showNotice(`The dub could not start: ${errorMessage(e)}`));
-              return;
-            }
-            selectAudioTrackWithNotice(Number(key));
-          }}
-        />
+            }))}
+            onSelect={(key) => {
+              back();
+              selectAudioTrackWithNotice(Number(key));
+            }}
+          />
+          {(dubOffers.length > 0 || dubSetupEntry) && (
+            <PanelOptions
+              label="AI dub"
+              heading="AI dub"
+              options={[
+                ...dubOffers.map((l) => ({
+                  key: `dub:${l.code}`,
+                  label: l.name,
+                  detail: "In the actors’ voices · made as you watch",
+                  checked: false,
+                })),
+                ...(dubSetupEntry ? [dubSetupEntry] : []),
+              ]}
+              onSelect={(key) => {
+                if (key === "dub:setup") {
+                  setPanel(null);
+                  requestSettings("ai-dub");
+                  return;
+                }
+                back();
+                dub
+                  .start(key.slice(4))
+                  .then((name) =>
+                    showNotice(`Audio: ${name}. The original plays until the dub is ready`)
+                  )
+                  .catch((e: unknown) => showNotice(`The dub could not start: ${errorMessage(e)}`));
+              }}
+            />
+          )}
+        </>
       ),
     });
   }
@@ -2365,6 +2398,7 @@ export function PlayerModal({
                 />
               )}
             </div>
+            <PlayerDownloads onOpen={() => setPanel(null)} />
             {USE_MPV_ENGINE && !airplay.engaged && <CastButton cast={cast} />}
             {USE_MPV_ENGINE && cast.phase === "idle" && (
               <AirPlayButton
@@ -2625,4 +2659,70 @@ function ClockedCompanion({
     fallback: 0,
   });
   return <PlayerCompanion {...props} currentTime={currentTime} />;
+}
+
+/// The audio menu's AI dub entry while a part is missing: it opens Settings →
+/// Models at the AI dub. `null` when nothing is missing (its languages show).
+function dubSetupOption(
+  setup: DubSetupStatus,
+  downloading: DownloadItem | undefined
+): { key: string; label: string; detail: string; checked: boolean } | null {
+  const key = "dub:setup";
+  if (setup.state === "unavailable")
+    return {
+      key,
+      label: setup.volume ? `Connect “${setup.volume}”` : "Dub folder not found",
+      detail: "The AI dub lives there · Open settings",
+      checked: false,
+    };
+  if (downloading) {
+    const total = downloading.totalBytes;
+    const percent =
+      total && total > 0
+        ? Math.min(100, Math.round((downloading.downloadedBytes / total) * 100))
+        : null;
+    return {
+      key,
+      label:
+        downloading.state === "queued"
+          ? `${downloading.name} · waiting`
+          : `${downloading.name} · ${percent != null ? `${percent}%` : "downloading"}`,
+      detail: "Open settings to follow it",
+      checked: false,
+    };
+  }
+  const missingVoices = setup.parts.filter((p) => p.id.startsWith("voice-") && !p.installed);
+  const anyVoice = setup.parts.some((p) => p.id.startsWith("voice-") && p.installed);
+  switch (setup.state) {
+    case "notInstalled":
+      return {
+        key,
+        label: "Set up AI dub",
+        detail: "French, Arabic, English in the actors’ voices",
+        checked: false,
+      };
+    case "incomplete":
+      return {
+        key,
+        label: "Finish setting up",
+        detail: "The AI dub core is missing · Open settings",
+        checked: false,
+      };
+    case "ready":
+      if (!anyVoice)
+        return {
+          key,
+          label: "Add a voice",
+          detail: "Pick French and Arabic, English or both · Open settings",
+          checked: false,
+        };
+      if (missingVoices.length > 0)
+        return {
+          key,
+          label: "More languages",
+          detail: `Add ${missingVoices.map((p) => p.name).join(", ")} · Open settings`,
+          checked: false,
+        };
+      return null;
+  }
 }

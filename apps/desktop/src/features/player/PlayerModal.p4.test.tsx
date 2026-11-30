@@ -1,4 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type { DownloadItem } from "@/types/generated/DownloadItem";
+import type { DubSetupStatus } from "@/types/generated/DubSetupStatus";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -112,6 +114,8 @@ beforeEach(() => {
       { timeSec: 630, title: "End Credits" },
     ],
   };
+  dubSetup = null;
+  modelQueue = [];
   invoke.mockImplementation(async (command: string, args: Record<string, unknown> = {}) => {
     switch (command) {
       case "get_profile_settings":
@@ -135,6 +139,12 @@ beforeEach(() => {
         return [];
       case "epg_guide":
         return (args.channelIds as number[]).map((channelId) => ({ channelId, programs: [] }));
+      case "dub_setup_status":
+        return dubSetup;
+      case "model_download_queue":
+        return { items: modelQueue };
+      case "dub_languages":
+        return dubSetup?.state === "ready" ? [{ code: "fr", name: "French" }] : [];
       case "resolve_live_channel":
         if (resolveChannelFails) throw new Error("private provider detail");
         return { channel: channel(2), channelId: 2, variantKey: "v2" };
@@ -149,6 +159,37 @@ afterEach(async () => {
   vi.unstubAllGlobals();
   await act(async () => undefined);
 });
+let dubSetup: DubSetupStatus | null = null;
+let modelQueue: DownloadItem[] = [];
+function dubSetupStatus(
+  state: DubSetupStatus["state"],
+  volume: string | null = null,
+  installed: string[] = state === "ready" ? ["core", "voice-fr-ar"] : []
+): DubSetupStatus {
+  const part = (id: string, name: string, required = false) => ({
+    id,
+    name,
+    required,
+    installed: installed.includes(id),
+    sizeBytes: 1_000_000_000,
+    models: [],
+  });
+  return {
+    state,
+    root: volume ? `/Volumes/${volume}/Nova AI Dub` : null,
+    source: volume ? "chosen" : null,
+    managed: true,
+    volume,
+    freeBytes: null,
+    warm: false,
+    parts: [
+      part("core", "Core", true),
+      part("voice-fr-ar", "French and Arabic voice"),
+      part("voice-en", "English voice"),
+      part("fit", "Line fitting"),
+    ],
+  };
+}
 function player(media: PlayMedia, onPlayMedia = vi.fn(), onClose = vi.fn()) {
   return (
     <QueryClientProvider client={qc}>
@@ -328,6 +369,115 @@ describe("control panels in the full player", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Audio ENG/ }));
     fireEvent.click(screen.getByRole("radio", { name: "FRE" }));
     expect(invoke).toHaveBeenCalledWith("mpv_set_audio_track", { token: "session-1", id: "2" });
+  });
+
+  it("offers to set up the AI dub from the audio menu, opening Settings at AI dub", async () => {
+    dubSetup = dubSetupStatus("notInstalled");
+    state = {
+      ...state,
+      audioTrackId: 1,
+      tracks: [{ id: 1, kind: "audio", title: null, lang: "eng", selected: true }],
+    };
+    const requests: string[] = [];
+    const onRequest = (e: Event) => requests.push(String((e as CustomEvent).detail));
+    window.addEventListener("nova:open-settings", onRequest);
+    render(player(episode));
+    await screen.findByRole("button", { name: "Settings" });
+    report({});
+    fireEvent.click(screen.getByRole("button", { name: "Audio & subtitles" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Audio ENG/ }));
+    fireEvent.click(await screen.findByRole("radio", { name: /Set up AI dub/ }));
+    expect(requests).toEqual(["ai-dub"]);
+    expect(screen.queryByRole("dialog", { name: /Audio & subtitles/ })).toBeNull();
+    // Nothing to warm before the dub is installed.
+    expect(invoke.mock.calls.some(([command]) => command === "prewarm_dub")).toBe(false);
+    window.removeEventListener("nova:open-settings", onRequest);
+  });
+
+  it("names the drive when the dub folder is unplugged", async () => {
+    dubSetup = dubSetupStatus("unavailable", "Lexar");
+    state = {
+      ...state,
+      audioTrackId: 1,
+      tracks: [{ id: 1, kind: "audio", title: null, lang: "eng", selected: true }],
+    };
+    render(player(episode));
+    await screen.findByRole("button", { name: "Settings" });
+    report({});
+    fireEvent.click(screen.getByRole("button", { name: "Audio & subtitles" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Audio ENG/ }));
+    expect(await screen.findByRole("radio", { name: /Connect “Lexar”/ })).toBeInTheDocument();
+  });
+
+  it("offers the voices not installed next to the dub languages", async () => {
+    dubSetup = dubSetupStatus("ready");
+    state = {
+      ...state,
+      audioTrackId: 1,
+      tracks: [{ id: 1, kind: "audio", title: null, lang: "eng", selected: true }],
+    };
+    render(player(episode));
+    await screen.findByRole("button", { name: "Settings" });
+    report({});
+    fireEvent.click(screen.getByRole("button", { name: "Audio & subtitles" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Audio ENG/ }));
+    expect(await screen.findByRole("radio", { name: /French/ })).toBeInTheDocument();
+    expect(
+      screen.getByRole("radio", { name: /More languages.*English voice/ })
+    ).toBeInTheDocument();
+  });
+
+  it("shows a dub part downloading in the audio menu and the player's top bar", async () => {
+    dubSetup = dubSetupStatus("notInstalled");
+    modelQueue = [
+      {
+        id: "dub:core",
+        name: "AI dub · Core",
+        state: "downloading",
+        downloadedBytes: 250,
+        totalBytes: 1000,
+        bytesPerSec: null,
+        etaSec: null,
+        detail: null,
+        error: null,
+        gatedUrl: null,
+        cancellable: true,
+      },
+    ];
+    state = {
+      ...state,
+      audioTrackId: 1,
+      tracks: [{ id: 1, kind: "audio", title: null, lang: "eng", selected: true }],
+    };
+    const requests: string[] = [];
+    const onRequest = (e: Event) => requests.push(String((e as CustomEvent).detail));
+    window.addEventListener("nova:open-settings", onRequest);
+    render(player(episode));
+    await screen.findByRole("button", { name: "Settings" });
+    report({});
+    const chip = await screen.findByRole("button", { name: /Downloading models · 25%/ });
+    fireEvent.click(screen.getByRole("button", { name: "Audio & subtitles" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Audio ENG/ }));
+    expect(await screen.findByRole("radio", { name: /AI dub · Core · 25%/ })).toBeInTheDocument();
+    fireEvent.click(chip);
+    expect(requests).toEqual(["models"]);
+    window.removeEventListener("nova:open-settings", onRequest);
+  });
+
+  it("warms the dub worker when the audio menu opens and offers the languages", async () => {
+    dubSetup = dubSetupStatus("ready");
+    state = {
+      ...state,
+      audioTrackId: 1,
+      tracks: [{ id: 1, kind: "audio", title: null, lang: "eng", selected: true }],
+    };
+    render(player(episode));
+    await screen.findByRole("button", { name: "Settings" });
+    report({});
+    fireEvent.click(screen.getByRole("button", { name: "Audio & subtitles" }));
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith("prewarm_dub", { lang: "fr" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Audio ENG/ }));
+    expect(await screen.findByRole("radio", { name: /French/ })).toBeInTheDocument();
   });
 
   it("opens the subtitles page on Shift+C and Escape steps back without closing the player", async () => {

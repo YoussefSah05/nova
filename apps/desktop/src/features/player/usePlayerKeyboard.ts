@@ -100,6 +100,9 @@ export function usePlayerKeyboard({
       // today but easy to add later).
       const target = e.target as HTMLElement | null;
       if (e.defaultPrevented) return;
+      // Settings opened over the player (the audio menu's "Set up AI dub") owns
+      // the keyboard, Escape included.
+      if (target?.closest("[data-settings-dialog]")) return;
       if (e.key === "Escape" && helpOpen) {
         e.preventDefault();
         closeHelp();

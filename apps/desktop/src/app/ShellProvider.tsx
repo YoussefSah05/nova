@@ -7,6 +7,7 @@ import { FeatureBoundary, FeatureOverlay } from "@/components/FeatureBoundary";
 import { onMenuCommand } from "@/lib/menuCommands";
 import { usePlaying } from "./playback";
 import { useSession } from "./session";
+import { onSettingsRequest, type SettingsTarget } from "@/lib/settingsRequests";
 import { ShellContext, type SearchRequest, type Shell } from "./shell";
 
 const AddSourceModal = lazy(() =>
@@ -21,6 +22,7 @@ export function ShellProvider({ children }: { children: ReactNode }) {
   const playing = usePlaying();
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTarget, setSettingsTarget] = useState<SettingsTarget | null>(null);
   const [addSourceOpen, setAddSourceOpen] = useState(false);
   const [searchRequest, setSearchRequest] = useState<SearchRequest | null>(null);
   const requestSearch = useCallback(
@@ -46,6 +48,18 @@ export function ShellProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [playing, settingsOpen, addSourceOpen]);
 
+  // Settings opened at one place from outside the shell (the player's audio
+  // menu: "Set up AI dub"). It opens over the player.
+  useEffect(
+    () =>
+      onSettingsRequest((target) => {
+        setPaletteOpen(false);
+        setSettingsTarget(target);
+        setSettingsOpen(true);
+      }),
+    []
+  );
+
   // The menu bar (File › Add Playlist, View › Search, Nova › Settings).
   useEffect(
     () =>
@@ -62,7 +76,10 @@ export function ShellProvider({ children }: { children: ReactNode }) {
     () => ({
       paletteOpen,
       setPaletteOpen,
-      openSettings: () => setSettingsOpen(true),
+      openSettings: () => {
+        setSettingsTarget(null);
+        setSettingsOpen(true);
+      },
       openAddSource: () => setAddSourceOpen(true),
       overlayOpen: paletteOpen || settingsOpen || addSourceOpen || playing,
       searchRequest,
@@ -98,8 +115,9 @@ export function ShellProvider({ children }: { children: ReactNode }) {
             fallback={<FeatureOverlay label="settings" onCancel={() => setSettingsOpen(false)} />}
           >
             <SettingsModal
-              key={session.profile.id}
+              key={`${session.profile.id}:${settingsTarget ?? ""}`}
               profile={session.profile}
+              target={settingsTarget}
               onClose={() => setSettingsOpen(false)}
               onSwitchProfile={session.switchProfile}
               onProfileUpdated={session.setProfile}
