@@ -66,6 +66,42 @@ fn choose_folder_on_main() -> Result<Option<Vec<u8>>, String> {
     Ok(Some(bytes))
 }
 
+/// Pick a folder and return its path (the AI dub's folder lives outside the
+/// model library and needs no bookmark: the app is not sandboxed). `message` is
+/// shown at the top of the panel.
+pub async fn choose_folder_path(
+    app: &AppHandle,
+    message: String,
+) -> Result<Option<PathBuf>, ApiError> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.run_on_main_thread(move || {
+        let _ = tx.send(choose_folder_path_on_main(&message));
+    })
+    .map_err(|_| ApiError::Internal("could not open the folder picker".into()))?;
+    rx.await
+        .map_err(|_| ApiError::Internal("the folder picker closed unexpectedly".into()))?
+        .map_err(ApiError::Internal)
+}
+
+fn choose_folder_path_on_main(message: &str) -> Result<Option<PathBuf>, String> {
+    let mtm = MainThreadMarker::new().ok_or("the folder picker is not on the main thread")?;
+    let panel = NSOpenPanel::openPanel(mtm);
+    panel.setCanChooseDirectories(true);
+    panel.setCanChooseFiles(false);
+    panel.setCanCreateDirectories(true);
+    panel.setAllowsMultipleSelection(false);
+    panel.setMessage(Some(&objc2_foundation::NSString::from_str(message)));
+    if panel.runModal() != NSModalResponseOK {
+        return Ok(None);
+    }
+    let url = panel
+        .URLs()
+        .firstObject()
+        .ok_or("the folder picker returned no folder")?;
+    let path = url.path().ok_or("the folder picker returned no path")?;
+    Ok(Some(PathBuf::from(path.to_string())))
+}
+
 /// Keep the OS access grant alive for a loaded backend or active subprocess.
 /// The retained NSURL is Send + Sync according to objc2-foundation; the grant
 /// ends only when the last runtime owner drops this value.

@@ -3,7 +3,9 @@
 Started by Nova as `python worker.py`, in its own uv environment, so PyTorch, MLX
 and the separator's ONNX Runtime never load into the app (ADR-0011 pattern).
 
-Operations: `separate`, `diarize`, `embed`, `synthesize`, `unload`.
+Operations: `separate`, `diarize`, `embed`, `synthesize`, `fit_text`, `unload`, and for
+setup and warm-up: `warm` (load the models a dub starts with), `check` (is everything
+installed) and `fetch` (download one pinned model).
 
 Protocol, over stdin and stdout, one JSON object per line:
 - on start the worker sends `{"ready": true, "protocol": 1}`;
@@ -136,36 +138,37 @@ class Worker:
 SEPARATION_OVERLAP = 2
 
 
+def load_separator(model: str, model_dir: str, out_dir: Path) -> Any:
+    from audio_separator.separator import Separator
+
+    sep = Separator(
+        log_level=logging.WARNING,
+        model_file_dir=model_dir,
+        output_dir=str(out_dir),
+        output_format="WAV",
+        output_single_stem="Vocals",
+        mdxc_params={
+            "segment_size": 256,
+            "override_model_segment_size": False,
+            "batch_size": None,
+            "overlap": SEPARATION_OVERLAP,
+            "pitch_shift": 0,
+        },
+    )
+    sep.load_model(model_filename=model)
+    return sep
+
+
 def separate(worker: Worker, req: dict) -> dict:
     """Split a mix into dialogue and background. Background is the mix minus the
     dialogue, so the two always sum back to the original."""
     import numpy as np
     import soundfile as sf
-    from audio_separator.separator import Separator
 
     model = req["model"]
     out_dir = Path(req["out_dir"])
     out_dir.mkdir(parents=True, exist_ok=True)
-
-    def load() -> Any:
-        sep = Separator(
-            log_level=logging.WARNING,
-            model_file_dir=req["model_dir"],
-            output_dir=str(out_dir),
-            output_format="WAV",
-            output_single_stem="Vocals",
-            mdxc_params={
-                "segment_size": 256,
-                "override_model_segment_size": False,
-                "batch_size": None,
-                "overlap": SEPARATION_OVERLAP,
-                "pitch_shift": 0,
-            },
-        )
-        sep.load_model(model_filename=model)
-        return sep
-
-    sep = worker.use("separator", model, load)
+    sep = worker.use("separator", model, lambda: load_separator(model, req["model_dir"], out_dir))
     # It writes into its output folder; point it at this request's (as the library
     # does itself for its temporary folders).
     sep.output_dir = str(out_dir)
@@ -206,20 +209,22 @@ def separate(worker: Worker, req: dict) -> dict:
     }
 
 
+def load_speaker() -> Any:
+    from transformers import AutoFeatureExtractor, WavLMForXVector
+
+    extractor = AutoFeatureExtractor.from_pretrained(SPEAKER_MODEL)
+    model = WavLMForXVector.from_pretrained(SPEAKER_MODEL).eval()
+    return extractor, model
+
+
 def embed(worker: Worker, req: dict) -> dict:
     """One L2-normalised speaker embedding per span of a 16 kHz mono file (WavLM x-vector).
     Spans shorter than `min_sec` get `null`."""
     import numpy as np
     import soundfile as sf
     import torch
-    from transformers import AutoFeatureExtractor, WavLMForXVector
 
-    def load() -> Any:
-        extractor = AutoFeatureExtractor.from_pretrained(SPEAKER_MODEL)
-        model = WavLMForXVector.from_pretrained(SPEAKER_MODEL).eval()
-        return extractor, model
-
-    extractor, model = worker.use("speaker", SPEAKER_MODEL, load)
+    extractor, model = worker.use("speaker", SPEAKER_MODEL, load_speaker)
     audio, rate = sf.read(req["audio"], dtype="float32")
     if rate != SPEAKER_RATE or audio.ndim != 1:
         raise RuntimeError(f"speaker audio must be {SPEAKER_RATE} Hz mono")
@@ -237,23 +242,26 @@ def embed(worker: Worker, req: dict) -> dict:
     return {"model": SPEAKER_MODEL, "embeddings": out}
 
 
+def load_diarization() -> Any:
+    import torch
+    from pyannote.audio import Pipeline
+
+    pipeline = Pipeline.from_pretrained(DIARIZATION_MODEL)
+    if pipeline is None:
+        raise RuntimeError(f"could not load {DIARIZATION_MODEL} (terms accepted? logged in?)")
+    # 35 s for a 734 s film on MPS against 317 s on CPU (M3 Pro).
+    if torch.backends.mps.is_available():
+        pipeline.to(torch.device("mps"))
+    return pipeline
+
+
 def diarize(worker: Worker, req: dict) -> dict:
     """Speaker turns of a 16 kHz mono file, as `[start, end, label]`. Uses pyannote's
     exclusive mode (one speaker at a time), which lines up with transcript lines."""
     import soundfile as sf
     import torch
-    from pyannote.audio import Pipeline
 
-    def load() -> Any:
-        pipeline = Pipeline.from_pretrained(DIARIZATION_MODEL)
-        if pipeline is None:
-            raise RuntimeError(f"could not load {DIARIZATION_MODEL} (terms accepted? logged in?)")
-        # 35 s for a 734 s film on MPS against 317 s on CPU (M3 Pro).
-        if torch.backends.mps.is_available():
-            pipeline.to(torch.device("mps"))
-        return pipeline
-
-    pipeline = worker.use("diarization", DIARIZATION_MODEL, load)
+    pipeline = worker.use("diarization", DIARIZATION_MODEL, load_diarization)
     audio, rate = sf.read(req["audio"], dtype="float32")
     if rate != SPEAKER_RATE or audio.ndim != 1:
         raise RuntimeError(f"diarization audio must be {SPEAKER_RATE} Hz mono")
@@ -459,6 +467,91 @@ def unload(worker: Worker, _req: dict) -> dict:
     return {}
 
 
+def warm(worker: Worker, req: dict) -> dict:
+    """Load the models a dub window starts with, so the first window after the user
+    shows intent does not pay for loading them (ADR 0014's warm-up on intent).
+    Returns the seconds each load took; a model already loaded takes none."""
+    timings: dict[str, float] = {}
+
+    def timed(kind: str, name: str, load: Callable[[], Any]) -> None:
+        started = time.monotonic()
+        worker.use(kind, name, load)
+        timings[kind] = round(time.monotonic() - started, 3)
+
+    sep = req.get("separator")
+    if sep:
+        scratch = Path(req.get("scratch_dir") or os.environ.get("TMPDIR", "/tmp"))
+        timed("separator", sep["model"], lambda: load_separator(sep["model"], sep["model_dir"], scratch))
+    if req.get("diarization"):
+        timed("diarization", DIARIZATION_MODEL, load_diarization)
+    if req.get("speaker"):
+        timed("speaker", SPEAKER_MODEL, load_speaker)
+    tts = req.get("tts")
+    if tts:
+        timed("tts", tts["model"], lambda: load_tts(tts["model"], float(tts.get("cache_limit_gb", 1.0))))
+    return {"loaded": timings}
+
+
+def check(_worker: Worker, req: dict) -> dict:
+    """What an install is missing: each pinned model file and the separator's files,
+    looked up without the network. Imports the libraries a dub needs, so a broken
+    environment fails here rather than in the first window."""
+    import audio_separator.separator  # noqa: F401
+    import huggingface_hub
+    import mlx_audio  # noqa: F401
+    import pyannote.audio  # noqa: F401
+    import transformers  # noqa: F401
+
+    missing: list[str] = []
+    for model in req.get("models", []):
+        for file in model["files"]:
+            try:
+                huggingface_hub.hf_hub_download(
+                    model["repo"], file["path"], revision=model["revision"], local_files_only=True
+                )
+            except Exception:  # not in the cache (or its revision is not)
+                missing.append(f"{model['repo']}/{file['path']}")
+    sep_dir = Path(req["separator_dir"])
+    for file in req.get("separator_files", []):
+        path = sep_dir / file["path"]
+        if not path.is_file() or path.stat().st_size != file["size"]:
+            missing.append(f"separator/{file['path']}")
+    return {"missing": missing, "python": sys.version.split()[0]}
+
+
+def fetch(_worker: Worker, req: dict) -> dict:
+    """Download one model at its pinned revision into the Hugging Face cache, only the
+    files the dub loads. The cache's `main` ref is pointed at that revision, so the
+    worker finds it by name with the network off. A gated model the login has no
+    access to fails with `gated:` and its page."""
+    import huggingface_hub
+    from huggingface_hub.errors import GatedRepoError, RepositoryNotFoundError
+
+    repo, revision = req["repo"], req["revision"]
+    try:
+        folder = huggingface_hub.snapshot_download(
+            repo, revision=revision, allow_patterns=[f["path"] for f in req["files"]]
+        )
+    except (GatedRepoError, RepositoryNotFoundError) as error:
+        if req.get("gated"):
+            raise RuntimeError(f"gated: https://huggingface.co/{repo}") from error
+        raise
+    refs = Path(folder).parent.parent / "refs"
+    refs.mkdir(exist_ok=True)
+    (refs / "main").write_text(revision)
+    return {"folder": folder}
+
+
+def fetch_separator(_worker: Worker, req: dict) -> dict:
+    """Download the separator's model files with the library's own downloader (it
+    knows where each checkpoint is published). The app checks their SHA-256."""
+    from audio_separator.separator import Separator
+
+    sep = Separator(log_level=logging.WARNING, model_file_dir=req["model_dir"], info_only=True)
+    sep.download_model_files(req["model"])
+    return {}
+
+
 OPS: dict[str, Callable[[Worker, dict], dict]] = {
     "separate": separate,
     "embed": embed,
@@ -466,6 +559,10 @@ OPS: dict[str, Callable[[Worker, dict], dict]] = {
     "synthesize": synthesize,
     "fit_text": fit_text,
     "unload": unload,
+    "warm": warm,
+    "check": check,
+    "fetch": fetch,
+    "fetch_separator": fetch_separator,
 }
 
 

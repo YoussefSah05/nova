@@ -92,6 +92,8 @@ pub struct AppState {
     pub caption_sessions: Arc<CaptionSessionManager>,
     /// The dub of the native player's title, made as it plays (one at a time).
     pub dub_sessions: Arc<crate::dub_session::DubSessions>,
+    /// Model downloads (Settings → Models), one at a time.
+    pub model_downloads: Arc<crate::model_downloads::DownloadQueue>,
     /// Seek-bar thumbnails for the item that is playing (one at a time).
     pub seek_thumbnails: Arc<SeekThumbnailManager>,
     /// Service-level AI jobs built on the caption session (translation).
@@ -143,6 +145,7 @@ impl AppState {
             airplay: AirPlayEngine::new(),
             caption_sessions: Arc::new(CaptionSessionManager::new()),
             dub_sessions: Arc::new(crate::dub_session::DubSessions::new()),
+            model_downloads: Arc::new(crate::model_downloads::DownloadQueue::new()),
             seek_thumbnails: Arc::new(SeekThumbnailManager::new()),
             ai_jobs: AiJobs::new(),
             transcript_writers: Arc::new(TranscriptWriters::new()),

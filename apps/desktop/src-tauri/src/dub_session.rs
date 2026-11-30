@@ -34,6 +34,7 @@ use nova_media::pcm::{self, Pcm};
 use nova_mpv_player::MpvEngine;
 use nova_storage::TranscriptRepository;
 use serde::Serialize;
+use serde_json::Value;
 use sha2::{Digest, Sha256};
 use sqlx::SqlitePool;
 use tauri::{AppHandle, Emitter, Manager};
@@ -99,13 +100,13 @@ pub struct DubRuntime {
 }
 
 impl DubRuntime {
+    /// The dub folder, when the dub can run now (see `crate::dub_setup`).
     pub fn find(app_data: &Path) -> Option<Self> {
-        std::env::var_os("NOVA_DUB_ROOT")
-            .map(PathBuf::from)
-            .into_iter()
-            .chain([app_data.join("dub")])
-            .map(|root| Self { root })
-            .find(|runtime| runtime.python().is_file())
+        crate::dub_setup::runtime(app_data)
+    }
+
+    pub fn at(root: PathBuf) -> Self {
+        Self { root }
     }
 
     fn python(&self) -> PathBuf {
@@ -121,7 +122,7 @@ impl DubRuntime {
         self.root.join("titles")
     }
 
-    async fn worker_command(&self) -> std::io::Result<tokio::process::Command> {
+    pub(crate) async fn worker_command(&self) -> std::io::Result<tokio::process::Command> {
         let dir = self.root.join("worker");
         tokio::fs::create_dir_all(&dir).await?;
         let script = dir.join("worker.py");
@@ -245,10 +246,45 @@ struct ActiveDub {
     tasks: Vec<JoinHandle<()>>,
 }
 
+/// A dub worker started ahead of a dub, with the models a dub starts with loaded
+/// (warm-up on intent, ADR 0014). A dub that starts adopts it.
+enum Warm {
+    Cold,
+    Warming {
+        root: PathBuf,
+        tts: String,
+    },
+    Ready {
+        root: PathBuf,
+        tts: String,
+        worker: Box<Worker>,
+        /// Bumped on each use; the idle stop only ends the generation it saw.
+        generation: u64,
+    },
+}
+
+/// A warm worker nobody uses is stopped after this (memory is a budget).
+pub const WARM_IDLE: Duration = Duration::from_secs(5 * 60);
+/// What warm-up waits for the worker and its models, at most.
+const WARM_DEADLINE: Duration = Duration::from_secs(600);
+
 /// The one dub session of the native player.
-#[derive(Default)]
 pub struct DubSessions {
     active: Mutex<Option<ActiveDub>>,
+    warm: Arc<Mutex<Warm>>,
+    warm_changed: Arc<tokio::sync::Notify>,
+    generation: Arc<AtomicU64>,
+}
+
+impl Default for DubSessions {
+    fn default() -> Self {
+        Self {
+            active: Mutex::new(None),
+            warm: Arc::new(Mutex::new(Warm::Cold)),
+            warm_changed: Arc::new(tokio::sync::Notify::new()),
+            generation: Arc::new(AtomicU64::new(0)),
+        }
+    }
 }
 
 impl DubSessions {
@@ -271,6 +307,13 @@ impl DubSessions {
             crate::commands::transcription::app_data_dir(app).map_err(|e| format!("{e:?}"))?;
         let runtime = DubRuntime::find(&app_data).ok_or("The dub environment is not installed")?;
         let route = Route::vod(&request.lang).ok_or("Nova can't dub into this language")?;
+        let parts = crate::dub_setup::installed_parts(&app_data);
+        if !crate::dub_setup::voice_part(&request.lang).is_some_and(|p| parts.contains(&p)) {
+            return Err("This language's voice is not installed (Settings → Models)".into());
+        }
+        // Line fitting only when its part is installed.
+        let fit = parts.contains(&"fit");
+        let warm = self.take_warm(&runtime.root, &route.model).await;
         let name = DUB_LANGUAGES
             .iter()
             .find(|(code, _)| *code == request.lang)
@@ -342,10 +385,11 @@ impl DubSessions {
             content_key,
             work_dir: dir.join("work"),
             proxy_token: proxy_token.clone(),
+            fit,
         };
         let player_token = run.request.player_token.clone();
         let lang = run.request.lang.clone();
-        let renderer = tokio::spawn(render(run, Arc::clone(&shared)));
+        let renderer = tokio::spawn(render(run, Arc::clone(&shared), warm));
         *self.active.lock().await = Some(ActiveDub {
             shared,
             proxy_token,
@@ -374,18 +418,229 @@ impl DubSessions {
     pub async fn status(&self) -> Option<DubStatus> {
         self.active.lock().await.as_ref().map(|a| a.shared.status())
     }
+
+    /// Whether a warm worker is loaded and waiting.
+    pub async fn is_warm(&self) -> bool {
+        matches!(*self.warm.lock().await, Warm::Ready { .. })
+    }
+
+    /// Start the dub worker and load the models a dub into `lang` starts with,
+    /// so starting it does not wait for them. Does nothing while a dub runs, when
+    /// the dub is not set up, or when a worker for this voice is already warm (its
+    /// idle stop is pushed back instead).
+    pub async fn prewarm(&self, app_data: &Path, lang: Option<&str>) {
+        if self
+            .active
+            .lock()
+            .await
+            .as_ref()
+            .is_some_and(|a| a.shared.running())
+        {
+            return;
+        }
+        let Some(runtime) = DubRuntime::find(app_data) else {
+            return;
+        };
+        let parts = crate::dub_setup::installed_parts(app_data);
+        // Only a voice that is installed (a language without one isn't offered).
+        let Some(route) = lang
+            .filter(|l| crate::dub_setup::voice_part(l).is_some_and(|p| parts.contains(&p)))
+            .and_then(Route::vod)
+        else {
+            return;
+        };
+        let mut warm = self.warm.lock().await;
+        match &mut *warm {
+            Warm::Warming { root, tts } if *root == runtime.root && *tts == route.model => return,
+            Warm::Ready {
+                root,
+                tts,
+                generation,
+                ..
+            } if *root == runtime.root && *tts == route.model => {
+                *generation = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
+                self.schedule_idle_stop(*generation);
+                return;
+            }
+            _ => {}
+        }
+        // Another voice or folder: the old worker goes.
+        if let Warm::Ready { worker, .. } = std::mem::replace(&mut *warm, Warm::Cold) {
+            tokio::spawn(worker.shutdown(Duration::from_secs(5)));
+        }
+        *warm = Warm::Warming {
+            root: runtime.root.clone(),
+            tts: route.model.clone(),
+        };
+        drop(warm);
+
+        let slot = Arc::clone(&self.warm);
+        let changed = Arc::clone(&self.warm_changed);
+        let generations = Arc::clone(&self.generation);
+        let this_idle = IdleStop {
+            slot: Arc::clone(&self.warm),
+        };
+        tokio::spawn(async move {
+            let started = Instant::now();
+            let result = tokio::time::timeout(WARM_DEADLINE, warm_worker(&runtime, &route)).await;
+            let mut warm = slot.lock().await;
+            // Adopted or replaced meanwhile: this worker is not wanted any more.
+            let still_wanted = matches!(&*warm, Warm::Warming { root, tts }
+                if *root == runtime.root && *tts == route.model);
+            match result {
+                Ok(Ok((worker, loaded))) if still_wanted => {
+                    let generation = generations.fetch_add(1, Ordering::SeqCst) + 1;
+                    tracing::info!(
+                        seconds = started.elapsed().as_secs_f64(),
+                        ?loaded,
+                        "dub: worker warm"
+                    );
+                    *warm = Warm::Ready {
+                        root: runtime.root.clone(),
+                        tts: route.model.clone(),
+                        worker: Box::new(worker),
+                        generation,
+                    };
+                    this_idle.schedule(generation);
+                }
+                Ok(Ok((worker, _))) => {
+                    tokio::spawn(worker.shutdown(Duration::from_secs(5)));
+                }
+                Ok(Err(error)) => {
+                    tracing::warn!(%error, "dub: warm-up failed");
+                    if still_wanted {
+                        *warm = Warm::Cold;
+                    }
+                }
+                Err(_) => {
+                    tracing::warn!("dub: warm-up timed out");
+                    if still_wanted {
+                        *warm = Warm::Cold;
+                    }
+                }
+            }
+            drop(warm);
+            changed.notify_waiters();
+        });
+    }
+
+    fn schedule_idle_stop(&self, generation: u64) {
+        IdleStop {
+            slot: Arc::clone(&self.warm),
+        }
+        .schedule(generation);
+    }
+
+    /// Stop a warm worker (the dub folder changed, or the app is leaving).
+    pub async fn cool(&self) {
+        let old = std::mem::replace(&mut *self.warm.lock().await, Warm::Cold);
+        if let Warm::Ready { worker, .. } = old {
+            worker.shutdown(Duration::from_secs(5)).await;
+        }
+        self.warm_changed.notify_waiters();
+    }
+
+    /// The warm worker for this folder and voice, waiting for one that is still
+    /// loading. Any other warm worker is stopped (a dub needs the memory).
+    async fn take_warm(&self, root: &Path, tts: &str) -> Option<Worker> {
+        loop {
+            let changed = self.warm_changed.notified();
+            tokio::pin!(changed);
+            changed.as_mut().enable();
+            let mut warm = self.warm.lock().await;
+            match &*warm {
+                Warm::Warming { root: r, tts: t } if r == root && t == tts => {
+                    drop(warm);
+                    if tokio::time::timeout(WARM_DEADLINE, changed).await.is_err() {
+                        return None;
+                    }
+                }
+                Warm::Ready {
+                    root: r, tts: t, ..
+                } if r == root && t == tts => {
+                    let Warm::Ready { worker, .. } = std::mem::replace(&mut *warm, Warm::Cold)
+                    else {
+                        unreachable!()
+                    };
+                    tracing::info!("dub: adopting the warm worker");
+                    return Some(*worker);
+                }
+                Warm::Ready { .. } => {
+                    if let Warm::Ready { worker, .. } = std::mem::replace(&mut *warm, Warm::Cold) {
+                        worker.shutdown(Duration::from_secs(5)).await;
+                    }
+                    return None;
+                }
+                Warm::Warming { .. } => {
+                    // Another voice is loading; its result is dropped when it lands.
+                    *warm = Warm::Cold;
+                    return None;
+                }
+                Warm::Cold => return None,
+            }
+        }
+    }
+}
+
+struct IdleStop {
+    slot: Arc<Mutex<Warm>>,
+}
+
+impl IdleStop {
+    fn schedule(self, generation: u64) {
+        tokio::spawn(async move {
+            tokio::time::sleep(WARM_IDLE).await;
+            let mut warm = self.slot.lock().await;
+            if matches!(&*warm, Warm::Ready { generation: g, .. } if *g == generation) {
+                if let Warm::Ready { worker, .. } = std::mem::replace(&mut *warm, Warm::Cold) {
+                    drop(warm);
+                    tracing::info!("dub: warm worker idle, stopping it");
+                    worker.shutdown(Duration::from_secs(10)).await;
+                }
+            }
+        });
+    }
+}
+
+/// Start a worker and load the separator, the diarizer, the speaker model and
+/// the voice of `route`.
+async fn warm_worker(runtime: &DubRuntime, route: &Route) -> Result<(Worker, Value), String> {
+    let mut worker = start_worker(runtime).await?;
+    let answer = worker
+        .request(
+            "warm",
+            serde_json::json!({
+                "separator": { "model": SEPARATOR_MODEL, "model_dir": runtime.separator_dir() },
+                "scratch_dir": runtime.root.join("tmp"),
+                "diarization": true,
+                "speaker": true,
+                "tts": { "model": route.model },
+            }),
+            WARM_DEADLINE,
+        )
+        .await;
+    match answer {
+        Ok(answer) => Ok((worker, answer.get("loaded").cloned().unwrap_or(Value::Null))),
+        Err(error) => {
+            worker.shutdown(Duration::from_secs(5)).await;
+            Err(format!("dub worker: {error}"))
+        }
+    }
 }
 
 /// The languages a title can be dubbed into: none without the dub
 /// environment, and not the audio track's own.
 pub fn languages(app_data: &Path, track_lang: Option<&str>) -> Vec<DubLanguage> {
-    if DubRuntime::find(app_data).is_none() {
+    let parts = crate::dub_setup::installed_parts(app_data);
+    if !parts.contains(&crate::dub_setup::CORE) {
         return Vec::new();
     }
     let own = track_lang.and_then(language_base);
     DUB_LANGUAGES
         .iter()
         .filter(|(code, _)| own.as_deref() != Some(*code))
+        // Only the languages whose voice is installed.
+        .filter(|(code, _)| crate::dub_setup::voice_part(code).is_some_and(|p| parts.contains(&p)))
         .map(|(code, name)| DubLanguage {
             code: (*code).into(),
             name: (*name).into(),
@@ -450,11 +705,13 @@ struct RunCtx {
     content_key: String,
     work_dir: PathBuf,
     proxy_token: String,
+    /// Shorten long translations (the line-fitting part is installed).
+    fit: bool,
 }
 
 /// The render loop: one window at a time, ahead of the playhead.
-async fn render(ctx: RunCtx, shared: Arc<Shared>) {
-    let result = render_loop(&ctx, &shared).await;
+async fn render(ctx: RunCtx, shared: Arc<Shared>, warm: Option<Worker>) {
+    let result = render_loop(&ctx, &shared, warm).await;
     if let Err(error) = result {
         tracing::warn!(%error, "dub: session failed");
         shared.set_phase(DubPhase::Failed, Some(error));
@@ -463,7 +720,7 @@ async fn render(ctx: RunCtx, shared: Arc<Shared>) {
     emit(&ctx.app, &shared);
 }
 
-async fn render_loop(ctx: &RunCtx, shared: &Shared) -> Result<(), String> {
+async fn render_loop(ctx: &RunCtx, shared: &Shared, warm: Option<Worker>) -> Result<(), String> {
     let request = &ctx.request;
     let duration = request.duration_sec;
     let track = request.audio_track_index.unwrap_or(0);
@@ -480,7 +737,13 @@ async fn render_loop(ctx: &RunCtx, shared: &Shared) -> Result<(), String> {
         media_end: duration,
         settings: &settings,
     };
-    let mut worker = start_worker(&ctx.runtime).await?;
+    let session_started = Instant::now();
+    let adopted = warm.is_some();
+    let mut worker = match warm {
+        Some(worker) => worker,
+        None => start_worker(&ctx.runtime).await?,
+    };
+    let mut first_window = true;
     let mut bank = SpeakerBank::new(DEFAULT_THRESHOLD, &ctx.work_dir.join("bank"));
     let mut lead = COLD_LEAD_SEC;
     let mut failures = 0;
@@ -566,6 +829,15 @@ async fn render_loop(ctx: &RunCtx, shared: &Shared) -> Result<(), String> {
                     playhead = shared.playhead(),
                     "dub: window ready"
                 );
+                if first_window {
+                    first_window = false;
+                    // The warm-up gate: time from start to the first dubbed window.
+                    tracing::info!(
+                        warm = adopted,
+                        seconds = session_started.elapsed().as_secs_f64(),
+                        "dub: first window"
+                    );
+                }
             }
             Err(error) => {
                 failures += 1;
@@ -773,7 +1045,7 @@ async fn dub_one(
         &translations,
         &ctx.request.lang,
         &ctx.route,
-        true,
+        ctx.fit,
         bank,
         &work,
     )

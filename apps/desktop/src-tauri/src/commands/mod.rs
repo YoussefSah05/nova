@@ -25,6 +25,7 @@ pub mod channel_logos;
 pub mod discovery;
 pub mod display;
 pub mod dub;
+pub mod dub_setup;
 pub mod enrich;
 pub mod epg;
 pub mod library;

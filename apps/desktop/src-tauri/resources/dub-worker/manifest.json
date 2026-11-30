@@ -1,0 +1,322 @@
+{
+  "version": 2,
+  "python": "3.12",
+  "uv": {
+    "version": "0.12.16",
+    "assets": {
+      "aarch64": {
+        "url": "https://github.com/astral-sh/uv/releases/download/0.12.16/uv-aarch64-apple-darwin.tar.gz",
+        "sha256": "b6e03fae61704b1aa622f12b792a69483e837b83068e44f4fd34f8a07a8f74a3"
+      },
+      "x86_64": {
+        "url": "https://github.com/astral-sh/uv/releases/download/0.12.16/uv-x86_64-apple-darwin.tar.gz",
+        "sha256": "a42bcc9ce97eb8b364d7f162233a9c6b8c0ee25388e551d362809795127e0c31"
+      }
+    }
+  },
+  "envSizeEstimate": 1900000000,
+  "models": [
+    {
+      "role": "voice",
+      "name": "OmniVoice voice cloning",
+      "repo": "mlx-community/OmniVoice-bfloat16",
+      "revision": "6119f7072580cc30c3cbdf496269216b03ad9742",
+      "licence": "Apache-2.0",
+      "gated": false,
+      "files": [
+        {
+          "path": "audio_tokenizer/.gitattributes",
+          "size": 1519
+        },
+        {
+          "path": "audio_tokenizer/LICENSE",
+          "size": 9171
+        },
+        {
+          "path": "audio_tokenizer/README.md",
+          "size": 5174
+        },
+        {
+          "path": "audio_tokenizer/config.json",
+          "size": 2531
+        },
+        {
+          "path": "audio_tokenizer/model.safetensors",
+          "size": 805665628
+        },
+        {
+          "path": "audio_tokenizer/preprocessor_config.json",
+          "size": 206
+        },
+        {
+          "path": "chat_template.jinja",
+          "size": 4168
+        },
+        {
+          "path": "config.json",
+          "size": 2238
+        },
+        {
+          "path": "mlx_manifest.json",
+          "size": 568
+        },
+        {
+          "path": "model.safetensors",
+          "size": 1225189510
+        },
+        {
+          "path": "model.safetensors.index.json",
+          "size": 20462
+        },
+        {
+          "path": "tokenizer.json",
+          "size": 11423986
+        },
+        {
+          "path": "tokenizer_config.json",
+          "size": 533
+        }
+      ],
+      "part": "voice-fr-ar"
+    },
+    {
+      "role": "voice-en",
+      "name": "Qwen3-TTS 1.7B (English voice)",
+      "repo": "mlx-community/Qwen3-TTS-12Hz-1.7B-Base-bf16",
+      "revision": "a6eb4f68e4b056f1215157bb696209bc82a6db48",
+      "licence": "Apache-2.0",
+      "gated": false,
+      "files": [
+        {
+          "path": "config.json",
+          "size": 5317
+        },
+        {
+          "path": "generation_config.json",
+          "size": 245
+        },
+        {
+          "path": "merges.txt",
+          "size": 1671839
+        },
+        {
+          "path": "model.safetensors",
+          "size": 3857414009
+        },
+        {
+          "path": "model.safetensors.index.json",
+          "size": 38742
+        },
+        {
+          "path": "preprocessor_config.json",
+          "size": 127
+        },
+        {
+          "path": "speech_tokenizer/config.json",
+          "size": 2336
+        },
+        {
+          "path": "speech_tokenizer/configuration.json",
+          "size": 76
+        },
+        {
+          "path": "speech_tokenizer/model.safetensors",
+          "size": 682293092
+        },
+        {
+          "path": "speech_tokenizer/preprocessor_config.json",
+          "size": 234
+        },
+        {
+          "path": "tokenizer_config.json",
+          "size": 7344
+        },
+        {
+          "path": "vocab.json",
+          "size": 2776833
+        }
+      ],
+      "part": "voice-en"
+    },
+    {
+      "role": "fit",
+      "name": "Aya Expanse 8B (line fitting)",
+      "repo": "mlx-community/aya-expanse-8b-4bit",
+      "revision": "3a7cee37dd4ab4ed76642f61f6253da4748e63ba",
+      "licence": "CC-BY-NC-4.0",
+      "gated": false,
+      "files": [
+        {
+          "path": "config.json",
+          "size": 838
+        },
+        {
+          "path": "model.safetensors",
+          "size": 4516043030
+        },
+        {
+          "path": "model.safetensors.index.json",
+          "size": 49690
+        },
+        {
+          "path": "special_tokens_map.json",
+          "size": 439
+        },
+        {
+          "path": "tokenizer.json",
+          "size": 20124090
+        },
+        {
+          "path": "tokenizer_config.json",
+          "size": 16451
+        }
+      ],
+      "part": "fit"
+    },
+    {
+      "role": "meaning",
+      "name": "LaBSE (meaning guard)",
+      "repo": "sentence-transformers/LaBSE",
+      "revision": "836121a0533e5664b21c7aacc5d22951f2b8b25b",
+      "licence": "Apache-2.0",
+      "gated": false,
+      "files": [
+        {
+          "path": "1_Pooling/config.json",
+          "size": 190
+        },
+        {
+          "path": "2_Dense/config.json",
+          "size": 114
+        },
+        {
+          "path": "2_Dense/model.safetensors",
+          "size": 2362528
+        },
+        {
+          "path": "config.json",
+          "size": 804
+        },
+        {
+          "path": "config_sentence_transformers.json",
+          "size": 122
+        },
+        {
+          "path": "model.safetensors",
+          "size": 1883734344
+        },
+        {
+          "path": "modules.json",
+          "size": 461
+        },
+        {
+          "path": "sentence_bert_config.json",
+          "size": 53
+        },
+        {
+          "path": "special_tokens_map.json",
+          "size": 112
+        },
+        {
+          "path": "tokenizer.json",
+          "size": 9621556
+        },
+        {
+          "path": "tokenizer_config.json",
+          "size": 397
+        },
+        {
+          "path": "vocab.txt",
+          "size": 5220781
+        }
+      ],
+      "part": "fit"
+    },
+    {
+      "role": "diarization",
+      "name": "pyannote community-1 (who speaks when)",
+      "repo": "pyannote/speaker-diarization-community-1",
+      "revision": "3533c8cf8e369892e6b79ff1bf80f7b0286a54ee",
+      "licence": "CC-BY-4.0",
+      "gated": true,
+      "files": [
+        {
+          "path": ".gitattributes",
+          "size": 1571
+        },
+        {
+          "path": "README.md",
+          "size": 9978
+        },
+        {
+          "path": "config.yaml",
+          "size": 444
+        },
+        {
+          "path": "embedding/README.md",
+          "size": 938
+        },
+        {
+          "path": "embedding/pytorch_model.bin",
+          "size": 26646242
+        },
+        {
+          "path": "plda/README.md",
+          "size": 220
+        },
+        {
+          "path": "plda/plda.npz",
+          "size": 133852
+        },
+        {
+          "path": "plda/xvec_transform.npz",
+          "size": 134376
+        },
+        {
+          "path": "segmentation/pytorch_model.bin",
+          "size": 5906507
+        }
+      ],
+      "part": "core"
+    },
+    {
+      "role": "speaker",
+      "name": "WavLM base plus SV (speaker matching)",
+      "repo": "microsoft/wavlm-base-plus-sv",
+      "revision": "feb593a6c23c1cc3d9510425c29b0a14d2b07b1e",
+      "licence": "Not stated on the model card",
+      "gated": false,
+      "files": [
+        {
+          "path": "config.json",
+          "size": 58639
+        },
+        {
+          "path": "preprocessor_config.json",
+          "size": 215
+        },
+        {
+          "path": "pytorch_model.bin",
+          "size": 404547053
+        }
+      ],
+      "part": "core"
+    }
+  ],
+  "separator": {
+    "name": "Mel-Band RoFormer (dialogue separation)",
+    "licence": "MIT",
+    "files": [
+      {
+        "path": "vocals_mel_band_roformer.ckpt",
+        "size": 913106900,
+        "sha256": "87201f4d31afb5bc79993230fc49446918425574db48c01c405e44f365c7559e"
+      },
+      {
+        "path": "vocals_mel_band_roformer.yaml",
+        "size": 944,
+        "sha256": "b958b29c8f7195f0d86bee6759a33980db675c4ecaf2fcaa80fa125828e6cd38"
+      }
+    ]
+  }
+}

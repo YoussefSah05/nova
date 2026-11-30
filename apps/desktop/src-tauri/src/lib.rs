@@ -12,6 +12,7 @@ pub mod desktop_jobs;
 #[cfg(target_os = "macos")]
 pub mod display_refresh;
 pub mod dub_session;
+pub mod dub_setup;
 pub mod ipc;
 pub mod lifecycle;
 pub mod live_captions;
@@ -20,6 +21,8 @@ pub mod log_redaction;
 pub mod mac_model_library;
 pub mod macos_integration;
 pub mod memory_pressure;
+pub mod model_catalog;
+pub mod model_downloads;
 pub mod model_install;
 pub mod model_registry;
 pub mod model_runtime;
@@ -273,6 +276,20 @@ pub fn run() {
             commands::dub::start_dub,
             commands::dub::stop_dub,
             commands::dub::dub_status,
+            commands::dub_setup::dub_setup_status,
+            commands::dub_setup::choose_dub_folder,
+            commands::dub_setup::link_dub_folder,
+            commands::dub_setup::remove_dub,
+            commands::dub_setup::save_hf_token,
+            commands::dub_setup::reveal_dub_folder,
+            commands::dub_setup::prewarm_dub,
+            commands::dub_setup::open_dub_model_page,
+            model_catalog::list_model_catalog,
+            model_catalog::enqueue_model_downloads,
+            model_catalog::cancel_model_download,
+            model_catalog::clear_model_downloads,
+            model_catalog::model_download_queue,
+            model_catalog::remove_model,
             commands::playback::mpv_set_subtitle_track,
             commands::playback::mpv_set_audio_delay,
             commands::playback::mpv_set_sub_delay,
