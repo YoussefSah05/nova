@@ -8,6 +8,45 @@
 
 ## Bootstrap reconciliation — 2026-09-28
 
+### Models catalog and AI dub setup (D3) — 2026-11-30 (on `feat/dub-instant-expressive`, not merged)
+
+Contract: [`implementation/dub-d3-setup.md`](implementation/dub-d3-setup.md).
+
+- **Settings → Models is one catalog** grouped by feature (captions, translation, AI dub, search).
+  - Every model can be picked on its own, with its size, licence, location and memory estimate.
+  - Downloads go through one queue (`model_downloads.rs`, `models:queue`), each with progress,
+    speed and time left. They can be cancelled and resume from the bytes on disk (HTTP Range on
+    pinned files).
+  - Per-model actions: Remove, Free memory, and the on/off switch.
+  - A downloads indicator sits in the side rail and the player's top bar.
+  - The duplicate status list and the per-group cards are gone.
+- **The AI dub installs in parts:** a required core, a French/Arabic voice, an English voice, and
+  optional line fitting.
+  - The player offers only installed voices; without line fitting, lines are not shortened.
+  - Warm-up on opening the Audio page loads only an installed voice.
+  - The dub folder (choose, link, unplugged drive, gated-model token) lives in the catalog's AI
+    dub group.
+- **Checked in the running app** (validation instance, fresh data):
+  - Silero and two Opus-MT directions downloaded from the catalog.
+  - One cancelled at 16% and resumed from 24% of the full size, about 10 MB/s.
+  - The queue strip and rail indicator followed the downloads.
+  - Linking `/Volumes/nova-dub` reported all four parts and offered French and Arabic for an
+    English track.
+- **Fixed after the render check:**
+  - jumping to the AI dub moved the whole Settings dialog;
+  - the selection bar had no backdrop;
+  - a stopped download read "Files not checked yet";
+  - a resumed download restarted its percentage;
+  - Remove was offered mid-download;
+  - the core's licence line was unreadable.
+- **Not verified yet:**
+  - installing the dub core and a voice into an empty folder (about 5 GB, gated pyannote);
+  - the player's Audio page and downloads chip on a playing title;
+  - the unplugged-drive state live;
+  - warm-up timing in the app;
+  - Whisper and E5 through the queue.
+  These are covered by unit and component tests only.
+
 ### Design and performance stack review — 2026-11-18–19
 
 Retain the Rust/Tauri/SQLite/native-video core and React presentation. Deferred feature loading,

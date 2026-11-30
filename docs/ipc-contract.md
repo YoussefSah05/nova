@@ -104,6 +104,20 @@ TypeScript bindings are generated from Rust types via `ts-rs` and placed in `app
 | `set_high_refresh_rate` | `{ enabled: boolean }` | `void` (persists and re-applies WebKit's 60 fps pacing on the main webview at once) | Display |
 | `download_translation_models` | `{}` | `void` (streams `model:download:progress`; installs every unverified pinned translation model, checksum-verified, then attested) | M18 |
 | `download_caption_timing_models` | `{}` | `void` (streams `model:download:progress`; installs the pinned forced aligner and VAD the same way) | ADR 0014 |
+| `list_model_catalog` | `{}` | `CatalogModel[]` (every installable model by group: size, on disk, licence, location, availability, activity, enabled, needs) | Models catalog |
+| `enqueue_model_downloads` | `{ ids: string[], dubParent: string \| null }` | `void` (queues catalog ids; `dub:<part>` needs a dub folder or `dubParent`; a dub part brings the core) | Models catalog |
+| `cancel_model_download` | `{ id }` | `void` (a queued item leaves; a running one stops and keeps its bytes) | Models catalog |
+| `clear_model_downloads` | `{}` | `void` (forgets finished, failed and stopped items) | Models catalog |
+| `model_download_queue` | `{}` | `DownloadQueueSnapshot` | Models catalog |
+| `remove_model` | `{ id }` | `void` (internal copy only, under the runtime lock; `dub:<part>` only in a folder Nova made) | Models catalog |
+| `dub_setup_status` | `{}` | `DubSetupStatus` (state notInstalled\|unavailable\|incomplete\|ready, root, source, managed, volume, freeBytes, parts, warm) | Dub D3 |
+| `choose_dub_folder` | `{ purpose: 'install'\|'link' }` | `string \| null` (macOS folder panel) | Dub D3 |
+| `link_dub_folder` | `{ path }` | `void` (uses an existing dub folder after checking its core) | Dub D3 |
+| `remove_dub` | `{}` | `void` (deletes what Nova installed, or forgets a linked folder) | Dub D3 |
+| `save_hf_token` | `{ token }` | `void` (stored where `hf auth login` stores it) | Dub D3 |
+| `reveal_dub_folder` | `{}` | `void` | Dub D3 |
+| `open_dub_model_page` | `{ url }` | `void` (only `https://huggingface.co/` pages) | Dub D3 |
+| `prewarm_dub` | `{ lang: string \| null }` | `void` (loads the worker for an installed voice; idle after 5 min) | Dub D3 |
 | `ai_job_submit` | `{ profileId, sessionId, services: AiService[], targetLang?: string, output: Channel<AiJobEvent> }` | `AiJobAccepted` (`jobId`) | E1 |
 | `ai_job_cancel` | `{ jobId }` | `void` | E1 |
 | `ai_title_job_submit` | `{ profileId, mediaKind: 'vod'\|'episode', mediaId, audioTrackIndex?, trackLang?, services: AiService[], targetLang? }` | `AiTitleJobAccepted` (`jobId`, `existing`: the same request was already queued or running) | E3 |
@@ -301,6 +315,7 @@ Event names use colon namespaces because Tauri rejects dots in event names.
 | `transcription:status` | Generated `CaptionStatusEvent`: `{ sessionId, mediaKind, mediaId, state: 'preparing'\|'streaming'\|'complete'\|'failed', phase: string\|null, coveredSec: number\|null, error: string\|null }`; phase reports preparation/extraction/model waiting/recognition, null clears active work | 6 / Model controls |
 | `ai:title:progress` | Generated `AiTitleJob`: `{ jobId, profileId, mediaKind, mediaId, audioTrack, services, targetLang, state: 'queued'\|'running'\|'waiting'\|'done'\|'failed'\|'cancelled', stage: 'transcribe'\|'translate'\|null, coveredSec, durationSec, translatedLines, totalLines, waitReason: 'playback'\|'memory'\|'busy'\|null, error }`; `waiting` (with `waitReason`) while the job is paused for its resources; sent on every state or stage change and at most every 2 s while running | E3 |
 | `model:download:progress` | `{ artifact: 'weights'\|'coreml'\|<translation model id>, downloadedBytes, totalBytes? }` (translation totals span all models being installed) | 6, M18 |
+| `models:queue` | `DownloadQueueSnapshot` (`items`: id, name, state queued\|downloading\|done\|failed\|cancelled, downloadedBytes, totalBytes?, bytesPerSec?, etaSec?, detail?, error?, gatedUrl?, cancellable); state changes at once, progress at most 4/s | Models catalog |
 | `translation:progress` | `{ job_id: number, pct: number }` | 7 |
 | `translation:complete` | `{ job_id: number, transcript_id: number, target_lang: string }` | 7 |
 | `live:caption` | `{ channel_id: number, cue: VttCue }` | 9 |
