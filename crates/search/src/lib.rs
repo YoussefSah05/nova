@@ -104,8 +104,95 @@ pub fn rrf_fuse<T: Clone + Eq + std::hash::Hash>(lists: &[&[T]], k: f64) -> Vec<
     fused
 }
 
+/// Shortest transcript line, in words, the semantic leg may return.
+///
+/// Measured on real Whisper transcripts with multilingual-e5-small: one-word
+/// lines ("is.", "space.", "Go!") are embedding hubs that score 0.80+ against
+/// every query and outranked real matches. They stay findable by exact word
+/// through the lexical leg.
+pub const SEMANTIC_MIN_WORDS: usize = 2;
+
+/// Semantic hits are kept while within this cosine distance of the best one.
+/// e5 scores are compressed and their noise floor moves with the query
+/// (0.78 for one query, 0.82 for another), so the gap to the best hit is the
+/// stable signal, not an absolute threshold.
+pub const SEMANTIC_MARGIN: f32 = 0.04;
+
+/// Most semantic-only hits one dialogue search may add to the lexical ones.
+pub const SEMANTIC_MAX: usize = 12;
+
+/// Whether a transcript line carries enough text to be ranked semantically.
+/// Scripts written without spaces (Han, kana, Thai, Lao, Khmer, Myanmar) count
+/// as substantive from 2 characters, since whitespace does not split words.
+pub fn substantive_line(text: &str) -> bool {
+    let words = text
+        .split_whitespace()
+        .filter(|w| w.chars().any(char::is_alphanumeric))
+        .count();
+    if words >= SEMANTIC_MIN_WORDS {
+        return true;
+    }
+    let unspaced = text.chars().filter(|c| is_unspaced_script(*c)).count();
+    unspaced >= 2
+}
+
+fn is_unspaced_script(c: char) -> bool {
+    matches!(c as u32,
+        0x0E00..=0x0EFF      // Thai, Lao
+        | 0x1000..=0x109F    // Myanmar
+        | 0x1780..=0x17FF    // Khmer
+        | 0x3040..=0x30FF    // Hiragana, Katakana
+        | 0x3400..=0x4DBF    // CJK extension A
+        | 0x4E00..=0x9FFF    // CJK unified ideographs
+        | 0xF900..=0xFAFF) // CJK compatibility ideographs
+}
+
+/// Cut a best-first `(key, score)` list to the hits within `margin` of the
+/// best score, at most `max` of them.
+pub fn semantic_shortlist<T>(scored: Vec<(T, f32)>, margin: f32, max: usize) -> Vec<(T, f32)> {
+    let Some(best) = scored.first().map(|(_, s)| *s) else {
+        return scored;
+    };
+    scored
+        .into_iter()
+        .take_while(|(_, s)| *s >= best - margin)
+        .take(max)
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn one_word_lines_are_not_substantive_but_unspaced_scripts_are() {
+        for hub in ["is.", "space.", "Go!", "*Bringing*", "Why?", "...", ""] {
+            assert!(!substantive_line(hub), "{hub:?}");
+        }
+        for line in [
+            "robot hand?",
+            "Captain, we have to abort!",
+            "我们必须中止",
+            "ロボットの手",
+        ] {
+            assert!(substantive_line(line), "{line:?}");
+        }
+    }
+
+    #[test]
+    fn shortlist_keeps_hits_near_the_best_score() {
+        let scored = vec![("claws", 0.854), ("freaky", 0.757), ("world", 0.753)];
+        assert_eq!(
+            semantic_shortlist(scored, SEMANTIC_MARGIN, SEMANTIC_MAX),
+            vec![("claws", 0.854)]
+        );
+        let close = vec![("a", 0.850), ("b", 0.846), ("c", 0.826), ("d", 0.80)];
+        let kept: Vec<_> = semantic_shortlist(close, SEMANTIC_MARGIN, 2)
+            .into_iter()
+            .map(|h| h.0)
+            .collect();
+        assert_eq!(kept, ["a", "b"]);
+        assert!(semantic_shortlist(Vec::<(i64, f32)>::new(), 0.04, 5).is_empty());
+    }
+
     use super::*;
 
     #[test]

@@ -88,6 +88,10 @@ async fn semantic_embedder(app: &AppHandle, state: &State<'_, AppState>) -> Opti
             &RuntimeCancellation::default(),
         )
         .await
+        .map_err(|error| {
+            // Without this the hybrid searches silently degrade to lexical.
+            tracing::warn!(?error, "embedding model unavailable; semantic leg skipped");
+        })
         .ok()
 }
 
@@ -358,18 +362,36 @@ async fn try_semantic_segment_ids(
         return Ok(Vec::new());
     };
     ensure_segments_embedded(pool, transcript_id, &embedder).await?;
-    let vectors = EmbeddingRepository::new(pool)
+    // One-word lines are embedding hubs (they score high against any query);
+    // they stay reachable through the lexical leg.
+    let substantive: std::collections::HashSet<i64> = TranscriptRepository::new(pool)
+        .segments_with_ids(transcript_id)
+        .await
+        .map_err(|e| ApiError::Internal(e.to_string()))?
+        .into_iter()
+        .filter(|s| nova_search::substantive_line(&s.text))
+        .map(|s| s.id)
+        .collect();
+    let vectors: Vec<(i64, Vec<f32>)> = EmbeddingRepository::new(pool)
         .load_segments(transcript_id, MODEL_ID)
         .await
-        .map_err(|e| ApiError::Internal(e.to_string()))?;
+        .map_err(|e| ApiError::Internal(e.to_string()))?
+        .into_iter()
+        .filter(|(id, _)| substantive.contains(id))
+        .collect();
     if vectors.is_empty() {
         return Ok(Vec::new());
     }
     let qvec = embed_query_vec(embedder, query.to_string()).await?;
-    Ok(nova_search::top_k(&qvec, &vectors, 50)
-        .into_iter()
-        .map(|(id, _)| id)
-        .collect())
+    let scored = nova_search::top_k(&qvec, &vectors, nova_search::SEMANTIC_MAX);
+    Ok(nova_search::semantic_shortlist(
+        scored,
+        nova_search::SEMANTIC_MARGIN,
+        nova_search::SEMANTIC_MAX,
+    )
+    .into_iter()
+    .map(|(id, _)| id)
+    .collect())
 }
 
 /// Hybrid catalog (movies) search: the LIKE lexical leg fused with a semantic
