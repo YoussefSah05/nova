@@ -229,16 +229,44 @@ async fn run(mut cmd: Command, deadline: Duration) -> Result<(), AudioError> {
         Err(_) => return Err(AudioError::Timeout(deadline)),
     };
     if !output.status.success() {
-        // ffmpeg stderr can contain authenticated URLs (including redirects).
-        let stderr = "audio extraction failed".to_string();
+        // ffmpeg stderr can contain authenticated URLs (including redirects),
+        // so only a fixed classification leaves this function.
+        let stderr = classify_ffmpeg_failure(&String::from_utf8_lossy(&output.stderr)).to_string();
         return Err(AudioError::Failed(output.status.code(), stderr));
     }
     Ok(())
 }
 
+/// Map ffmpeg stderr to a URL-free reason the UI can show.
+fn classify_ffmpeg_failure(stderr: &str) -> &'static str {
+    let lower = stderr.to_ascii_lowercase();
+    if lower.contains("certificate verify failed")
+        || (lower.contains("certificate") && lower.contains("tls"))
+    {
+        "audio extraction failed: TLS certificate verification failed (ffmpeg has no CA bundle)"
+    } else if lower.contains("server returned 4") || lower.contains("http error 4") {
+        "audio extraction failed: the source refused the request"
+    } else if lower.contains("does not contain any stream") || lower.contains("matches no streams")
+    {
+        "audio extraction failed: the source has no audio track"
+    } else {
+        "audio extraction failed"
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ffmpeg_failures_are_classified_without_urls() {
+        let tls = "[tls @ 0x1] error:0A000086:SSL routines::certificate verify failed\n\
+                   Error opening input file https://user:pass@host/x.mov.";
+        let reason = classify_ffmpeg_failure(tls);
+        assert!(reason.contains("TLS certificate"));
+        assert!(!reason.contains("https://"));
+        assert_eq!(classify_ffmpeg_failure("boom"), "audio extraction failed");
+    }
 
     fn wav_bytes(samples: &[i16]) -> Vec<u8> {
         let data_size = (samples.len() * 2) as u32;
