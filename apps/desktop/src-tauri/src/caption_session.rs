@@ -909,10 +909,16 @@ async fn run_session_inner(ctx: &StartCtx, handle: &SessionHandle) -> Result<(),
                     "Retrying audio extraction",
                     Some(covered_total(&covered)),
                 );
+                // A throttling source needs time, not an immediate retry.
+                let kind = if error.is_rate_limited() {
+                    Failure::Throttled
+                } else {
+                    Failure::Other
+                };
                 if retry_window(
                     &mut failures,
                     gap_start,
-                    Failure::Other,
+                    kind,
                     format!("audio extraction: {error}"),
                     model_cancel,
                 )
@@ -1486,7 +1492,15 @@ struct WindowFailures {
     gap: Option<f64>,
     attempts: u8,
     decodes: u8,
+    throttled: u8,
 }
+
+/// Attempts at one gap while the source answers HTTP 429. With the backoff in
+/// [`retry_delay`] the gap is retried for about 1.5 minutes before it is left
+/// for a later session.
+const THROTTLED_ATTEMPTS: u8 = 6;
+/// Longest wait between throttled attempts.
+const THROTTLED_MAX_DELAY: Duration = Duration::from_secs(30);
 
 /// What kind of failure a window retry follows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1495,6 +1509,8 @@ enum Failure {
     Decode,
     /// Extraction or anything else: the retry is the same.
     Other,
+    /// The source is rate-limiting (HTTP 429): the retry waits, with backoff.
+    Throttled,
 }
 
 impl WindowFailures {
@@ -1504,6 +1520,7 @@ impl WindowFailures {
             self.gap = Some(gap);
             self.attempts = 0;
             self.decodes = 0;
+            self.throttled = 0;
         }
         match kind {
             Failure::Decode => {
@@ -1514,7 +1531,16 @@ impl WindowFailures {
                 self.attempts += 1;
                 self.attempts < 3
             }
+            Failure::Throttled => {
+                self.throttled += 1;
+                self.throttled < THROTTLED_ATTEMPTS
+            }
         }
+    }
+
+    /// Attempts made at the current gap, for error messages.
+    fn total(&self) -> u8 {
+        self.attempts + self.decodes + self.throttled
     }
 
     /// The engine for the next attempt at `gap`.
@@ -1538,15 +1564,29 @@ async fn retry_window(
     }
     if !failures.record(gap, kind) {
         return Err(format!(
-            "{error} (after 3 attempts at {gap:.1}s; this gap remains retryable)"
+            "{error} (after {} attempts at {gap:.1}s; this gap remains retryable)",
+            failures.total()
         ));
     }
     tokio::select! {
         biased;
         _ = cancellation.cancelled() => Ok(false),
-        _ = tokio::time::sleep(Duration::from_millis(
-            500 * u64::from(failures.attempts + failures.decodes),
-        )) => Ok(true),
+        _ = tokio::time::sleep(retry_delay(failures, kind)) => Ok(true),
+    }
+}
+
+/// Wait before the next attempt at a gap. Ordinary failures retry quickly;
+/// a throttling source gets exponential backoff (4, 8, 16, 30, 30 s), since an
+/// immediate retry lands inside the same rate-limit window.
+fn retry_delay(failures: &WindowFailures, kind: Failure) -> Duration {
+    match kind {
+        Failure::Throttled => {
+            let exponent = u32::from(failures.throttled.saturating_sub(1)).min(4);
+            (Duration::from_secs(4) * 2u32.pow(exponent)).min(THROTTLED_MAX_DELAY)
+        }
+        Failure::Decode | Failure::Other => {
+            Duration::from_millis(500 * u64::from(failures.attempts + failures.decodes))
+        }
     }
 }
 
@@ -2066,6 +2106,30 @@ mod tests {
         cancel_task.await.unwrap();
         assert!(started.elapsed() < Duration::from_millis(400));
         assert_eq!(next_gap(&coverage, 0.0, 90.0), Some(30.0));
+    }
+
+    #[test]
+    fn throttled_windows_back_off_longer_than_ordinary_failures() {
+        let mut failures = WindowFailures::default();
+        let mut delays = Vec::new();
+        while failures.record(12.0, Failure::Throttled) {
+            delays.push(retry_delay(&failures, Failure::Throttled).as_secs());
+        }
+        assert_eq!(delays, [4, 8, 16, 30, 30]);
+        assert_eq!(failures.total(), THROTTLED_ATTEMPTS);
+
+        let mut ordinary = WindowFailures::default();
+        assert!(ordinary.record(12.0, Failure::Other));
+        assert_eq!(
+            retry_delay(&ordinary, Failure::Other),
+            Duration::from_millis(500)
+        );
+        assert!(
+            ordinary.record(40.0, Failure::Throttled),
+            "a new gap starts a fresh throttled budget"
+        );
+        assert_eq!(ordinary.throttled, 1);
+        assert_eq!(ordinary.attempts, 0);
     }
 
     #[test]

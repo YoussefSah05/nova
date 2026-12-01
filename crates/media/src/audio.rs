@@ -28,6 +28,17 @@ pub enum AudioError {
     InvalidAudio,
 }
 
+/// Reason reported when the source throttles requests (HTTP 429).
+const RATE_LIMITED: &str =
+    "audio extraction failed: the source is rate-limiting requests (HTTP 429)";
+
+impl AudioError {
+    /// The source answered HTTP 429: retry later rather than immediately.
+    pub fn is_rate_limited(&self) -> bool {
+        matches!(self, AudioError::Failed(_, reason) if reason == RATE_LIMITED)
+    }
+}
+
 /// Extract `input` (a URL or local path) to a 16 kHz mono signed-16-bit WAV at
 /// `out_wav`, suitable as `whisper-cli -f` input.
 ///
@@ -245,7 +256,7 @@ fn classify_ffmpeg_failure(stderr: &str) -> &'static str {
     {
         "audio extraction failed: TLS certificate verification failed (ffmpeg has no CA bundle)"
     } else if lower.contains("429") || lower.contains("too many requests") {
-        "audio extraction failed: the source is rate-limiting requests (HTTP 429)"
+        RATE_LIMITED
     } else if lower.contains("server returned 4") || lower.contains("http error 4") {
         "audio extraction failed: the source refused the request"
     } else if lower.contains("does not contain any stream") || lower.contains("matches no streams")
@@ -269,6 +280,12 @@ mod tests {
         assert!(!reason.contains("https://"));
         let limited = "Error opening input: Server returned 429 Too Many Requests";
         assert!(classify_ffmpeg_failure(limited).contains("rate-limiting"));
+        assert!(
+            AudioError::Failed(Some(8), classify_ffmpeg_failure(limited).into()).is_rate_limited()
+        );
+        assert!(
+            !AudioError::Failed(Some(8), classify_ffmpeg_failure("boom").into()).is_rate_limited()
+        );
         assert_eq!(classify_ffmpeg_failure("boom"), "audio extraction failed");
     }
 
