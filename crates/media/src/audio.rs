@@ -244,6 +244,8 @@ fn classify_ffmpeg_failure(stderr: &str) -> &'static str {
         || (lower.contains("certificate") && lower.contains("tls"))
     {
         "audio extraction failed: TLS certificate verification failed (ffmpeg has no CA bundle)"
+    } else if lower.contains("429") || lower.contains("too many requests") {
+        "audio extraction failed: the source is rate-limiting requests (HTTP 429)"
     } else if lower.contains("server returned 4") || lower.contains("http error 4") {
         "audio extraction failed: the source refused the request"
     } else if lower.contains("does not contain any stream") || lower.contains("matches no streams")
@@ -265,6 +267,8 @@ mod tests {
         let reason = classify_ffmpeg_failure(tls);
         assert!(reason.contains("TLS certificate"));
         assert!(!reason.contains("https://"));
+        let limited = "Error opening input: Server returned 429 Too Many Requests";
+        assert!(classify_ffmpeg_failure(limited).contains("rate-limiting"));
         assert_eq!(classify_ffmpeg_failure("boom"), "audio extraction failed");
     }
 
