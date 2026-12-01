@@ -1,0 +1,126 @@
+{
+  "schema": "youssefsah05.project/1",
+  "slug": "nova",
+  "name": "Nova",
+  "tagline": "A local-first IPTV player for macOS, with on-device AI for captions, translation and search.",
+  "description": "Nova imports a user's own M3U, Xtream and XMLTV sources and turns tens of thousands of provider rows into a library of films, shows and live channel families with native libmpv playback. On-device models add word-timed captions (Whisper in a resident worker process, Silero VAD and an MMS CTC forced aligner), English/French/Arabic caption translation (Opus-MT on ONNX Runtime) and hybrid lexical plus semantic search over the catalogue and a title's dialogue. Provider credentials never leave the Rust core, streams pass through a session-scoped local proxy, and every AI feature is optional and degrades to the non-AI path.",
+  "category": "desktop-app",
+  "status": "active",
+  "visibility": "public",
+  "repository": {
+    "url": "https://github.com/YoussefSah05/nova",
+    "default_branch": "main",
+    "documented_revision": "c949f87e42677d9bb1433549128d59182e7af3c9"
+  },
+  "live_url": null,
+  "license": "MIT",
+  "period": { "start": "2026-05", "end": null },
+  "team": {
+    "type": "solo",
+    "owner_role": "Sole author: product, architecture, Rust backend, React frontend, model evaluation and documentation.",
+    "credits": []
+  },
+  "stack": {
+    "languages": ["Rust", "TypeScript", "Python (dub worker and benchmarks)", "SQL"],
+    "frameworks": ["Tauri 2", "React 19", "Vite", "Tailwind CSS 4", "Tokio", "Axum 0.8", "three.js (loaded on demand)"],
+    "data": ["SQLite (sqlx 0.8, WAL, FTS5)", "per-profile databases with 49 migrations", "XMLTV", "TMDB API (user token)"],
+    "ml": ["whisper.cpp (whisper-rs, Metal and Core ML)", "Silero VAD v5", "MMS-300M CTC forced aligner", "Opus-MT on ONNX Runtime", "multilingual-E5-small (fastembed)", "OmniVoice, Qwen3-TTS, pyannote, Mel-RoFormer (experimental dub worker)"],
+    "infra": ["libmpv", "FFmpeg", "AVFoundation/AVKit via objc2 (AirPlay)", "mise", "just", "pnpm workspace", "GitHub Actions (macOS 14, Ubuntu)"]
+  },
+  "features": [
+    { "title": "Playlist import", "detail": "M3U, Xtream (get.php routed through the JSON API, live/films/series in parallel) and XMLTV, with streamed progress and scheduled refresh.", "evidence": "crates/xtream" },
+    { "title": "Canonical library", "detail": "Provider rows cleaned and de-duplicated into canonical films and shows with versions, audio languages and optional TMDB enrichment.", "evidence": "crates/storage/migrations/profile/0021_canonical_movies.sql" },
+    { "title": "Live channel families", "detail": "Live entries grouped into families with source-scoped variants, per-variant health and a programme guide.", "evidence": "crates/storage/migrations/profile/0044_live_channel_identity.sql" },
+    { "title": "Native playback", "detail": "libmpv embedded through a CAOpenGLLayer, with a Rust playback coordinator for resume, progress, next episode and recovery.", "evidence": "apps/desktop/src-tauri/src/playback_coordinator.rs" },
+    { "title": "Word-timed captions", "detail": "Whisper large-v3-turbo in a resident worker with Silero VAD before and MMS CTC alignment after; whisper-cli as fallback.", "evidence": "crates/transcribe/src/streaming/worker.rs" },
+    { "title": "Translated captions", "detail": "Opus-MT translation between English, French and Arabic, sentence by sentence, with French-Arabic routed through English.", "evidence": "crates/translate/src/marian.rs" },
+    { "title": "Hybrid and dialogue search", "detail": "FTS5 and E5 embeddings fused with reciprocal rank fusion (k = 60), falling back to lexical; dialogue search seeks the player.", "evidence": "apps/desktop/src-tauri/src/commands/search.rs" },
+    { "title": "Models catalog", "detail": "Pinned, size- and SHA-256-checked model downloads in one resumable queue, with per-model enable, remove and free-memory controls.", "evidence": "apps/desktop/src-tauri/src/model_downloads.rs" },
+    { "title": "AirPlay to a TV", "detail": "Films sent as seekable VOD HLS from the proxy's LAN listener with a WebVTT track from the stored transcript; verified on the author's TV.", "evidence": "apps/desktop/src-tauri/src/airplay.rs" }
+  ],
+  "technical_highlights": [
+    { "title": "Out-of-process speech recognition", "detail": "whisper.cpp runs resident in Nova's own binary in worker mode, starting on Metal and switching to Core ML between decodes, so an abort or compile stall never stops playback.", "evidence": "docs/adr/0011-resident-asr-worker-process.md" },
+    { "title": "Session-scoped stream proxy", "detail": "An Axum proxy serves opaque per-session ids, rewrites manifests and fetches only resources the session's manifests named; cast links use a separate LAN listener bound to one receiver.", "evidence": "crates/hls-proxy/src/lib.rs" },
+    { "title": "Governed model runtime", "detail": "CPU and accelerator lanes, a resident byte budget (7 GB default, 4 GB low-resource), LRU eviction, macOS memory-pressure handling and deadline ordering within a class.", "evidence": "docs/implementation/e2-scheduler.md" },
+    { "title": "Secret-free IPC", "detail": "Provider URLs and credentials stay in Rust; the UI receives opaque ids and ts-rs generated types, and logs reduce URLs to scheme://host.", "evidence": "apps/desktop/src-tauri/src/log_redaction.rs" }
+  ],
+  "architecture_decisions": [
+    { "decision": "Run whisper.cpp in a resident worker process", "reason": "whisper.cpp aborts on failed assertions and the first Core ML load blocks for 31-38 s; out of process, a failure ends the worker, not playback.", "evidence": "docs/adr/0011-resident-asr-worker-process.md" },
+    { "decision": "Add a VAD and CTC alignment stage around Whisper, and prepare captions before Play", "reason": "Whisper timing alone was 398 ms off on average and the cold start took 32.1 s to the first caption.", "evidence": "docs/adr/0014-caption-timing-and-cold-start.md" },
+    { "decision": "Web UI on Tauri with native video", "reason": "React for the interface, libmpv for codec coverage and native rendering.", "evidence": "docs/adr/0013-web-ui-on-tauri-with-native-video.md" },
+    { "decision": "Evaluate the local catalog reasoner before integrating it", "reason": "A frozen transfer protocol and pinned GGUF artifacts were set before the first run; false links are counted as worse than misses.", "evidence": "docs/evaluations/catalog-transfer-protocol.md" }
+  ],
+  "use_cases": [
+    { "title": "Turn a raw playlist into a library", "summary": "Import M3U/Xtream/XMLTV and browse canonical films, shows and channel families.", "doc": "docs/showcase/use-cases.md#1-turn-a-raw-playlist-into-a-library" },
+    { "title": "Watch a film in a language you don't speak", "summary": "Word-timed Whisper captions translated locally to English, French or Arabic.", "doc": "docs/showcase/use-cases.md#2-watch-a-film-in-a-language-you-dont-speak" },
+    { "title": "Find the moment a line was said", "summary": "Hybrid dialogue search over the title's transcript; a match seeks the player.", "doc": "docs/showcase/use-cases.md#3-find-the-moment-a-line-was-said" },
+    { "title": "Find a film you can describe but not name", "summary": "Hybrid FTS5 and E5 catalog search with lexical fallback.", "doc": "docs/showcase/use-cases.md#4-find-a-film-you-can-describe-but-not-name" },
+    { "title": "Prepare captions ahead and watch on the TV", "summary": "Whole-title caption jobs and AirPlay with captions; partly unverified on a device.", "doc": "docs/showcase/use-cases.md#5-prepare-captions-ahead-and-watch-on-the-tv" }
+  ],
+  "challenges": [
+    { "problem": "Whisper DTW word timestamps were never computed because whisper.cpp 1.8's default flash attention disabled them.", "solution": "Pass --no-flash-attn and add Silero VAD plus MMS CTC forced alignment.", "evidence": "docs/evaluations/caption-timing-2026-10-13.md" },
+    { "problem": "A Live guide query re-sorted every channel by JSON fields once per row.", "solution": "Ordering columns in profile migration 0046 and a 4,000-channel regression test.", "evidence": "crates/storage/migrations/profile/0046_live_order_columns.sql" },
+    { "problem": "Opus-MT dropped sentences from multi-sentence caption lines.", "solution": "Split captions into sentences (abbreviations, decimals, Arabic punctuation) and translate one by one.", "evidence": "CHANGELOG.md" },
+    { "problem": "window.confirm never shows in the macOS WebView, so five destructive Settings actions silently did nothing.", "solution": "An in-app confirmation dialog with Cancel as the default.", "evidence": "CHANGELOG.md" }
+  ],
+  "verified_results": [
+    { "result": "42,212 playlist entries imported in about 2.1-2.4 s", "source": "cargo run -p nova-xtream --example probe (project-reported)", "conditions": "One real provider, measured twice on the author's Mac" },
+    { "result": "Mean caption word-start error 398 ms (interpolated) -> 215 ms (DTW) -> 50 ms (DTW + VAD + CTC); within 100 ms 26.2% -> 92.5%", "source": "docs/evaluations/caption-timing-2026-10-13.md", "conditions": "779 LibriSpeech test-clean reference words with MFA boundaries; English only" },
+    { "result": "First caption on a cold Core ML compile 32.1 s -> 2.1 s", "source": "docs/evaluations/caption-timing-2026-10-13.md", "conditions": "2 minutes of speech, one Mac" },
+    { "result": "Live guide page 72,838 ms -> 1.9 ms; channel switch 5,502 ms -> 0.4 ms", "source": "docs/nova-implementation-status.md (Live loading performance, 2026-10-12)", "conditions": "Copy of a real 8,658-channel profile" },
+    { "result": "Unchanged ~37k-title refresh: about 3 min of embedding -> under 1 s", "source": "docs/implementation/ai10-embedding-reuse.md", "conditions": "E5 at ~202 titles/s on the author's Mac" },
+    { "result": "Production startup JavaScript 1,516,457 -> 415,816 bytes", "source": "docs/implementation/design-performance-stack-2026-11.md", "conditions": "Production frontend build; budget enforced in CI" },
+    { "result": "Offline dub of Tears of Steel: 92 (fr) and 91 (ar) of 105 lines dubbed; lines >= 1.5 s round-trip WER 0.11 (fr), CER 0.15 (ar)", "source": "docs/nova-implementation-status.md (Offline dub of one title, D1)", "conditions": "Command-line pipeline tools/dub-offline on an M3 Pro; not the in-app dub" }
+  ],
+  "media": {
+    "hero": {
+      "path": "docs/assets/screenshots/captions-translated-demo.webp",
+      "alt": "A film playing in Nova with its English line and the French translation underneath",
+      "caption": "Frame from the recorded release-build demo (13 October 2026) on Tears of Steel (CC BY 3.0); the numbered card is a chapter title added in the video edit.",
+      "data": "real"
+    },
+    "gallery": [
+      { "path": "docs/assets/screenshots/search-hybrid-catalogue.webp", "alt": "Search results for 'astronauts lost in space'", "caption": "Hybrid search on the author's real library, 12 October 2026; profile name cropped.", "data": "real" },
+      { "path": "docs/assets/screenshots/player-dialogue-search.webp", "alt": "Dialogue search panel with 13 timed matches", "caption": "Native dialogue search on an original synthetic-speech sample, 11 October 2026.", "data": "real" },
+      { "path": "docs/assets/screenshots/live-guide-epg.webp", "alt": "Channel family on the programme guide", "caption": "XMLTV guide for a channel family, 12 October 2026.", "data": "real" },
+      { "path": "docs/assets/screenshots/title-detail-versions.webp", "alt": "Film page with versions and cast", "caption": "Title page with TMDB metadata; playlist name redacted.", "data": "real" },
+      { "path": "docs/assets/screenshots/library-films-grid.webp", "alt": "Films grid filtered to Animation", "caption": "1,673 of 21,856 films in the author's library, 12 October 2026.", "data": "real" },
+      { "path": "docs/assets/screenshots/settings-models-oct.webp", "alt": "Settings, Models with all caption, translation and search models installed", "caption": "Models settings on a Demo profile, 13 October 2026 (before the D3 catalog).", "data": "real" },
+      { "path": "docs/assets/screenshots/film-prepare-captions-fixture.webp", "alt": "Film page with Prepare captions", "caption": "Real React interface with fixture responses (open-movie demo catalogue), 18 November 2026.", "data": "synthetic-fixture" },
+      { "path": "docs/assets/screenshots/tv-remote-sample-state.webp", "alt": "TV remote screen with a captions menu", "caption": "RemotePlaybackScreen rendered with sample state; no TV connected.", "data": "synthetic-fixture" }
+    ],
+    "videos": [
+      { "status": "recorded", "storyboard": "docs/showcase/video-storyboard.md" },
+      { "status": "planned", "storyboard": "docs/showcase/video-storyboard.md" }
+    ]
+  },
+  "libraries": [
+    { "name": "nova-core, nova-storage, nova-search, nova-m3u, nova-xtream, nova-epg, nova-hls-proxy, nova-media, nova-mpv-player, nova-transcribe, nova-align, nova-translate, nova-enrich, nova-artwork, nova-jobs, nova-engine, nova-cast, nova-dub", "role": "Workspace crates used by the app", "owner": "self" },
+    { "name": "nova-catalog-ingest, nova-catalog-reasoner", "role": "Library-only crates, not wired into the app", "owner": "self" },
+    { "name": "Tauri", "role": "Desktop shell and IPC", "owner": "third-party" },
+    { "name": "libmpv", "role": "Video playback", "owner": "third-party" },
+    { "name": "whisper.cpp / whisper-rs", "role": "Speech recognition", "owner": "third-party" },
+    { "name": "ONNX Runtime (ort)", "role": "Opus-MT, Silero VAD and MMS aligner inference", "owner": "third-party" },
+    { "name": "fastembed", "role": "multilingual-E5 embeddings", "owner": "third-party" },
+    { "name": "sqlx", "role": "SQLite access and migrations", "owner": "third-party" },
+    { "name": "Axum", "role": "Local HLS proxy", "owner": "third-party" }
+  ],
+  "related_projects": [],
+  "portfolio": {
+    "positioning": "Local AI inside a real media app: word-timed captions, translation and semantic search on device, without letting the models hurt playback, leak credentials or block the non-AI path.",
+    "priority": 1,
+    "do_not_claim": [
+      "The in-app AI dub works (not checked in the running app)",
+      "Google Cast works on a real device",
+      "Translated caption tracks verified on a TV",
+      "Ask Nova, About this title or any integrated local LLM",
+      "Caption timing accuracy for French or Arabic",
+      "Live-channel captions outside the HEVC AirPlay route",
+      "A signed, notarised or self-contained release",
+      "Windows, Linux or Intel Mac support",
+      "Qualified end-to-end translation on a provider stream (M18 open)",
+      "Frame-rate or device verification of the NOVA Spatial interface",
+      "Any user count, deployment or download figure"
+    ]
+  }
+}
